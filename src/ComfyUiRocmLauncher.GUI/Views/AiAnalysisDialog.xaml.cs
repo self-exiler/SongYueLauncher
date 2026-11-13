@@ -11,7 +11,7 @@ using Microsoft.UI.Xaml.Media;
 namespace ComfyUiRocmLauncher.GUI.Views;
 
 /// <summary>
-/// AI 智能分析窗口内容（SRS v3.4 FR-5.6~5.11，Windows Settings 风格 v2.1）：
+/// AI 智能分析窗口内容（SRS v3.5 FR-5.6~5.13，Windows Settings 风格 v2.1）：
 /// 顶部 SettingsCard 模型卡 + 左「问题日志」分组卡（底部横排发送/重新抓取）+ 右「分析回答」卡（标题行复制）+ 底部状态行。
 /// 左栏为指纹归并后的分组视图（FR-5.11，替代旧可编辑预览框）；发送 / 取消 / 复制 / 重新抓取全部内聚在本控件；
 /// 正文增量进回答区，工具/思考状态只进底部状态栏。由 <see cref="AiAnalysisWindow"/> 承载，关闭走标题栏 X。
@@ -39,7 +39,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         _client = App.Services.Ai;
         _queue = DispatcherQueue.GetForCurrentThread();
         ModelCombo.ItemsSource = _models;
-        AnswerMarkdown.Text = "选择模型并点击「发送分析」。";
+        AnswerMarkdown.Text = "配置 API 并选择模型后点击「发送分析」。";
         Loaded += (_, _) => _ = LoadModelsAsync();
         // 宿主窗口被 X 关闭时取消进行中的分析，别让请求白跑
         Unloaded += (_, _) => _cts?.Cancel();
@@ -96,12 +96,20 @@ public sealed partial class AiAnalysisDialog : UserControl
             return;
         }
 
+        if (!App.Services.Settings.AiApi.IsConfigured)
+        {
+            SetStatus("尚未配置 AI API，请先点击「API 设置」填写地址与 API Key。", StatusKind.Err);
+            return;
+        }
+
         var model = ModelCombo.SelectedItem as AiModelOption;
         if (model is null)
         {
             SetStatus("请先选择一个 AI 模型。", StatusKind.Err);
             return;
         }
+        App.Services.Settings.AiApi.Model = model.Id;
+        App.Services.Save();
 
         if (_extraction.Groups.Count == 0)
         {
@@ -169,7 +177,7 @@ public sealed partial class AiAnalysisDialog : UserControl
             else
             {
                 SetAnswerText(answer.Text);
-                SetStatus("分析失败，请检查本机 opencode 的 provider 配置或更换模型后重试。", StatusKind.Err);
+                SetStatus("分析失败，请检查 API 地址 / Key / 模型配置或更换模型后重试。", StatusKind.Err);
             }
         }
         catch (OperationCanceledException)
@@ -179,12 +187,12 @@ public sealed partial class AiAnalysisDialog : UserControl
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException)
         {
             SetAnswerText(ex.Message);
-            SetStatus("调用本机 opencode 出错。", StatusKind.Err);
+            SetStatus("调用 AI API 出错。", StatusKind.Err);
         }
         catch (Exception ex)
         {
             SetAnswerText(ex.Message);
-            SetStatus("调用本机 opencode 发生未预期错误。", StatusKind.Err);
+            SetStatus("调用 AI API 发生未预期错误。", StatusKind.Err);
         }
     }
 
@@ -234,7 +242,7 @@ public sealed partial class AiAnalysisDialog : UserControl
     {
         _answering = answering;
         ModelCombo.IsEnabled = !answering;
-        RefreshModelsButton.IsEnabled = !answering;
+        ApiSettingsButton.IsEnabled = !answering;
         RecaptureButton.IsEnabled = !answering;
         SendButtonText.Text = answering ? "取消分析" : "发送分析";
         CopyButton.IsEnabled = !answering && _lastAnswer.Length > 0;
@@ -253,13 +261,29 @@ public sealed partial class AiAnalysisDialog : UserControl
         });
     }
 
-    private void RefreshModels_Click(object sender, RoutedEventArgs e) => _ = LoadModelsAsync();
+    /// <summary>模型卡按钮改为 API 配置页入口（FR-5.13）；保存成功后自动刷新模型下拉。</summary>
+    private async void ApiSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_answering) return;
+        var dialog = new AiApiSettingsDialog(XamlRoot);
+        await dialog.ShowAsync();
+        if (dialog.Saved) await LoadModelsAsync();
+    }
 
     private async Task LoadModelsAsync()
     {
         if (_answering) return;
+        var cfg = App.Services.Settings.AiApi;
+        if (!cfg.IsConfigured)
+        {
+            _models.Clear();
+            ModelCombo.PlaceholderText = "尚未配置 API";
+            SetStatus("尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。", StatusKind.Err);
+            return;
+        }
+
         ModelCombo.IsEnabled = false;
-        SetStatus("正在读取本机 opencode 模型…", StatusKind.Busy);
+        SetStatus("正在读取 API 模型…", StatusKind.Busy);
         try
         {
             var models = await _client.ListModelsAsync();
@@ -267,22 +291,25 @@ public sealed partial class AiAnalysisDialog : UserControl
             foreach (var m in models) _models.Add(m);
             if (_models.Count == 0)
             {
-                SetStatus("本机 opencode 未返回可用模型：请确认已配置 provider（可执行 `opencode models` 检查）；冷启动时目录可能稍后才装载完成。", StatusKind.Err);
+                SetStatus("API 未返回可用模型：请确认该 Key 有模型权限，或点击「API 设置」测试连接。", StatusKind.Err);
                 ModelCombo.PlaceholderText = "暂无可用模型";
+                return;
             }
-            else
-            {
-                ModelCombo.SelectedIndex = 0;
-                SetStatus($"共读取到 {_models.Count} 个模型。", StatusKind.Ok);
-            }
+
+            // 上次选中的模型优先；模型 id 落盘供下次打开还原（FR-5.8）
+            var preferred = _models.FirstOrDefault(m => string.Equals(m.Id, cfg.Model, StringComparison.Ordinal));
+            ModelCombo.SelectedItem = preferred ?? _models[0];
+            cfg.Model = ((AiModelOption)ModelCombo.SelectedItem).Id;
+            App.Services.Save();
+            SetStatus($"共读取到 {_models.Count} 个模型。", StatusKind.Ok);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException
             or HttpRequestException or TaskCanceledException)
         {
             _models.Clear();
             ModelCombo.PlaceholderText = "模型读取失败";
-            // CLI 不存在、输出非 JSON、进程超时都要落到状态栏；否则 `_ =` 火后不管会永久停在「正在读取…」（审查 #12d）
-            var reason = ex is TaskCanceledException ? "读取模型超时（opencode 无响应）" : ex.Message;
+            // 401/404/超时/非 JSON 都要落到状态栏，否则 `_ =` 火后不管会永久停在「正在读取…」（审查 #12d）
+            var reason = ex is TaskCanceledException ? "读取模型超时（API 无响应）" : ex.Message;
             SetStatus($"模型读取失败：{reason}", StatusKind.Err);
         }
         finally

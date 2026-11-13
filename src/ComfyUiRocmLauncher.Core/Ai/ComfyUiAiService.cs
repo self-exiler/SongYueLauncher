@@ -4,21 +4,51 @@ using AiDiagnostics.Logs;
 namespace ComfyUiRocmLauncher.Core.Ai;
 
 /// <summary>
-/// AI 智能分析的宿主门面（SRS v3.4 FR-5.6~5.9）：把 ComfyUI 领域画像与通用 <see cref="AiDiagnosticsClient"/> 组装起来。
-/// 界面层只依赖本类，既不接触 opencode 的命令行细节，也不接触诊断库的公开类型。
+/// AI 智能分析的宿主门面（SRS v3.5 FR-5.6~5.9）：把 ComfyUI 领域画像与通用 <see cref="AiDiagnosticsClient"/> 组装起来。
+/// 界面层只依赖本类，既不接触 HTTP / SSE / 工具循环细节，也不接触诊断库的公开类型。
 /// </summary>
 public sealed class ComfyUiAiService
 {
     private readonly AiDiagnosticsClient _client;
+    private readonly Func<AiApiOptions> _optionsFactory;
 
-    /// <param name="optionsFactory">每次调用时取最新的 CLI 路径与超时配置；不传则自动定位本机 opencode。</param>
-    public ComfyUiAiService(Func<OpenCodeOptions>? optionsFactory = null) =>
-        _client = new AiDiagnosticsClient(optionsFactory);
+    /// <param name="optionsFactory">每次调用时取最新的 API 配置（含解密后的 Key）；不传则为空配置。</param>
+    public ComfyUiAiService(Func<AiApiOptions>? optionsFactory = null)
+    {
+        _optionsFactory = optionsFactory ?? (() => new AiApiOptions());
+        _client = new AiDiagnosticsClient(_optionsFactory);
+    }
 
-    /// <summary>定位本机 opencode CLI；未安装返回 <c>null</c>（供入口做安装引导）。</summary>
-    public static string? LocateOpenCode() => AiDiagnosticsClient.Locate();
+    /// <summary>是否已配置 BaseUrl 与 API Key（供入口与界面做引导）。</summary>
+    public bool IsConfigured() => _optionsFactory().IsConfigured;
 
-    /// <summary>列举本机 opencode 当前可用的模型。</summary>
+    /// <summary>
+    /// 用表单里「尚未保存」的 BaseUrl / Key 测试 <c>/v1/models</c> 连通性（FR-5.13）。
+    /// 走临时客户端，不改全局配置；界面层因此不需要直接引用 AiDiagnostics 类型。
+    /// </summary>
+    public static async Task<(bool Ok, string Message)> TestConnectionAsync(
+        string baseUrl, string apiKey, int timeoutMs = 30_000, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var options = new AiApiOptions
+            {
+                BaseUrl = baseUrl,
+                ApiKey = apiKey,
+                ModelsTimeoutMs = timeoutMs,
+            };
+            var client = new AiDiagnosticsClient(() => options);
+            var models = await client.ListModelsAsync(cancellationToken).ConfigureAwait(false);
+            return (true, $"连接成功，共 {models.Count} 个可用模型。");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException
+            or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    /// <summary>列举当前 API 可用的模型。</summary>
     public async Task<IReadOnlyList<AiModelOption>> ListModelsAsync(CancellationToken cancellationToken = default)
     {
         var models = await _client.ListModelsAsync(cancellationToken).ConfigureAwait(false);
@@ -42,8 +72,6 @@ public sealed class ComfyUiAiService
                 ModelId = modelId,
                 Agent = ComfyUiDiagnosis.Agent,
                 UseTools = true,
-                Title = ComfyUiDiagnosis.AnalysisTitle,
-                Instruction = ComfyUiDiagnosis.AnalysisInstruction,
             },
             onDelta,
             onStatus,

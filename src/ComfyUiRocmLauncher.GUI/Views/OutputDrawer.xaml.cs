@@ -257,7 +257,7 @@ public sealed partial class OutputDrawer : UserControl
 
     private async void AiAnalyze_Click(object sender, RoutedEventArgs e)
     {
-        // 先收起抽屉：未安装 opencode 时会弹 ContentDialog，弹窗与 Popup 同层时层级不可控
+        // 先收起抽屉：AI 分析窗口是独立 Window，避免抽屉 Popup 与其抢层级
         await CloseAsync();
 
         AiAnalyzeButton.IsEnabled = false;

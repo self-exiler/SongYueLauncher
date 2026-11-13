@@ -1,223 +1,450 @@
 # AiDiagnostics
 
-通过**本机 opencode CLI** 做 AI 诊断的通用 .NET 库：**零 UI 依赖、零业务域假设、零第三方包**，任何 .NET 10 宿主（WinUI / WPF / Avalonia / 控制台 / ASP.NET）都可以直接引用。
-
-典型用途：把一段日志或现象描述交给指定的模型与只读人设，拿回结构化建议，正文增量与状态提示分开流式回调到界面上。
-
-> v3.4 起不再依赖 `dsh-our-free-model` 或其它 OpenAI 兼容本地网关。模型、凭据与可用 provider **全部由用户本机 opencode 配置决定**，本库只负责定位并拉起 CLI。
+> **一句话定位**：把「错误日志 / 任意文本」交给**自购的 OpenAI 兼容 API** 做只读诊断的通用 .NET 类库。
+> `net10.0` · 零 UI 依赖 · 零第三方 NuGet 包 · 无本机 CLI / 本地网关 / 常驻服务。
+> 对应需求规格：[SRS v3.5 FR-5.6~5.13](../../docs/SRS.md)。
 
 ---
 
-## 1. 它做什么 / 不做什么
+## 1. 模块简介
 
-**做**：
+### 1.1 它是什么，不是什么
 
-- 定位本机 `opencode.exe`（npm 全局 `node_modules` → 本地安装目录 → PATH / npm shim）
-- `opencode api model.list` 列举模型（默认常驻后台服务；空清单重试规避 provider 异步装载竞态）
-- `opencode run --standalone --format json` 单次分析（NDJSON 事件流），完整 prompt 走 stdin
-- 每次分析生成**临时 opencode 项目**：只含本次自定义 agent（temperature 0.1、只读权限矩阵），结束即删除
-- 正文增量 / 思考状态 / 工具状态**分流回调**，兼容「逐段文本」与「累积全文」两种 NDJSON 语义
-- 错误日志**三类化扫描**（Python 解释器 / error / warning）与**指纹归并分组**（数字/路径/UUID/IP/十六进制归一）
-- ANSI 转义剥离、命令行参数引用、一次性进程执行（超时/取消/进程树回收）
-
-**不做**：
-
-- 不含任何人设、关键词或提示词文案 —— 全部由宿主注入
-- 不含任何 UI 控件；回调发生在后台线程，切线程由宿主负责
-- 不安装 opencode、不配置 provider / 凭据、不拉起或回收常驻服务（每次 `run --standalone` 由 CLI 自己管理私有服务）
-- 不做 function calling 工具循环 —— 联网查证交回 opencode 原生 `websearch` / `webfetch` 权限
-- 不做多模型编排、会话持久化、RAG
-
----
-
-## 2. 环境要求
-
-| 项 | 要求 |
+| 维度 | 说明 |
 | --- | --- |
-| 运行时 | .NET 10（`net10.0`） |
-| 外部依赖 | 本机 `opencode` CLI（用户自行安装，如 `npm i -g @opencode/cli`） |
-| 凭据 | 由本机 opencode 配置（可执行 `opencode models` 检查可用模型），本库不接触 Key |
-| 平台 | 跨平台（进程 + System.Text.Json，无 P/Invoke） |
+| 定位 | 传输层 + 解析层 + 领域无关的日志预处理。对外只暴露 `AiDiagnosticsClient` 与几个 record |
+| 外部接口 | 仅两个标准 HTTP 端点：`GET /v1/models`、`POST /v1/chat/completions`（SSE 流式，`Authorization: Bearer`） |
+| 依赖 | 仅 BCL：`HttpClient`、`System.Text.Json`、`System.Text.RegularExpressions` 等。csproj 无任何 `PackageReference` |
+| 依赖方向 | `GUI → Core → AiDiagnostics`。本库不引用 WinUI / WindowsAppSDK / Core / GUI |
+| 业务域 | **不感知**。人设（system prompt）、提示词、日志材料全部由宿主注入 |
+| 凭据 | **不落盘**。`AiApiOptions.ApiKey` 只在内存中；加密存储由宿主负责 |
+| 不做什么 | 不安装/拉起任何进程，不读取本机文件，不执行 shell，不托管端口，不提供文件读取类工具 |
 
-CLI 未安装、provider 未配置、冷启动超时都会以可读的 `AiAnswer(false, ...)` 返回，**不会挂起**：`ProcessRunner` 对 stdin 写入、进程退出与输出冲刷统一纳入超时/取消窗口，并强杀进程树。
+### 1.2 能力清单
+
+| 能力 | 入口 | 说明 |
+| --- | --- | --- |
+| 模型列举 | `ListModelsAsync()` | 解析 `/v1/models` 的 `data[].id`；BaseUrl 自动归一化，401/404/5xx 折算中文错误 |
+| 流式分析 | `AskAsync()` | `chat/completions` SSE：`delta.content` 增量回调，`[DONE]` 结束，`:` 心跳跳过；网关忽略 `stream` 时按完整 JSON 兜底 |
+| 工具循环 | `AiDiagnostics.Tools` | function calling：`webfetch` + 可选 `websearch`；`tool_calls` 跨帧累积、轮次上限 2、上游 400 自动降级 |
+| SSRF 防护 | `WebFetchTool.IsAllowedUrl()` | 拒绝非 http/https、回环、私有网段、链路本地、云元数据地址；日志是不可信文本 |
+| 错误日志扫描 | `AiDiagnostics.Logs` | 三类化（解释器报错 / error / warning）→ ANSI 剥离 → 指纹归并 → 12 KB 优先级预算 |
+| 公共设施 | `AiDiagnostics.Runtime` | `ProcessRunner` / `CommandLine` / `AnsiStripper`，**被 Core 大量复用**，与 AI 传输层无耦合 |
+
+### 1.3 目录结构
+
+```
+src/AiDiagnostics/
+├── AiDiagnosticsClient.cs        # 唯一对外的客户端（HTTP / SSE / 工具循环调度）
+├── AiApiOptions.cs               # 连接与行为参数（含内存中的明文 Key）
+├── AiRequest.cs / AiModel.cs     # 请求、模型条目、AiAnswer 结果
+├── Agents/AiAgentProfile.cs      # 人设：只作为 system message 载体
+├── Parsing/
+│   ├── ModelListParser.cs        # /v1/models 响应解析（internal）
+│   └── SseParser.cs              # SSE 帧解析 + SseRoundResult / ToolCallDraft（internal）
+├── Tools/                        # function calling（全部 internal）
+│   ├── ToolCatalog.cs            # 工具定义、JSON Schema、IToolExecutor
+│   ├── CompositeToolExecutor.cs  # 按名分发 + 未知工具/异常兜底
+│   ├── WebFetchTool.cs           # 抓页面转纯文本 + SSRF 白名单
+│   └── WebSearchTool.cs          # SearXNG 兼容 JSON 搜索端点
+├── Logs/                         # 错误日志三类扫描与指纹归并（public）
+└── Runtime/                      # 进程执行 / argv 引用 / ANSI 剥离（public，供 Core 复用）
+```
+
+### 1.4 五条设计约束
+
+1. **配置由工厂注入**：构造函数接 `Func<AiApiOptions>`，每次调用重新取值 —— 宿主在设置页保存后无需重建客户端即可生效。
+2. **凭据不落盘**：库不接触磁盘、注册表与凭据保险库；本项目由 GUI 用 Windows DPAPI（CurrentUser）加密后写入 `config.json` 的 `aiApi.apiKeyCipher`。
+3. **安全边界固定在库内**：工具只暴露 `webfetch` / `websearch`；不提供 `read` / `bash`；`UseTools` 只能整体关闭，不能放宽白名单。
+4. **工具结果是素材不是正文**：工具返回 JSON 以 `role=tool` 追加进 `messages`，绝不直接写进回答区。
+5. **公共设施不可随传输层删除**：`ProcessRunner`、`CommandLine`、`AnsiStripper`、`Logs/*` 是 Core 的既有依赖（见 `ProcessService` / `RepoService` / `WheelService` / `LogService`）。
 
 ---
 
-## 3. 快速开始
+## 2. 调用方法
 
-```bash
-dotnet add reference path/to/src/AiDiagnostics/AiDiagnostics.csproj
+### 2.1 引用
+
+```xml
+<!-- 宿主项目（本仓库为 Core.csproj） -->
+<ProjectReference Include="..\AiDiagnostics\AiDiagnostics.csproj" />
 ```
+
+库可独立打包（`IsPackable=true`，`PackageReadmeFile=README.md`）：`dotnet pack src/AiDiagnostics -c Release`。
+
+### 2.2 最小示例：列模型 → 流式分析
 
 ```csharp
 using AiDiagnostics;
 using AiDiagnostics.Agents;
 
-// 未安装时给宿主一个入口提示（不抛异常）
-if (AiDiagnosticsClient.Locate() is null)
+// 生产环境不要把 Key 硬编码；从加密配置 / 环境变量解密后注入
+var options = new AiApiOptions
 {
-    Console.Error.WriteLine("请先安装：npm i -g @opencode/cli");
-    return;
-}
-
-var client = new AiDiagnosticsClient(() => new OpenCodeOptions
-{
-    // ExecutablePath 留空即自动定位；也可显式钉住某个安装
-    ExecutablePath = string.Empty,
-    ModelListAttempts = 3,
-});
-
-var models = await client.ListModelsAsync();
-if (models.Count == 0)
-{
-    throw new InvalidOperationException("本机 opencode 没有可用模型，请检查 provider 配置（opencode models）");
-}
-
-var agent = new AiAgentProfile
-{
-    Id = "log-analyst",
-    Description = "Read-only log analyst.",
-    SystemPrompt = "你是只读排障助手。只依据用户提供的文本分析；不读文件、不执行命令；联网查证是可选兜底，整次最多一轮。",
+    BaseUrl = "https://api.example.com/v1",
+    ApiKey  = Environment.GetEnvironmentVariable("AI_API_KEY") ?? "",
+    EnableTools = true,
 };
 
+var client = new AiDiagnosticsClient(() => options);
+
+// ① 模型下拉
+var models = await client.ListModelsAsync();
+var modelId = models.FirstOrDefault()?.QualifiedId ?? "gpt-4o-mini";
+
+// ② 人设：只提供 system prompt，业务知识由宿主组装
+var profile = new AiAgentProfile
+{
+    Id = "log-analyst",
+    SystemPrompt = "你是只读故障排查助手。依据日志判断根因，用中文给出结论、证据与解决步骤。",
+};
+
+// ③ 流式分析：正文增量进 onDelta，工具/轮次状态进 onStatus（两者必须分开）
+using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
 var answer = await client.AskAsync(
     new AiRequest
     {
-        Prompt = "解释这个报错：ModuleNotFoundError: No module named 'torch'",
-        ModelId = models[0].QualifiedId,     // provider/model 复合 id，原样传给 --model
-        Agent = agent,
-        UseTools = true,                      // 放行 opencode 的 websearch / webfetch
-        Title = "日志分析",
+        Prompt  = "下面是错误日志，请分析根因：\n" + logText,
+        ModelId = modelId,
+        Agent   = profile,
+        UseTools = true,
     },
-    onDelta: Console.Write,                   // 正文增量：宿主直接 Append
-    onStatus: s => Console.Error.WriteLine($"[状态] {s}"));
+    onDelta:  chunk  => Console.Write(chunk),
+    onStatus: status => Console.Error.WriteLine($"[状态] {status}"),
+    cancellationToken: cts.Token);
 
-Console.WriteLine(answer.Success ? "" : $"失败：{answer.Text}");
+if (!answer.Success) Console.Error.WriteLine(answer.Text);
 ```
 
-### 日志诊断（三类扫描 + 指纹归并）
+> `onDelta` 与 `onStatus` 必须分流：**状态文本写进正文区会覆盖已流出的内容**，界面表现为永远卡在「处理中」。
+
+### 2.3 `AiApiOptions` 配置项
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `BaseUrl` | `""` | API 根地址；末尾斜杠去掉、缺 `/v1` 自动补，不会拼出 `/v1/v1/models` |
+| `ApiKey` | `""` | Bearer 明文，仅内存；与 `BaseUrl` 同时非空才算 `IsConfigured` |
+| `EnableTools` | `true` | 全局是否允许 `tools`；与 `AiRequest.UseTools` 两者都为 true 才带工具 |
+| `ModelsTimeoutMs` | `30_000` | `/v1/models` 超时 |
+| `AnswerTimeoutMs` | `600_000` | 单次分析总超时（含全部工具轮次） |
+| `Temperature` | `0.1` | 采样温度（低值保证故障排查可复现） |
+| `MaxToolRounds` | `2` | 带 tools 的最大轮次；用尽后禁用 tools 再收尾一次 |
+| `SearchEndpoint` | `""` | 可选 SearXNG 兼容 JSON 端点；**为空时不注册 `websearch`** |
+| `SearchApiKey` | `""` | 搜索端点的可选 Bearer 明文 |
+| `FetchTimeoutMs` | `20_000` | 单次 `webfetch` 超时 |
+
+### 2.4 公开类型与方法签名
+
+| 类型 / 成员 | 签名 | 备注 |
+| --- | --- | --- |
+| 构造函数 | `AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory = null)` | 不传则为空配置，调用时返回「尚未配置」 |
+| 模型列举 | `Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken ct = default)` | 失败抛 `InvalidOperationException` |
+| 分析 | `Task<AiAnswer> AskAsync(AiRequest, Action<string>? onDelta, Action<string>? onStatus, CancellationToken ct)` | 业务失败返回 `AiAnswer(false, 原因)`；**用户取消抛 `OperationCanceledException`** |
+| `AiModel` | `record AiModel(string ModelId, string DisplayName)` | `QualifiedId => ModelId`，即 `/v1/models` 的 `id` |
+| `AiAnswer` | `record AiAnswer(bool Success, string Text)` | 失败时 `Text` 含原因与已收到的部分正文 |
+| `AiRequest` | `required Prompt / ModelId / Agent` + `bool UseTools` | 三个 `required` 字段不可省 |
+| `AiAgentProfile` | `required SystemPrompt` + `Id` / `Description` | 只有 `SystemPrompt` 会发给 API |
+
+### 2.5 联网查证与工具循环
+
+请求带 `tools` 时，一轮响应的 `delta.tool_calls` 会按 `index` 跨帧累积 `id` / `name` / `arguments`，随后：
+
+1. 把带 `tool_calls` 的 assistant 消息追加进 `messages`；
+2. `CompositeToolExecutor` 按名执行，结果以 `role=tool` 追加；
+3. 再发一轮；轮次达 `MaxToolRounds` 后**禁用 tools 收尾一次**，强制模型给出正文；
+4. 上游返回 400 / 404 / 422 且错误体含 `tool` / `function` 时，自动去掉 tools 重发本轮，整次分析不失败。
+
+工具清单：
+
+| 工具 | 参数 | 行为 |
+| --- | --- | --- |
+| `webfetch` | `{"url": "https://..."}` | GET 后剥离 script/style/标签与 HTML 实体；响应 64 KB、正文 8 KB 截断；超时 20 s |
+| `websearch` | `{"query": "..."}` | `GET {SearchEndpoint}?q=...&format=json`，解析 `results[].title/url/content` 取前 5 条；**需配置 SearchEndpoint** |
+
+`webfetch` 的字面白名单（不做 DNS 解析，避免工具自身额外出网）拒绝：非 http/https、`localhost` / `*.internal`、回环、私有网段（10/8、172.16/12、192.168/16、100.64/10）、链路本地与 `169.254.169.254` 云元数据地址。未知工具名和工具异常都折算成一条 JSON 错误回传给模型，不会中断整次分析；用户主动取消仍照常冒泡。
+
+### 2.6 错误语义速查
+
+| 情形 | 表现 |
+| --- | --- |
+| 未配置 BaseUrl / Key | `ListModelsAsync` 抛「尚未配置 AI API」；`AskAsync` 返回 `AiAnswer(false, ...)` |
+| 401 / 403 | 「API Key 无效或无权限」+ 响应 `error.message` |
+| 404 | 「端点路径错误（检查 BaseUrl 是否以 /v1 结尾）」 |
+| 429 | 「请求过于频繁或额度不足」 |
+| 5xx | 「API 服务端错误」 |
+| `/v1/models` 非 JSON | 「返回了非 JSON 响应」+ 首行截断 300 字 |
+| 流内 `error` / HTTP 错误 | 失败原因优先于半截正文，两者都保留 |
+| 超时 | 「分析超时（限时 N 分钟）」+ 已流出的部分正文 |
+| 取消 | 抛 `OperationCanceledException`，由宿主按「保留部分正文」处理 |
+| 上游不支持 tools | 自动降级重发，不报错 |
+| 空流 / 网关忽略 stream | 前者返回可读提示；后者按完整 JSON 的 `choices[0].message.content` 兜底 |
+
+### 2.7 可选能力：错误日志三类扫描
+
+与 AI 传输层完全独立，可单独使用（本项目由 `ComfyUiAiService.ExtractErrors` 调用）：
 
 ```csharp
 using AiDiagnostics.Logs;
 
-var scan = LogErrorScanner.Scan(logLines, new LogScanOptions
+var result = LogErrorScanner.Scan(logLines, new LogScanOptions
 {
-    ErrorMarkers = ["ERROR", "Exception", "CRITICAL", "Segmentation fault"],
-    WarnMarkers  = ["WARNING"],
-    NoiseHints   = ["listening at", "Starting server"],
-    MaxBytes     = 12_000,
+    MaxBytes   = 12_000,
+    NoiseHints = ["To see the GUI go to:", "Starting server"],
 });
 
-foreach (var g in scan.Groups)
-{
-    Console.WriteLine($"[{g.Kind}] {g.Title} ×{g.Count}（第 {g.FirstLine}~{g.LastLine} 行）");
-}
+foreach (var g in result.Groups)
+    Console.WriteLine($"{g.Kind} ×{g.Count}（第 {g.FirstLine + 1} 行）：{g.Title}");
+// g.Representative.Text 为该组代表块的原始文本，供宿主组装 prompt
 ```
 
----
+流程：ANSI 剥离 → 三类化（Python 解释器 Traceback / error / 显式 WARNING 前缀）→ 指纹归并（UUID、IP、十六进制地址、路径、数字归一化）→ 按「解释器 → error → warning」优先级装填字节预算。
 
-## 4. API 速查
+### 2.8 宿主集成模式（本仓库实际用法）
 
-### `AiDiagnosticsClient`
+```csharp
+// src/ComfyUiRocmLauncher.GUI/Services/AppServices.cs
+Ai = new ComfyUiAiService(() => AiApiOptionsFactory.From(Settings));
+```
 
-| 成员 | 说明 |
-| --- | --- |
-| `AiDiagnosticsClient(Func<OpenCodeOptions>?, ...)` | 选项工厂每次调用取最新值；另有 `internal` 构造注入 `ICommandRunner`（测试桩） |
-| `static string? Locate()` | 定位本机 opencode 可执行文件，未安装返回 `null` |
-| `Task<IReadOnlyList<AiModel>> ListModelsAsync(ct)` | 执行 `api model.list`；非零退出码 / 非 JSON 输出抛 `InvalidOperationException`；空清单重试 |
-| `Task<AiAnswer> AskAsync(request, onDelta, onStatus, ct)` | NDJSON 流式分析；`onDelta` 收正文片段，`onStatus` 收「模型思考中… / 正在调用 …」 |
+`AiApiOptionsFactory` 从 `AppConfig.AiApi` 读取 BaseUrl，并用 `DpapiProtector.Unprotect` 解密 `apiKeyCipher` 后填充 `AiApiOptions`。要点：
 
-### `OpenCodeOptions`
+- **每次调用重新取配置** —— 设置页保存后无需重启，也无需重建客户端；
+- 换 Windows 用户 / 换机器后 DPAPI 密文不可解 → `IsConfigured` 为 false，界面提示重新录入 Key；
+- GUI 不直接引用本库类型（依赖方向约束），跨层 DTO 由 `Core.Ai` 门面转换；测试连接走 `ComfyUiAiService.TestConnectionAsync()`。
 
-| 属性 | 默认 | 说明 |
-| --- | --- | --- |
-| `ExecutablePath` | 空 | 留空自动定位；显式赋值可钉住特定安装 |
-| `ModelsTimeoutMs` | 60 000 | 模型列举超时（冷启动要拉起后台服务） |
-| `ModelListAttempts` | 3 | 空清单重试次数（含首次） |
-| `ModelListRetryDelayMs` | 2 000 | 重试间隔 |
-| `AnswerTimeoutMs` | 600 000 | 单次分析超时 |
+### 2.9 单元测试桩
 
-### `AiRequest` / `AiModel` / `AiAgentProfile` / `AiAnswer`
+csproj 通过 `InternalsVisibleTo("AiDiagnostics.Test")` 开放内部成员，测试可用替换 HTTP 传输层的构造：
 
-| 类型 | 字段 |
-| --- | --- |
-| `AiRequest` | `Prompt`（stdin）、`ModelId`（`provider/model`）、`Agent`、`UseTools`、`Title`、`Instruction`（argv 末尾短指令，有中性默认值） |
-| `AiModel` | `ModelId`（复合 id）、`DisplayName`、`QualifiedId` |
-| `AiAgentProfile` | `Id`（默认 `diagnostics-analyst`）、`Description`、`SystemPrompt` |
-| `AiAnswer` | `Success`、`Text` |
+```csharp
+internal AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory, HttpMessageHandler handler)
+```
 
-### 日志与底层设施
-
-| 成员 | 说明 |
-| --- | --- |
-| `LogErrorScanner.Scan(lines, LogScanOptions?)` | 先指纹归并、再按「解释器 → error → warning」优先级装填字节预算；返回 `Groups` / `Blocks` / 计数 / `Truncated` |
-| `ErrorGrouper.Group(blocks)` | 指纹归一 → `ErrorGroup`（标题、Count、首末行号、代表块） |
-| `RunEventParser`（internal） | `ParseLine` 逐行分流 / `ParseAnswer` 整段兜底，共用同一套类型分支 |
-| `Runtime.ProcessRunner` / `CommandLine` / `AnsiStripper` | 进程执行、命令行引用、ANSI 剥离；公开给宿主复用 |
-| `Runtime.OpenCodeLocator` | 本机 CLI 定位 |
+自定义 `HttpMessageHandler` 返回预设的 SSE / JSON / 错误响应即可覆盖：SSE 分片、`tool_calls` 跨帧累积、Bearer 头、400 降级、轮次熔断、非流式兜底、SSRF 拒绝。参考 `test/AiDiagnostics.Test/AiDiagnosticsClientTests.cs`（63 个用例，全程不出网）。
 
 ---
 
-## 5. 调用时序
+## 3. UML 类图
+
+> 图中 `<<public>>` / `<<internal>>` 标注**程序集可见性**（record / static / sealed / interface / enum 等形态见源码与 §3.3）；异步方法的返回类型省略 `Task` 包装，完整签名见 §2.4。
+
+### 3.1 核心 API 与工具循环
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    participant H as 宿主
-    participant C as AiDiagnosticsClient
-    participant W as AgentWorkspace（临时目录）
-    participant O as 本机 opencode CLI
+classDiagram
+    direction TB
 
-    H->>C: ListModelsAsync()
-    C->>O: api model.list（默认常驻服务，不带 --standalone）
-    O-->>C: {"data":[{providerID,id,name,enabled}]}
-    C-->>H: AiModel[]（空则短暂等待后重试）
+    class AiDiagnosticsClient {
+        <<public>>
+        +AiDiagnosticsClient(optionsFactory)
+        +ListModelsAsync(ct) IReadOnlyList~AiModel~
+        +AskAsync(request, onDelta, onStatus, ct) AiAnswer
+        -BuildUrl(baseUrl, path) string
+        -BuildRequestBody(options, modelId, messages, tools) string
+        -PostChatAsync(options, body, onContent, result, ct) PostOutcome
+        -FormatHttpError(code, body) string
+    }
 
-    H->>C: AskAsync(AiRequest, onDelta, onStatus, ct)
-    C->>W: 生成 .opencode/opencode.json（本次 agent + 权限矩阵）
-    C->>O: run --standalone --format json --agent … --model … <短指令>
-    Note over C,O: 完整 Prompt 经 stdin 传入；OPENCODE_CONFIG / PWD 显式覆盖
-    loop 每行 NDJSON
-        O-->>C: {type:text|step_start|tool_use|error|…}
-        C-->>H: text → onDelta；进度/工具 → onStatus；error → 失败原因
-    end
-    C->>W: Dispose（删除临时目录）
-    C-->>H: AiAnswer(Success, Text)
+    class AiApiOptions {
+        <<public>>
+        +BaseUrl string
+        +ApiKey string
+        +EnableTools bool
+        +ModelsTimeoutMs int
+        +AnswerTimeoutMs int
+        +Temperature double
+        +MaxToolRounds int
+        +SearchEndpoint string
+        +SearchApiKey string
+        +FetchTimeoutMs int
+        +IsConfigured bool
+    }
+    class AiRequest {
+        <<public>>
+        +Prompt string
+        +ModelId string
+        +Agent AiAgentProfile
+        +UseTools bool
+    }
+    class AiAgentProfile {
+        <<public>>
+        +Id string
+        +Description string
+        +SystemPrompt string
+    }
+    class AiModel {
+        <<public>>
+        +ModelId string
+        +DisplayName string
+        +QualifiedId string
+    }
+    class AiAnswer {
+        <<public>>
+        +Success bool
+        +Text string
+    }
+
+    class ModelListParser {
+        <<internal>>
+        +Parse(json) IReadOnlyList~AiModel~
+    }
+    class SseParser {
+        <<internal>>
+        +ParseFrame(payload, result, onContent) void
+    }
+    class SseRoundResult {
+        <<internal>>
+        +Content StringBuilder
+        +ToolCalls List~ToolCallDraft~
+        +Error string
+        +Done bool
+    }
+    class ToolCallDraft {
+        <<internal>>
+        +Id string
+        +Name string
+        +Arguments StringBuilder
+    }
+
+    class ToolCatalog {
+        <<internal>>
+        +Build(options) IReadOnlyList~ToolDefinition~
+        +ToJsonArray(defs) JsonArray
+    }
+    class ToolDefinition {
+        <<internal>>
+        +Name string
+        +Description string
+        +ParametersJson string
+    }
+    class IToolExecutor {
+        <<internal>>
+        +Definitions IReadOnlyList~ToolDefinition~
+        +ExecuteAsync(name, argumentsJson, ct) string
+    }
+    class CompositeToolExecutor {
+        <<internal>>
+        +ExecuteAsync(name, argumentsJson, ct) string
+        +Dispose() void
+    }
+    class WebFetchTool {
+        <<internal>>
+        +ExecuteAsync(argumentsJson, ct) string
+        +IsAllowedUrl(url, uri, reason) bool
+    }
+    class WebSearchTool {
+        <<internal>>
+        +ExecuteAsync(argumentsJson, ct) string
+    }
+
+    AiDiagnosticsClient ..> AiApiOptions : 每次调用读取配置工厂
+    AiDiagnosticsClient ..> AiRequest : 消费
+    AiRequest *-- AiAgentProfile : 组合
+    AiDiagnosticsClient ..> AiModel : 返回
+    AiDiagnosticsClient ..> AiAnswer : 返回
+    AiDiagnosticsClient ..> ModelListParser : 解析模型清单
+    AiDiagnosticsClient ..> SseParser : 解析 SSE 帧
+    SseParser ..> SseRoundResult : 写入
+    SseRoundResult *-- ToolCallDraft : 累积
+    AiDiagnosticsClient ..> ToolCatalog : 构建 tools
+    ToolCatalog ..> ToolDefinition : 生成
+    AiDiagnosticsClient --> IToolExecutor : 执行工具调用
+    IToolExecutor <|.. CompositeToolExecutor : 实现
+    CompositeToolExecutor ..> ToolDefinition : 暴露 Definitions
+    CompositeToolExecutor *-- WebFetchTool : 组合
+    CompositeToolExecutor o-- WebSearchTool : 可选聚合
 ```
 
----
+### 3.2 日志扫描与公共基础设施
 
-## 6. 行为约定（踩坑换来的，改动前请先读）
+```mermaid
+classDiagram
+    direction TB
 
-1. **模型列举必须走常驻服务，不能带 `--standalone`。** 私有服务每次新建，provider 目录要等插件异步装载完才可见，冷启动时 `model.list` 恒为空。常驻服务刚拉起时同样可能未装载完，所以空清单要重试而不是立刻报错。
-2. **`run` 保留 `--standalone`。** 其启动流程会等待 provider 就绪，请求可正常到达上游；去掉它会撞回第 1 条的竞态。
-3. **`OPENCODE_CONFIG` 与 `PWD` 必须同时覆盖。** opencode v2 用 `process.env.PWD ?? process.cwd()` 解析项目根，父进程遗留的 `PWD` 会让 `WorkingDirectory` 失效，导致找不到本次生成的自定义 agent。
-4. **权限矩阵是能力式安全边界。** 日志是不可信文本（可能夹带提示注入），`*` 与 `read` 恒 `deny`；只有 `websearch` / `webfetch` 在 `UseTools=true` 时 `allow`。行为边界（最多一轮联网、素材不当正文）只写在宿主的 system prompt，不在库里重复。
-5. **stdin 必须显式重定向并主动关闭。** GUI 宿主继承的 stdin 是无效句柄，且 opencode 在非 TTY 下要读到 EOF 才开工；写入也要纳入同一超时窗口，否则子进程不读管道时会永久阻塞。
-6. **不等待「进程结束 + 管道关闭」。** 孙进程可能继承 stdout/stderr 句柄，`WaitForExit(Async)` 都会卡住；进程退出只认 `Process.Exited` 事件，残余输出最多再等 3 秒。
-7. **`onDelta` 是正文片段，宿主直接 `Append`。** 片段间由客户端补 `\n\n`；若上游改为「每次回传累积全文」，客户端只派发新增尾部，不会重复。进度/工具/日志行绝不进正文。
-8. **失败判定顺序：流内 `error` 事件 > 退出码 > 正文。** 残缺回答 + 明确原因比只有半截正文更有诊断价值；超时/非零退出码一律保留已流出的部分内容。
-9. **被截断的 JSON 半行直接丢弃。** 当成正文会把 `{"type":"tex` 写进回答区，完整事件会另起一行重发。
+    class LogErrorScanner {
+        <<public>>
+        +Scan(rawLines, options) LogScanResult
+    }
+    class LogScanOptions {
+        <<public>>
+        +ErrorMarkers IReadOnlyList~string~
+        +WarnMarkers IReadOnlyList~string~
+        +NoiseHints IReadOnlyList~string~
+        +MaxBytes int
+    }
+    class LogScanResult {
+        <<public>>
+        +Blocks IReadOnlyList~LogBlock~
+        +Groups IReadOnlyList~ErrorGroup~
+        +TotalLines int
+        +Truncated bool
+        +ErrorLineCount int
+        +WarningLineCount int
+        +DroppedBlockCount int
+    }
+    class LogBlock {
+        <<public>>
+        +Text string
+        +Kind LogErrorKind
+        +StartLine int
+        +LineCount int
+    }
+    class ErrorGroup {
+        <<public>>
+        +Title string
+        +Kind LogErrorKind
+        +Count int
+        +FirstLine int
+        +LastLine int
+        +Representative LogBlock
+    }
+    class ErrorGrouper {
+        <<public>>
+        +Group(blocks) IReadOnlyList~ErrorGroup~
+        -Priority(kind) int
+        -Normalize(line) string
+    }
+    class LogErrorKind {
+        <<public>>
+        PythonInterpreter
+        Error
+        Warning
+    }
 
----
+    class AnsiStripper {
+        <<public>>
+        +Strip(line) string
+        +TryMatchSgr(line, start, code, after) bool
+    }
+    class CommandLine {
+        <<public>>
+        +Quote(value) string
+        +Join(tokens) string
+    }
+    class ProcessRunner {
+        <<public>>
+        +RunCapturedAsync(fileName, arguments, workingDirectory, timeoutMs, onOutputLine, ct, standardInput, environment) tuple
+        +CreateStartInfo(fileName, arguments, workingDirectory) ProcessStartInfo
+    }
 
-## 7. 测试
-
-```bash
-dotnet test test/AiDiagnostics.Test/AiDiagnostics.Test.csproj
+    LogErrorScanner ..> LogScanOptions : 读取
+    LogErrorScanner ..> LogScanResult : 返回
+    LogErrorScanner ..> AnsiStripper : 先剥 ANSI
+    LogErrorScanner ..> ErrorGrouper : 指纹归并
+    ErrorGrouper ..> LogBlock : 归一化标题
+    ErrorGrouper ..> ErrorGroup : 生成
+    LogScanResult *-- LogBlock : Blocks
+    LogScanResult *-- ErrorGroup : Groups
+    ErrorGroup *-- LogBlock : Representative
+    LogBlock --> LogErrorKind : 分类
+    ErrorGroup --> LogErrorKind : 分类
+    LogErrorScanner ..> LogErrorKind : 判定
 ```
 
-覆盖：模型清单解析与 `enabled`/`status` 过滤、空清单重试与提前收敛、非零退出码/非 JSON 输出、NDJSON 正文拼接与状态分流、累积全文去重、流内 error、非 JSON 行不进正文、超时与部分正文、参数引用、临时 agent 权限矩阵、stdin 与环境变量注入。全部走内存命令桩（`ICommandRunner`），不真的拉起 opencode、不出网。
+### 3.3 关系解读
 
----
-
-## 8. 在本仓库中的接入方式
-
-本仓库的宿主是 `ComfyUiRocmLauncher`：
-
-- `ComfyUiRocmLauncher.Core/Ai/ComfyUiAiService.cs` —— 门面：把日志 → 分组 → 提示词 → `AskAsync` 组装好，GUI 只依赖它；并暴露 `LocateOpenCode()` 供入口检测
-- `ComfyUiRocmLauncher.Core/Ai/ComfyUiDiagnosis.cs` —— 领域画像：agent 人设、ComfyUI/uvicorn 噪声词、三类分组提问组装
-- `ComfyUiRocmLauncher.GUI/Helpers/AiDiagnosticsEntry.cs` —— 入口：检测 CLI、未安装时给安装命令、打开分析窗口
-- `ComfyUiRocmLauncher.GUI/Views/AiAnalysisDialog.xaml.cs` —— 界面：分组卡片、模型下拉、流式回答、状态栏、复制
-
-新增宿主项目时，只需注入一份领域画像（约 60 行）+ 让本机装好 opencode 即可，通用能力无需重复实现。
+- **组合 / 聚合**：`AiRequest` 必须带 `AiAgentProfile`；`CompositeToolExecutor` 恒含 `WebFetchTool`，`WebSearchTool` 仅在配置 `SearchEndpoint` 时创建。
+- **依赖**：`AiDiagnosticsClient` 只依赖解析器与工具接口，不依赖具体 HTTP 实现以外任何业务类型；`PostChatAsync` 通过注入的 `HttpMessageHandler` 出网（生产为 `HttpClientHandler`，测试为内存桩）。
+- **两套彼此独立的子系统**：`Logs/*` 与 `Runtime/*` 是**公共基础设施**，不参与 AI 传输链路，被 Core 直接复用；上图 3.1 的全链路只覆盖 `AiDiagnosticsClient` 及其内部协作者。
+- **公共设施彼此独立**：`AnsiStripper` / `CommandLine` / `ProcessRunner` 三者之间没有调用关系，只因同属 `AiDiagnostics.Runtime` 被画在同一张图里，且均被 Core 直接复用。
+- **可见性**：对外仅 §2.4 表中的 6 个 public 类型 + `Logs` / `Runtime` 的 public 工具；`Parsing/*`、`Tools/*` 全部 `internal`，宿主无法也不应直接调用。

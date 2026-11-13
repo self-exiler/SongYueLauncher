@@ -4,7 +4,7 @@ namespace AiDiagnostics.Runtime;
 
 /// <summary>
 /// 命令行的参数引用与拼接（单点实现）。取代此前三套语义不一致的 Quote：
-/// ArgsBuilder（含空格才加引号、不转义）、WheelService（总加引号、不转义）、OpenCodeClient（总加引号、转义）。
+/// ArgsBuilder（含空格才加引号、不转义）、WheelService（总加引号、不转义）、一次性外部命令（总加引号、转义）。
 /// </summary>
 public static class CommandLine
 {

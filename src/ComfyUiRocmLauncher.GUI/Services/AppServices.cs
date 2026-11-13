@@ -29,9 +29,9 @@ public sealed class AppServices
         Tasks = new TaskRunner();
         Tasks.BusyChanged += Machine.ReportEnvBusy;
 
-        // AI 智能分析：直接调用本机 opencode CLI（SRS v3.4 FR-5.6）。
-        // 不再有需要启动器安装/拉起/回收的服务进程，也无需端口与 API Key 配置。
-        Ai = new ComfyUiAiService();
+        // AI 智能分析：直连自购 OpenAI 兼容 API（SRS v3.5 FR-5.6）。
+        // 每次调用都从 Settings 取最新配置并解密 API Key，配置保存后无需重启即可生效。
+        Ai = new ComfyUiAiService(() => AiApiOptionsFactory.From(Settings));
 
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _saveTimer.Interval = TimeSpan.FromMilliseconds(400);
@@ -48,7 +48,7 @@ public sealed class AppServices
     /// <summary>环境任务调度器（全局单任务互斥，供环境与更新页使用）。</summary>
     public TaskRunner Tasks { get; }
 
-    /// <summary>AI 智能分析门面（SRS v3.4 FR-5.6~5.9）。</summary>
+    /// <summary>AI 智能分析门面（SRS v3.5 FR-5.6~5.13）。</summary>
     public ComfyUiAiService Ai { get; }
 
     public AppConfig Settings { get; }

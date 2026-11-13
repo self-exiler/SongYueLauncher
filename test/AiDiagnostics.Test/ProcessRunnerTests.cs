@@ -38,14 +38,14 @@ public class ProcessRunnerTests
     public async Task RunCapturedAsync_AppliesProvidedEnvironment()
     {
         var (code, stdout, _) = await ProcessRunner.RunCapturedAsync(
-            "cmd.exe", "/c echo %OPENCODE_CONFIG%", Environment.CurrentDirectory, 15_000,
+            "cmd.exe", "/c echo %DIAG_TEST_VAR%", Environment.CurrentDirectory, 15_000,
             environment: new Dictionary<string, string>
             {
-                ["OPENCODE_CONFIG"] = @"C:\temp launcher\opencode.json",
+                ["DIAG_TEST_VAR"] = @"C:\temp launcher\diag test.json",
             });
 
         Assert.Equal(0, code);
-        Assert.Contains(@"C:\temp launcher\opencode.json", stdout);
+        Assert.Contains(@"C:\temp launcher\diag test.json", stdout);
     }
 
     [Fact]

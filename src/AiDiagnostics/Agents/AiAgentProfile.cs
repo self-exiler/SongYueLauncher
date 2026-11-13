@@ -1,16 +1,16 @@
 namespace AiDiagnostics.Agents;
 
 /// <summary>
-/// 分析人设：宿主可变的字段（agent 标识、说明、system prompt）。
-/// 运行方式（采样温度 0.1、只读权限矩阵）由库固定，见 <see cref="AiAgentProfile"/> 的使用方
-/// <c>AgentWorkspace</c>，不提供覆写入口，避免多一条从未被用到的配置路径。
+/// 分析人设：宿主可变的字段（标识、说明、system prompt）。
+/// v3.5 起它只作为 <c>chat/completions</c> 的 system message 载体，
+/// 不再序列化成任何 CLI 配置；采样温度与工具权限由库固定，不提供覆写入口。
 /// </summary>
 public sealed record AiAgentProfile
 {
-    /// <summary>临时 opencode 配置的 agent 名（对应 <c>run --agent</c>）。</summary>
+    /// <summary>人设标识（供宿主识别与日志，不发送给 API）。</summary>
     public string Id { get; init; } = "diagnostics-analyst";
 
-    /// <summary>agent 说明，写入 opencode.json 的 description。</summary>
+    /// <summary>人设说明（不发送给 API）。</summary>
     public string Description { get; init; } = "Read-only diagnostics analyst.";
 
     /// <summary>system prompt：角色设定、工作方式与回答结构。</summary>

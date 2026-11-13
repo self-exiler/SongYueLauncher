@@ -1,27 +1,36 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using AiDiagnostics;
 using AiDiagnostics.Agents;
 using AiDiagnostics.Parsing;
-using AiDiagnostics.Runtime;
+using AiDiagnostics.Tools;
 
 namespace AiDiagnostics.Test;
 
 /// <summary>
-/// opencode CLI 客户端契约测试（SRS v3.4 FR-5.8/5.9）：用内存命令桩模拟
-/// <c>api model.list</c> 与 <c>run --format json</c> 的 NDJSON，不出网、不真的拉起 opencode。
+/// OpenAI 兼容 HTTP 客户端契约测试（SRS v3.5 FR-5.8/5.9/5.12）：用内存 HttpMessageHandler 桩模拟
+/// /v1/models 与 chat/completions 的 SSE 流与工具循环，不出网、不拉起任何进程。
 /// </summary>
 public class AiDiagnosticsClientTests
 {
-    private readonly StubRunner _runner = new();
+    private readonly StubHandler _handler = new();
 
-    private AiDiagnosticsClient CreateClient(int modelListAttempts = 1) =>
-        new(() => new OpenCodeOptions
+    private AiDiagnosticsClient CreateClient(
+        string baseUrl = "https://api.example.com/v1",
+        string apiKey = "sk-test",
+        bool enableTools = true,
+        int maxToolRounds = 2) =>
+        new(() => new AiApiOptions
         {
-            // 桩注入后仍要显式给路径：ResolveExecutable 不应依赖测试机是否装了 opencode
-            ExecutablePath = "opencode.exe",
-            ModelListAttempts = modelListAttempts,
-            ModelListRetryDelayMs = 0,
-        }, _runner);
+            BaseUrl = baseUrl,
+            ApiKey = apiKey,
+            EnableTools = enableTools,
+            MaxToolRounds = maxToolRounds,
+            ModelsTimeoutMs = 5_000,
+            AnswerTimeoutMs = 30_000,
+        }, _handler);
 
     private static AiAgentProfile Analyst => new()
     {
@@ -30,283 +39,352 @@ public class AiDiagnosticsClientTests
         SystemPrompt = "只读分析日志。",
     };
 
-    private static AiRequest Request(string modelId = "opencode/gpt", bool useTools = true) => new()
+    private static AiRequest Request(string modelId = "gpt-4o-mini", bool useTools = true) => new()
     {
         Prompt = "分析这段日志。",
         ModelId = modelId,
         Agent = Analyst,
         UseTools = useTools,
-        Title = "日志分析",
-        Instruction = "请直接作答。",
     };
 
-    // ---------- api model.list ----------
+    // ---------- GET /v1/models ----------
 
     [Fact]
-    public async Task ListModels_ParsesOpenCodeFormatAndFiltersDisabled()
+    public async Task ListModels_ParsesOpenAiFormatAndSendsBearer()
     {
-        _runner.OutputLines =
-        [
-            """{"location":{"directory":"C:\\tmp"},"data":[{"providerID":"opencode","id":"gpt","name":"GPT","enabled":true},{"providerID":"x","id":"off","enabled":false},{"providerID":"y","id":"inactive","status":"inactive"},{"providerID":"z","id":"plain"}]}""",
-        ];
+        _handler.Respond = (_, _) => Json(HttpStatusCode.OK, """{"data":[{"id":"gpt-4o-mini"},{"id":"o1"}]}""");
 
-        var models = await CreateClient().ListModelsAsync();
+        var models = await CreateClient(baseUrl: "https://api.example.com/v1/").ListModelsAsync();
 
         Assert.Equal(2, models.Count);
-        Assert.Equal("opencode/gpt", models[0].QualifiedId);
-        Assert.Equal("GPT (opencode/gpt)", models[0].DisplayName);
-        Assert.Equal("z/plain", models[1].QualifiedId);
-        Assert.Contains("api model.list", Assert.Single(_runner.Calls).Arguments);
+        Assert.Equal("gpt-4o-mini", models[0].QualifiedId);
+        Assert.Equal("o1", models[1].QualifiedId);
+        var call = Assert.Single(_handler.Calls);
+        Assert.Equal("https://api.example.com/v1/models", call.Url);
+        Assert.Equal("sk-test", call.BearerToken);
+        Assert.Equal(HttpMethod.Get, call.Method);
     }
 
     [Fact]
-    public async Task ListModels_EmptyList_RetriesUntilBudget()
+    public async Task ListModels_AppendsV1WhenMissing()
     {
-        _runner.Handler = _ => ([@"{""data"":[]}"], 0, string.Empty);
+        _handler.Respond = (_, _) => Json(HttpStatusCode.OK, """{"data":[]}""");
 
-        var models = await CreateClient(modelListAttempts: 3).ListModelsAsync();
+        await CreateClient(baseUrl: "https://api.example.com").ListModelsAsync();
 
-        Assert.Empty(models);
-        Assert.Equal(3, _runner.Calls.Count);
+        Assert.Equal("https://api.example.com/v1/models", Assert.Single(_handler.Calls).Url);
     }
 
     [Fact]
-    public async Task ListModels_StopsRetryingOnceProvidersLoaded()
+    public async Task ListModels_NotConfigured_FailsWithoutRequest()
     {
-        _runner.Handler = call => call == 1
-            ? ([@"{""data"":[]}"], 0, string.Empty)
-            : ([@"{""data"":[{""providerID"":""p"",""id"":""m""}]}"], 0, string.Empty);
-
-        var models = await CreateClient(modelListAttempts: 3).ListModelsAsync();
-
-        Assert.Single(models);
-        Assert.Equal(2, _runner.Calls.Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateClient("", "").ListModelsAsync());
+        Assert.Empty(_handler.Calls);
     }
 
     [Fact]
-    public async Task ListModels_NonZeroExit_ThrowsWithDetail()
+    public async Task ListModels_Http401_GivesReadableError()
     {
-        _runner.ExitCode = 2;
-        _runner.StdErr = "provider not configured";
+        _handler.Respond = (_, _) => Json(HttpStatusCode.Unauthorized, """{"error":{"message":"invalid api key"}}""");
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateClient().ListModelsAsync());
 
-        Assert.Contains("退出码 2", ex.Message);
-        Assert.Contains("provider not configured", ex.Message);
+        Assert.Contains("API Key 无效或无权限", ex.Message);
+        Assert.Contains("invalid api key", ex.Message);
     }
 
     [Fact]
-    public async Task ListModels_NonJsonOutput_ThrowsReadableError()
+    public async Task ListModels_NonJson_ThrowsReadableError()
     {
-        _runner.OutputLines = ["not json at all"];
+        _handler.Respond = (_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html>login</html>", Encoding.UTF8, "text/html"),
+        };
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateClient().ListModelsAsync());
 
-        Assert.Contains("非 JSON 输出", ex.Message);
+        Assert.Contains("非 JSON 响应", ex.Message);
     }
 
-    // ---------- run --format json（NDJSON 流式） ----------
+    // ---------- POST /v1/chat/completions（SSE 流式） ----------
 
     [Fact]
-    public async Task AskAsync_TextPartsAreJoinedAndStatusesAreSeparated()
+    public async Task AskAsync_StreamsContent_SkipsHeartbeatFrames()
     {
-        _runner.OutputLines =
-        [
-            """{"type":"step_start"}""",
-            """{"type":"text","part":{"text":"结论：显存不足"}}""",
-            """{"type":"tool_use","part":{"tool":"websearch"}}""",
-            """{"type":"text","part":{"text":"。步骤：加 --lowvram"}}""",
-            """{"type":"step_finish"}""",
-        ];
+        _handler.Respond = (_, _) => Sse(
+            ": ping",
+            Data("""{"choices":[{"delta":{"content":"结论："}}]}"""),
+            Data("""{"choices":[{"delta":{"content":"显存不足"}}]}"""),
+            "data: [DONE]");
 
         var deltas = new List<string>();
         var statuses = new List<string>();
         var answer = await CreateClient().AskAsync(Request(), deltas.Add, statuses.Add);
 
         Assert.True(answer.Success);
-        const string expected = "结论：显存不足\n\n。步骤：加 --lowvram";
-        Assert.Equal(expected, answer.Text);
-        Assert.Equal(expected, string.Concat(deltas)); // onDelta 拼接即最终正文
-        Assert.Contains("模型思考中…", statuses);
-        Assert.Contains("正在生成回答…", statuses);
-        Assert.Contains("正在调用 websearch …", statuses);
-        Assert.DoesNotContain("websearch", answer.Text);
+        Assert.Equal("结论：显存不足", answer.Text);
+        Assert.Equal("结论：显存不足", string.Concat(deltas));
+        Assert.Contains("正在等待模型回应…", statuses);
+
+        var call = Assert.Single(_handler.Calls);
+        Assert.Equal("https://api.example.com/v1/chat/completions", call.Url);
+        Assert.Equal("sk-test", call.BearerToken);
+        using var body = JsonDocument.Parse(call.Body);
+        Assert.Equal("gpt-4o-mini", body.RootElement.GetProperty("model").GetString());
+        Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal(0.1, body.RootElement.GetProperty("temperature").GetDouble(), 3);
+        var messages = body.RootElement.GetProperty("messages");
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Equal("只读分析日志。", messages[0].GetProperty("content").GetString());
+        Assert.Equal("分析这段日志。", messages[1].GetProperty("content").GetString());
+        Assert.True(body.RootElement.TryGetProperty("tools", out _));
     }
 
     [Fact]
-    public async Task AskAsync_CumulativeTextEvents_OnlyEmitNewTail()
+    public async Task AskAsync_NonStreamingJsonResponse_IsHandled()
     {
-        _runner.OutputLines =
-        [
-            """{"type":"text","part":{"text":"A"}}""",
-            """{"type":"text","part":{"text":"AB"}}""",
-            """{"type":"text","part":{"text":"ABC"}}""",
-        ];
+        _handler.Respond = (_, _) => Json(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"完整回答"}}]}""");
 
-        var deltas = new List<string>();
-        var answer = await CreateClient().AskAsync(Request(), deltas.Add);
+        var answer = await CreateClient().AskAsync(Request());
 
         Assert.True(answer.Success);
-        Assert.Equal("ABC", answer.Text);
-        Assert.Equal("ABC", string.Concat(deltas));
+        Assert.Equal("完整回答", answer.Text);
     }
 
     [Fact]
     public async Task AskAsync_InStreamError_IsReportedAsFailure()
     {
-        _runner.OutputLines =
-        [
-            """{"type":"text","part":{"text":"部分结论"}}""",
-            """{"type":"error","error":{"message":"Model is unavailable"}}""",
-        ];
+        _handler.Respond = (_, _) => Sse(
+            Data("""{"choices":[{"delta":{"content":"部分结论"}}]}"""),
+            Data("""{"error":{"message":"quota exceeded"}}"""));
 
         var answer = await CreateClient().AskAsync(Request());
 
         Assert.False(answer.Success);
-        Assert.Contains("Model is unavailable", answer.Text);
+        Assert.Contains("quota exceeded", answer.Text);
         Assert.Contains("部分结论", answer.Text);
     }
 
     [Fact]
-    public async Task AskAsync_NonJsonLogLines_NeverEnterAnswer()
+    public async Task AskAsync_Http500_ReportsUpstreamMessage()
     {
-        _runner.OutputLines =
-        [
-            "INFO  spawning private server",
-            """{"type":"text","part":{"text":"正文"}}""",
-            """{"type":"tex""", // 被截断的半行
-        ];
-
-        var answer = await CreateClient().AskAsync(Request());
-
-        Assert.True(answer.Success);
-        Assert.Equal("正文", answer.Text);
-    }
-
-    [Fact]
-    public async Task AskAsync_NonZeroExit_KeepsPartialAndTimeoutHint()
-    {
-        _runner.OutputLines = ["""{"type":"text","part":{"text":"部分结论"}}"""];
-        _runner.ExitCode = -1;
-        _runner.StdErr = "操作超时（限时 600s）。";
+        _handler.Respond = (_, _) => Json(HttpStatusCode.InternalServerError,
+            """{"error":{"message":"upstream unavailable"}}""");
 
         var answer = await CreateClient().AskAsync(Request());
 
         Assert.False(answer.Success);
-        Assert.Contains("退出码 -1", answer.Text);
-        Assert.Contains("超时", answer.Text);
-        Assert.Contains("部分结论", answer.Text);
-        Assert.Contains("opencode models", answer.Text);
+        Assert.Contains("API 服务端错误", answer.Text);
+        Assert.Contains("upstream unavailable", answer.Text);
     }
 
     [Fact]
-    public async Task AskAsync_EmptyOutput_FailsWithProviderHint()
+    public async Task AskAsync_NoModelOrNotConfigured_FailsFast()
     {
+        var noModel = await CreateClient().AskAsync(Request(string.Empty));
+        var noConfig = await CreateClient(apiKey: "").AskAsync(Request());
+
+        Assert.False(noModel.Success);
+        Assert.False(noConfig.Success);
+        Assert.Empty(_handler.Calls);
+    }
+
+    [Fact]
+    public async Task AskAsync_EmptyStream_FailsWithReadableHint()
+    {
+        _handler.Respond = (_, _) => Sse("data: [DONE]");
+
         var answer = await CreateClient().AskAsync(Request());
 
         Assert.False(answer.Success);
         Assert.Contains("没有返回可解析的回答内容", answer.Text);
-        Assert.Contains("opencode models", answer.Text);
     }
 
-    [Fact]
-    public async Task AskAsync_NoModelSelected_FailsFast()
-    {
-        var answer = await CreateClient().AskAsync(Request(string.Empty));
-
-        Assert.False(answer.Success);
-        Assert.Empty(_runner.Calls);
-    }
+    // ---------- function calling 工具循环（FR-5.12） ----------
 
     [Fact]
-    public async Task AskAsync_PromptGoesToStdin_AndWorkspaceIsIsolated()
+    public async Task AskAsync_ToolCallAccumulatesAcrossFrames_AndToolResultIsAppended()
     {
-        await CreateClient().AskAsync(Request());
+        _handler.Respond = (req, n) =>
+        {
+            if (req.RequestUri!.Host == "example.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<html><script>evil()</script><body>Hello &amp; docs</body></html>",
+                        Encoding.UTF8, "text/html"),
+                };
+            }
+            return n == 0
+                ? Sse(
+                    Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"webfetch","arguments":"{\"ur"}}]}}]}"""),
+                    Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"l\":\"https://example.com/doc\"}"}}]}}]}"""),
+                    "data: [DONE]")
+                : Sse(Data("""{"choices":[{"delta":{"content":"最终结论：升级驱动"}}]}"""), "data: [DONE]");
+        };
 
-        var call = Assert.Single(_runner.Calls);
-        Assert.Equal("分析这段日志。", call.StandardInput);
-        Assert.StartsWith("run --standalone --format json", call.Arguments);
-        Assert.EndsWith(".opencode", System.IO.Path.GetDirectoryName(call.Environment!["OPENCODE_CONFIG"])!);
-        Assert.True(call.Environment!.ContainsKey("PWD"));
-    }
-
-    // ---------- 命令行与临时 agent 配置 ----------
-
-    [Fact]
-    public void BuildAskArguments_QuotesEveryToken()
-    {
-        var request = Request("provider/model with space");
-        var args = AiDiagnosticsClient.BuildAskArguments(request);
-
-        Assert.StartsWith("run --standalone --format json --agent \"analyst\"", args);
-        Assert.Contains("--model \"provider/model with space\"", args);
-        Assert.Contains("--title \"日志分析\"", args);
-        Assert.EndsWith("\"请直接作答。\"", args);
-    }
-
-    [Fact]
-    public void AgentConfig_DeniesEverythingExceptOptionalWebTools()
-    {
-        using var online = JsonDocument.Parse(AgentWorkspace.BuildConfigJson(Analyst, useTools: true));
-        var permissions = online.RootElement.GetProperty("agent").GetProperty("analyst").GetProperty("permission");
-        Assert.Equal("deny", permissions.GetProperty("*").GetString());
-        Assert.Equal("deny", permissions.GetProperty("read").GetString());
-        Assert.Equal("allow", permissions.GetProperty("websearch").GetString());
-        Assert.Equal("allow", permissions.GetProperty("webfetch").GetString());
-        Assert.Equal("只读分析日志。", online.RootElement.GetProperty("agent").GetProperty("analyst").GetProperty("system").GetString());
-
-        using var offline = JsonDocument.Parse(AgentWorkspace.BuildConfigJson(Analyst, useTools: false));
-        var offlinePermissions = offline.RootElement.GetProperty("agent").GetProperty("analyst").GetProperty("permission");
-        Assert.Equal("deny", offlinePermissions.GetProperty("websearch").GetString());
-        Assert.Equal("deny", offlinePermissions.GetProperty("webfetch").GetString());
-    }
-
-    [Fact]
-    public void ParseAnswer_DropsTruncatedJsonLine()
-    {
-        var answer = RunEventParser.ParseAnswer(
-            """{"type":"text","part":{"text":"OK"}}""" + "\n" + """{"type":"tex""");
+        var statuses = new List<string>();
+        var answer = await CreateClient().AskAsync(Request(), null, statuses.Add);
 
         Assert.True(answer.Success);
-        Assert.Equal("OK", answer.Text);
+        Assert.Equal("最终结论：升级驱动", answer.Text);
+        Assert.Contains("正在调用 webfetch 查证资料…", statuses);
+        Assert.Equal(3, _handler.Calls.Count); // 第 1 轮 chat + webfetch + 第 2 轮 chat
+
+        var finalBody = _handler.Calls[2].Body;
+        Assert.Contains("\"role\":\"tool\"", finalBody);
+        Assert.Contains("call_1", finalBody);
+        Assert.Contains("Hello", finalBody);            // HTML 已剥离成纯文本后作为素材进 messages
+        Assert.DoesNotContain("<script>", finalBody);  // script 内容不得混进分析素材
     }
 
-    // ---------- 内存命令桩 ----------
-
-    /// <summary>按调用序号返回输出行 / 退出码 / stderr，并记录每次调用的参数与 stdin / 环境变量。</summary>
-    private sealed class StubRunner : ICommandRunner
+    [Fact]
+    public async Task AskAsync_UnsupportedTools400_DegradesAndRetriesWithoutTools()
     {
-        public string[] OutputLines { get; set; } = [];
-        public int ExitCode { get; set; }
-        public string StdErr { get; set; } = string.Empty;
-        public Func<int, (string[] Lines, int Code, string Err)>? Handler { get; set; }
+        var n = 0;
+        _handler.Respond = (_, _) => ++n == 1
+            ? Json(HttpStatusCode.BadRequest, """{"error":{"message":"tools is not supported by this model"}}""")
+            : Sse(Data("""{"choices":[{"delta":{"content":"降级后的回答"}}]}"""), "data: [DONE]");
+
+        var answer = await CreateClient().AskAsync(Request());
+
+        Assert.True(answer.Success);
+        Assert.Equal("降级后的回答", answer.Text);
+        Assert.Equal(2, _handler.Calls.Count);
+        Assert.Contains("\"tools\"", _handler.Calls[0].Body);
+        Assert.DoesNotContain("\"tools\"", _handler.Calls[1].Body);
+    }
+
+    [Fact]
+    public async Task AskAsync_ToolRoundsExhausted_ForcesFinalAnswerWithoutTools()
+    {
+        _handler.Respond = (req, n) => req.RequestUri!.Host == "example.com"
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html><body>doc</body></html>", Encoding.UTF8, "text/html"),
+            }
+            : n == 0
+                ? Sse(Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com/doc\"}"}}]}}]}"""), "data: [DONE]")
+                : Sse(Data("""{"choices":[{"delta":{"content":"收尾回答"}}]}"""), "data: [DONE]");
+
+        var answer = await CreateClient(maxToolRounds: 1).AskAsync(Request());
+
+        Assert.True(answer.Success);
+        Assert.Equal("收尾回答", answer.Text);
+        Assert.Equal(3, _handler.Calls.Count);
+        Assert.DoesNotContain("\"tools\"", _handler.Calls[2].Body);
+    }
+
+    [Fact]
+    public async Task AskAsync_ToolsDisabled_RequestBodyHasNoTools()
+    {
+        _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"content":"离线回答"}}]}"""), "data: [DONE]");
+
+        var answer = await CreateClient(enableTools: false).AskAsync(Request(useTools: true));
+
+        Assert.True(answer.Success);
+        Assert.DoesNotContain("\"tools\"", Assert.Single(_handler.Calls).Body);
+    }
+
+    [Fact]
+    public async Task AskAsync_UseToolsFalse_RequestBodyHasNoTools()
+    {
+        _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"content":"离线回答"}}]}"""), "data: [DONE]");
+
+        await CreateClient().AskAsync(Request(useTools: false));
+
+        Assert.DoesNotContain("\"tools\"", Assert.Single(_handler.Calls).Body);
+    }
+
+    // ---------- 解析器 / 工具与 URL 边界 ----------
+
+    [Fact]
+    public void SseParser_TruncatedFrame_IsIgnored()
+    {
+        var result = new SseRoundResult();
+
+        SseParser.ParseFrame("""{"choices":[{"delta":{"content":"OK"}}]}""", result);
+        SseParser.ParseFrame("""{"choices":[{"delta":{"content":"BROKEN""", result);
+
+        Assert.Equal("OK", result.Content.ToString());
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public void ModelListParser_MissingData_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => ModelListParser.Parse("""{"object":"list"}"""));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/v1/", "models", "https://example.com/v1/models")]
+    [InlineData("https://example.com", "chat/completions", "https://example.com/v1/chat/completions")]
+    [InlineData("https://example.com/v1", "models", "https://example.com/v1/models")]
+    public void BuildUrl_NormalizesBaseUrl(string baseUrl, string path, string expected) =>
+        Assert.Equal(expected, AiDiagnosticsClient.BuildUrl(baseUrl, path));
+
+    [Theory]
+    [InlineData("http://127.0.0.1/x", false)]
+    [InlineData("http://169.254.169.254/latest/meta-data", false)]
+    [InlineData("http://192.168.1.1/admin", false)]
+    [InlineData("http://localhost/x", false)]
+    [InlineData("file:///C:/secret.txt", false)]
+    [InlineData("https://example.com/doc", true)]
+    public void WebFetchTool_RejectsLocalAndPrivateUrls(string url, bool allowed) =>
+        Assert.Equal(allowed, WebFetchTool.IsAllowedUrl(url, out _, out _));
+
+    [Fact]
+    public void FormatHttpError_404_HintsAtBaseUrl() =>
+        Assert.Contains("端点路径错误", AiDiagnosticsClient.FormatHttpError(HttpStatusCode.NotFound, "not found"));
+
+    [Fact]
+    public void ReadErrorMessage_HandlesBothOpenAiShapes()
+    {
+        Assert.Equal("a", AiDiagnosticsClient.ReadErrorMessage("""{"error":{"message":"a"}}"""));
+        Assert.Equal("b", AiDiagnosticsClient.ReadErrorMessage("""{"error":"b"}"""));
+        Assert.Null(AiDiagnosticsClient.ReadErrorMessage("<html>oops</html>"));
+    }
+
+    // ---------- 内存 HTTP 桩 ----------
+
+    private static string Data(string json) => "data: " + json;
+
+    private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
+        new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Sse(params string[] lines)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(string.Join("\n", lines) + "\n", Encoding.UTF8),
+        };
+        response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+        return response;
+    }
+
+    /// <summary>按请求返回预设响应，并记录 method / URL / Bearer / 请求体。</summary>
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        public Func<HttpRequestMessage, int, HttpResponseMessage>? Respond { get; set; }
 
         public List<Call> Calls { get; } = [];
 
-        public Task<CommandResult> RunAsync(
-            string fileName,
-            string arguments,
-            string workingDirectory,
-            int timeoutMs,
-            Action<string>? onOutputLine,
-            CancellationToken cancellationToken,
-            string? standardInput = null,
-            IDictionary<string, string>? environment = null)
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Calls.Add(new Call(arguments, workingDirectory, standardInput, environment));
-            var (lines, code, err) = Handler?.Invoke(Calls.Count) ?? (OutputLines, ExitCode, StdErr);
-            if (onOutputLine is not null)
-            {
-                foreach (var line in lines) onOutputLine(line);
-            }
-            var stdout = lines.Length > 0 ? string.Join('\n', lines) + "\n" : string.Empty;
-            return Task.FromResult(new CommandResult(code, stdout, err));
+            var body = request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            Calls.Add(new Call(
+                request.Method,
+                request.RequestUri!.ToString(),
+                request.Headers.Authorization?.Parameter,
+                body));
+            return Respond?.Invoke(request, Calls.Count - 1)
+                   ?? Json(HttpStatusCode.OK, """{"data":[]}""");
         }
 
-        internal sealed record Call(
-            string Arguments,
-            string WorkingDirectory,
-            string? StandardInput,
-            IDictionary<string, string>? Environment);
+        internal sealed record Call(HttpMethod Method, string Url, string? BearerToken, string Body);
     }
 }

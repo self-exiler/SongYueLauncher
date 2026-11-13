@@ -4,13 +4,13 @@ using System.Text;
 namespace AiDiagnostics.Runtime;
 
 /// <summary>
-/// 一次性命令执行并捕获完整 stdout / stderr（需要超时与分离输出的场景，如 opencode CLI）。
+/// 一次性命令执行并捕获完整 stdout / stderr（需要超时与分离输出的外部命令场景）。
 /// </summary>
 /// <remarks>
 /// 三条硬规则（踩坑换来的，勿改）：
 /// <list type="number">
 /// <item>stdin 必须显式重定向并主动关闭：GUI 宿主继承的 stdin 是无效句柄，Python 子进程在
-/// DuplicateHandle 时会抛 WinError 6；opencode 在非 TTY 下也要读到 EOF 才开工。</item>
+/// DuplicateHandle 时会抛 WinError 6；非 TTY 子进程也要读到 EOF 才开工。</item>
 /// <item>stdin 写入必须纳入同一超时/取消窗口：子进程不读 stdin 且输入超过管道缓冲时，
 /// 无时限的 WriteAsync 会永久阻塞，界面既等不到超时、点取消也无效。</item>
 /// <item>不等待「进程结束 + 管道关闭」：被拉起的孙进程可能继承 stdout/stderr 句柄，导致进程结束后管道

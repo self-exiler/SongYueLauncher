@@ -14,6 +14,8 @@ public sealed class AppConfig
     public Dictionary<string, string> CustomEnvVars { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<GpuTemplate> CustomTemplates { get; set; } = new();
     public EnvUpdateSettings EnvUpdate { get; set; } = new();
+    /// <summary>AI 智能分析的自购 API 配置（SRS v3.5 FR-5.6/5.13）；旧配置缺该节点时按默认值处理。</summary>
+    public AiApiSettings AiApi { get; set; } = new();
     public int LogRetainCount { get; set; } = 30;
     public int LogRetainTotalMB { get; set; } = 200;
 
@@ -51,4 +53,40 @@ public sealed class EnvUpdateSettings
 
     /// <summary>PyPI 镜像 URL（仅作用于通用包与项目依赖）；空 = 官方源。</summary>
     public string PypiMirror { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// AI 智能分析的 API 配置（SRS v3.5 FR-5.6/5.13）。
+/// 两个 *Cipher 字段是 Windows DPAPI（CurrentUser）加密后的 Base64 密文，明文永不落盘；
+/// 换 Windows 用户或换机器后无法解密，界面按「未配置」处理并提示重新录入。
+/// </summary>
+public sealed class AiApiSettings
+{
+    /// <summary>OpenAI 兼容 API 根地址，如 <c>https://api.example.com/v1</c>。</summary>
+    public string BaseUrl { get; set; } = string.Empty;
+
+    /// <summary>API Key 的 DPAPI 密文（Base64）。</summary>
+    public string ApiKeyCipher { get; set; } = string.Empty;
+
+    /// <summary>上次选中的模型 id（下拉默认项）。</summary>
+    public string Model { get; set; } = string.Empty;
+
+    /// <summary>可选：SearXNG 兼容 JSON 搜索端点；空 = 不提供 websearch 工具。</summary>
+    public string SearchEndpoint { get; set; } = string.Empty;
+
+    /// <summary>可选：搜索端点 API Key 的 DPAPI 密文（Base64）。</summary>
+    public string SearchApiKeyCipher { get; set; } = string.Empty;
+
+    /// <summary>是否允许联网查证工具循环。</summary>
+    public bool EnableTools { get; set; } = true;
+
+    /// <summary>模型列举超时（毫秒）。</summary>
+    public int ModelsTimeoutMs { get; set; } = 30_000;
+
+    /// <summary>单次分析超时（毫秒）。</summary>
+    public int AnswerTimeoutMs { get; set; } = 10 * 60_000;
+
+    /// <summary>BaseUrl 与 Key 密文都齐备才算已配置。</summary>
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(BaseUrl) && !string.IsNullOrWhiteSpace(ApiKeyCipher);
 }

@@ -1,91 +1,93 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
-using AiDiagnostics.Agents;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AiDiagnostics.Parsing;
-using AiDiagnostics.Runtime;
+using AiDiagnostics.Tools;
 
 namespace AiDiagnostics;
 
 /// <summary>
-/// 通过本机 opencode CLI 做 AI 分析的客户端：列举可用模型、把文本交给自定义 agent 分析并流式取回回答。
+/// 自购 OpenAI 兼容 API 的 AI 诊断客户端（SRS v3.5）：列举模型、把文本交给模型分析并流式取回回答。
 /// </summary>
 /// <remarks>
-/// 走 CLI（<c>opencode api model.list</c> / <c>opencode run --standalone --format json</c>），
-/// 不依赖任何常驻 HTTP 网关、端口与 Bearer Key；provider、凭据与模型可用性完全由用户本机
-/// opencode 配置决定。库不感知业务域：人设、提示词与日志材料全部由宿主注入。
-/// <para>
-/// 联网查证交回 opencode 自身的 <c>websearch</c> / <c>webfetch</c> 权限（临时 agent 配置里放行），
-/// 不再由客户端做 function calling 工具循环。
-/// </para>
+/// 只走标准 HTTP：<c>GET /v1/models</c> 与 <c>POST /v1/chat/completions</c>（SSE 流式），
+/// <c>Authorization: Bearer</c> 鉴权；不依赖任何本机 CLI、本地网关、常驻服务或第三方 NuGet 包。
+/// 库不感知业务域：人设、提示词与日志材料全部由宿主注入；联网查证走库内 function calling 工具循环。
 /// </remarks>
 public sealed class AiDiagnosticsClient
 {
-    private readonly Func<OpenCodeOptions> _optionsFactory;
-    private readonly ICommandRunner _runner;
+    private enum PostOutcome { Ok, ToolUnsupported, Failed }
 
-    public AiDiagnosticsClient(Func<OpenCodeOptions>? optionsFactory = null)
-        : this(optionsFactory, new ProcessCommandRunner())
+    private readonly Func<AiApiOptions> _optionsFactory;
+    private readonly HttpMessageHandler _handler;
+    private readonly Lazy<HttpClient> _http;
+
+    public AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory = null)
+        : this(optionsFactory, new HttpClientHandler())
     {
     }
 
-    /// <summary>测试桩注入点：替换子进程执行层，客户端契约不出网、不真的拉起 opencode。</summary>
-    internal AiDiagnosticsClient(Func<OpenCodeOptions>? optionsFactory, ICommandRunner runner)
+    /// <summary>测试桩注入点：替换 HTTP 传输层，客户端契约不出网。</summary>
+    internal AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory, HttpMessageHandler handler)
     {
-        _optionsFactory = optionsFactory ?? (() => new OpenCodeOptions());
-        _runner = runner;
+        _optionsFactory = optionsFactory ?? (() => new AiApiOptions());
+        _handler = handler;
+        _http = new Lazy<HttpClient>(() => new HttpClient(handler, disposeHandler: false));
     }
 
-    /// <summary>定位本机 opencode 可执行文件；未安装返回 <c>null</c>（供宿主做入口引导）。</summary>
-    public static string? Locate() => OpenCodeLocator.Find();
+    /// <summary>BaseUrl 归一化：去尾部斜杠、缺失时补 <c>/v1</c>，避免拼出 <c>/v1/v1/models</c>。</summary>
+    internal static string BuildUrl(string baseUrl, string path)
+    {
+        var root = baseUrl.Trim().TrimEnd('/');
+        if (!root.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)) root += "/v1";
+        return $"{root}/{path}";
+    }
 
-    /// <summary>
-    /// 列出 opencode 当前可用（已启用）的模型。
-    /// </summary>
-    /// <remarks>
-    /// 必须走默认（常驻后台）服务：<c>--standalone</c> 会为单次查询新建私有服务，
-    /// 其 provider 目录要等插件异步装载完才可见，冷启动时 <c>model.list</c> 恒为空列表。
-    /// 后台服务刚拉起时同样可能未装载完，因此空列表时短暂等待后重试。
-    /// </remarks>
+    /// <summary>列出当前 API 可用的模型。</summary>
     public async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken cancellationToken = default)
     {
         var options = _optionsFactory();
-        var exe = ResolveExecutable(options);
-        var attempts = Math.Max(1, options.ModelListAttempts);
-        IReadOnlyList<AiModel> models = [];
-
-        for (var attempt = 0; attempt < attempts; attempt++)
+        if (!options.IsConfigured)
         {
-            if (attempt > 0)
-            {
-                await Task.Delay(options.ModelListRetryDelayMs, cancellationToken).ConfigureAwait(false);
-            }
+            throw new InvalidOperationException("尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。");
+        }
 
-            var run = await _runner.RunAsync(
-                exe, "api model.list", Environment.CurrentDirectory, options.ModelsTimeoutMs,
-                null, cancellationToken).ConfigureAwait(false);
-
-            if (run.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    $"opencode 模型列举失败（退出码 {run.ExitCode}）：{FirstLine(run.StdErr.Length > 0 ? run.StdErr : run.StdOut)}");
-            }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(options.ModelsTimeoutMs));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUrl(options.BaseUrl, "models"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+            using var response = await _http.Value
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token)
+                .ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(FormatHttpError(response.StatusCode, body));
 
             try
             {
-                models = ModelListParser.Parse(run.StdOut);
+                return ModelListParser.Parse(body);
             }
-            catch (System.Text.Json.JsonException)
+            catch (JsonException)
             {
-                throw new InvalidOperationException($"opencode 模型列举返回了非 JSON 输出：{FirstLine(run.StdOut)}");
+                throw new InvalidOperationException($"/v1/models 返回了非 JSON 响应：{FirstLine(body)}");
             }
-            if (models.Count > 0) break;
+            catch (InvalidOperationException)
+            {
+                throw; // data 数组缺失等契约错误保留原文
+            }
         }
-
-        return models;
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"读取模型超时（限时 {options.ModelsTimeoutMs / 1000} 秒）。");
+        }
     }
 
     /// <summary>
-    /// 发送提问并流式取回回答。完整 prompt 经 stdin 传入，argv 只保留短指令；
-    /// 正文片段经 <paramref name="onDelta"/>（宿主直接 Append），思考与工具状态经 <paramref name="onStatus"/>。
+    /// 发送提问并流式取回回答：正文片段经 <paramref name="onDelta"/>（宿主直接 Append），
+    /// 工具调用与轮次状态经 <paramref name="onStatus"/>；取消时保留已流出的部分正文。
     /// </summary>
     public async Task<AiAnswer> AskAsync(
         AiRequest request,
@@ -96,137 +98,253 @@ public sealed class AiDiagnosticsClient
         if (string.IsNullOrWhiteSpace(request.ModelId)) return new AiAnswer(false, "请先选择一个模型。");
 
         var options = _optionsFactory();
-        var exe = ResolveExecutable(options);
-
-        // 每次分析独立临时项目：只含本次自定义 agent，不污染用户全局 opencode 配置
-        using var workspace = AgentWorkspace.Create(request.Agent, request.UseTools);
-
-        // 显式指定临时配置并校正 opencode v2 的 PWD 根目录解析，避免父进程遗留的
-        // PWD 环境变量让 CLI 忽略 WorkingDirectory，从而找不到本次生成的自定义 agent
-        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        if (!options.IsConfigured)
         {
-            ["OPENCODE_CONFIG"] = workspace.ConfigPath,
-            ["PWD"] = workspace.Root,
-        };
+            return new AiAnswer(false, "尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。");
+        }
 
         var content = new StringBuilder();
-        var diagnostics = new List<string>();
-        string? streamError = null;
-        var contentStarted = false;
-        var thinkingAnnounced = false;
-        var lastCumulative = string.Empty;
+        string? failure = null;
 
-        // 兼容两种 NDJSON 正文语义：逐段独立文本，或每次回传累积全文（只派发新增尾部）
-        void AppendDelta(string chunk)
+        void OnContent(string chunk)
         {
-            if (lastCumulative.Length > 0 && chunk.StartsWith(lastCumulative, StringComparison.Ordinal))
-            {
-                var delta = chunk[lastCumulative.Length..];
-                lastCumulative = chunk;
-                if (delta.Length == 0) return;
-                content.Append(delta);
-                onDelta?.Invoke(delta);
-                return;
-            }
-
-            if (content.Length > 0)
-            {
-                content.Append("\n\n");
-                onDelta?.Invoke("\n\n");
-            }
             content.Append(chunk);
             onDelta?.Invoke(chunk);
-            lastCumulative = chunk;
         }
 
-        void OnOutputLine(string line)
+        try
         {
-            var evt = RunEventParser.ParseLine(line);
-            switch (evt.Kind)
+            var tools = request.UseTools && options.EnableTools ? ToolCatalog.Build(options) : [];
+            using var executor = new CompositeToolExecutor(options, _handler);
+            var useTools = tools.Count > 0;
+            var degraded = false;
+            var maxRounds = Math.Max(1, options.MaxToolRounds);
+
+            var messages = new JsonArray
             {
-                case AiRunEventKind.Text:
-                    if (!contentStarted)
+                new JsonObject { ["role"] = "system", ["content"] = request.Agent.SystemPrompt },
+                new JsonObject { ["role"] = "user", ["content"] = request.Prompt },
+            };
+
+            var round = 0;
+            while (round < maxRounds)
+            {
+                var body = BuildRequestBody(options, request.ModelId, messages, useTools ? tools : null);
+                var roundResult = new SseRoundResult();
+                onStatus?.Invoke(round == 0 ? "正在等待模型回应…" : "正在整理查证结果…");
+
+                var outcome = await PostChatAsync(options, body, OnContent, roundResult, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (outcome == PostOutcome.ToolUnsupported && !degraded)
+                {
+                    // 上游不支持 tools：去掉 tools 用同一组 messages 重发本轮，整次分析不因此失败
+                    degraded = true;
+                    useTools = false;
+                    continue;
+                }
+                if (outcome != PostOutcome.Ok)
+                {
+                    failure = roundResult.Error ?? "API 请求失败。";
+                    break;
+                }
+                if (roundResult.ToolCalls.Count == 0) break; // 正常产出正文，结束
+
+                messages.Add(BuildAssistantMessage(roundResult));
+                foreach (var call in roundResult.ToolCalls)
+                {
+                    if (string.IsNullOrWhiteSpace(call.Name)) continue;
+                    onStatus?.Invoke($"正在调用 {call.Name} 查证资料…");
+                    var result = await executor
+                        .ExecuteAsync(call.Name, call.Arguments.ToString(), cancellationToken)
+                        .ConfigureAwait(false);
+                    messages.Add(new JsonObject
                     {
-                        contentStarted = true;
-                        onStatus?.Invoke("正在生成回答…");
-                    }
-                    AppendDelta(evt.Text);
-                    break;
+                        ["role"] = "tool",
+                        ["tool_call_id"] = call.Id,
+                        ["content"] = result,
+                    });
+                }
 
-                case AiRunEventKind.Progress:
-                    if (evt.Text == "模型思考中…")
-                    {
-                        if (thinkingAnnounced) break;
-                        thinkingAnnounced = true;
-                    }
-                    onStatus?.Invoke(evt.Text);
-                    break;
-
-                case AiRunEventKind.Error:
-                    streamError ??= evt.Text;
-                    break;
-
-                default:
-                    // 非 JSON 行（CLI 日志 / ANSI 输出）只留作失败诊断，绝不进回答区
-                    if (evt.Text.Length > 0 && diagnostics.Count < 20) diagnostics.Add(evt.Text);
-                    break;
+                round++;
+                if (round >= maxRounds)
+                {
+                    // 工具轮次用尽：禁用 tools 再收尾一次，强制模型依据已有素材给出正文
+                    var finalBody = BuildRequestBody(options, request.ModelId, messages, null);
+                    var finalResult = new SseRoundResult();
+                    onStatus?.Invoke("工具轮次已用尽，正在整理最终回答…");
+                    var finalOutcome = await PostChatAsync(options, finalBody, OnContent, finalResult, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (finalOutcome != PostOutcome.Ok) failure = finalResult.Error ?? "API 请求失败。";
+                }
             }
         }
-
-        var run = await _runner.RunAsync(
-            exe,
-            BuildAskArguments(request),
-            workspace.Root,
-            options.AnswerTimeoutMs,
-            OnOutputLine,
-            cancellationToken,
-            request.Prompt,
-            environment).ConfigureAwait(false);
+        catch (OperationCanceledException)
+        {
+            throw; // 用户取消交给宿主按「保留部分正文」处理
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidOperationException)
+        {
+            failure = ex.Message;
+        }
 
         var text = content.ToString().Trim();
-        if (streamError is { Length: > 0 } error)
-        {
-            return new AiAnswer(false, PartialOr(error, text));
-        }
-
-        if (run.ExitCode != 0)
-        {
-            var detail = LastNonEmptyLine(run.StdErr)
-                         ?? (diagnostics.Count > 0 ? diagnostics[^1] : null)
-                         ?? "（无输出）";
-            var reason = $"opencode 分析失败（退出码 {run.ExitCode}）：{detail}";
-            if (detail.Contains("超时", StringComparison.Ordinal) || detail.Contains("取消", StringComparison.Ordinal))
-            {
-                reason += "\n\n首次冷启动可能较慢；也请确认本机已配置可用模型 provider（可执行 `opencode models` 检查）。";
-            }
-            return new AiAnswer(false, PartialOr(reason, text));
-        }
-
+        if (failure is { Length: > 0 }) return new AiAnswer(false, PartialOr(failure, text));
         return text.Length > 0
             ? new AiAnswer(true, text)
-            : new AiAnswer(false, "opencode 没有返回可解析的回答内容。请确认已配置可用模型 provider（可执行 `opencode models` 检查）。");
+            : new AiAnswer(false, "API 没有返回可解析的回答内容。请检查模型是否支持当前请求（可在「API 设置」里测试连接或更换模型）。");
     }
 
-    /// <summary>构造 <c>opencode run</c> 参数：长 prompt 走 stdin，argv 只放短指令。</summary>
-    internal static string BuildAskArguments(AiRequest request) =>
-        new StringBuilder("run --standalone --format json --agent ")
-            .Append(CommandLine.Quote(request.Agent.Id))
-            .Append(" --model ")
-            .Append(CommandLine.Quote(request.ModelId))
-            .Append(" --title ")
-            .Append(CommandLine.Quote(request.Title))
-            .Append(' ')
-            .Append(CommandLine.Quote(request.Instruction))
-            .ToString();
-
-    private static string ResolveExecutable(OpenCodeOptions options)
+    /// <summary>构造 chat/completions 请求体；messages 每次深拷贝，避免 JsonNode 复用父节点报错。</summary>
+    internal static string BuildRequestBody(
+        AiApiOptions options, string modelId, JsonArray messages, IReadOnlyList<ToolDefinition>? tools)
     {
-        var exe = !string.IsNullOrWhiteSpace(options.ExecutablePath)
-            ? options.ExecutablePath
-            : OpenCodeLocator.Find();
-        return exe ?? throw new InvalidOperationException(
-            "未检测到本机 opencode CLI。请安装 @opencode/cli（npm i -g @opencode/cli）后重试。");
+        var body = new JsonObject
+        {
+            ["model"] = modelId,
+            ["messages"] = messages.DeepClone(),
+            ["stream"] = true,
+            ["temperature"] = options.Temperature,
+        };
+        if (tools is { Count: > 0 })
+        {
+            body["tools"] = ToolCatalog.ToJsonArray(tools);
+            body["tool_choice"] = "auto";
+        }
+        return body.ToJsonString();
     }
+
+    private static JsonObject BuildAssistantMessage(SseRoundResult result)
+    {
+        var calls = new JsonArray();
+        foreach (var call in result.ToolCalls)
+        {
+            calls.Add(new JsonObject
+            {
+                ["id"] = call.Id,
+                ["type"] = "function",
+                ["function"] = new JsonObject
+                {
+                    ["name"] = call.Name,
+                    ["arguments"] = call.Arguments.ToString(),
+                },
+            });
+        }
+        return new JsonObject
+        {
+            ["role"] = "assistant",
+            ["content"] = result.Content.ToString(),
+            ["tool_calls"] = calls,
+        };
+    }
+
+    private async Task<PostOutcome> PostChatAsync(
+        AiApiOptions options,
+        string bodyJson,
+        Action<string> onContent,
+        SseRoundResult result,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(options.AnswerTimeoutMs));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, BuildUrl(options.BaseUrl, "chat/completions"))
+            {
+                Content = new StringContent(bodyJson, Encoding.UTF8, "application/json"),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+
+            using var response = await _http.Value
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                result.Error = FormatHttpError(response.StatusCode, errorBody);
+                if ((int)response.StatusCode is 400 or 404 or 422 && LooksLikeToolUnsupported(errorBody))
+                {
+                    return PostOutcome.ToolUnsupported;
+                }
+                return PostOutcome.Failed;
+            }
+
+            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                while (!result.Done && result.Error is null)
+                {
+                    var line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+                    if (line is null) break;
+                    if (line.Length == 0 || line[0] == ':') continue; // 空行 / ':' 心跳帧
+                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                    SseParser.ParseFrame(line[5..].Trim(), result, onContent);
+                }
+            }
+            else
+            {
+                // 部分网关忽略 stream=true，直接回一个完整 JSON
+                var raw = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                SseParser.ParseFrame(raw, result, onContent);
+            }
+            return result.Error is null ? PostOutcome.Ok : PostOutcome.Failed;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            result.Error = $"分析超时（限时 {options.AnswerTimeoutMs / 60_000} 分钟）。";
+            return PostOutcome.Failed;
+        }
+    }
+
+    /// <summary>把 HTTP 状态与响应体折算成可读的中文失败原因。</summary>
+    internal static string FormatHttpError(HttpStatusCode code, string body)
+    {
+        var detail = ReadErrorMessage(body) ?? FirstLine(body);
+        var hint = code switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "API Key 无效或无权限",
+            HttpStatusCode.NotFound => "端点路径错误（检查 BaseUrl 是否以 /v1 结尾）",
+            HttpStatusCode.TooManyRequests => "请求过于频繁或额度不足",
+            _ when (int)code >= 500 => "API 服务端错误",
+            _ => "API 请求失败",
+        };
+        return $"{hint}（HTTP {(int)code}）：{detail}";
+    }
+
+    /// <summary>读取 OpenAI 风格错误体：error.message / error 字符串 / 顶层 message。</summary>
+    internal static string? ReadErrorMessage(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("error", out var error))
+            {
+                if (error.ValueKind == JsonValueKind.String) return error.GetString();
+                if (error.ValueKind == JsonValueKind.Object &&
+                    error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
+                {
+                    return m.GetString();
+                }
+            }
+            if (root.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+            {
+                return msg.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            // 非 JSON 错误页：交给 FirstLine 截断展示
+        }
+        return null;
+    }
+
+    private static bool LooksLikeToolUnsupported(string body) =>
+        body.Contains("tool", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("function", StringComparison.OrdinalIgnoreCase);
 
     private static string PartialOr(string failure, string partial) =>
         partial.Length > 0 ? $"{failure}\n\n已收到的部分内容：\n{partial}" : failure;
@@ -238,17 +356,6 @@ public sealed class AiDiagnosticsClient
             var trimmed = line.Trim();
             if (trimmed.Length > 0) return trimmed.Length > 300 ? trimmed[..300] : trimmed;
         }
-        return "(无输出)";
-    }
-
-    private static string? LastNonEmptyLine(string text)
-    {
-        string? result = null;
-        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.Length > 0) result = trimmed;
-        }
-        return result is { Length: > 300 } ? result[..300] : result;
+        return "（无响应内容）";
     }
 }
