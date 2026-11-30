@@ -10,7 +10,8 @@ internal static class ModelListParser
     {
         var result = new List<AiModel>();
         using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+            !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidOperationException("/v1/models 响应缺少 data 数组。");
         }
@@ -25,5 +26,6 @@ internal static class ModelListParser
     }
 
     private static string? ReadString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var v)
+            && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

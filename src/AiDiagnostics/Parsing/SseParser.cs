@@ -33,13 +33,23 @@ internal sealed class ToolCallDraft
 /// </summary>
 internal static class SseParser
 {
+    internal const int MaxFrameChars = 128 * 1024;
+    private const int MaxToolCalls = 16;
+    private const int MaxArgumentsChars = 64 * 1024;
+    private const int MaxContentChars = 1024 * 1024;
+
     /// <summary>
     /// 解析单个 <c>data:</c> 负载。非 JSON / 截断半行静默丢弃，绝不让它污染回答区；
     /// 正文片段经 <paramref name="onContent"/> 实时派发，tool_calls 按 index 累积。
     /// </summary>
     public static void ParseFrame(string payload, SseRoundResult result, Action<string>? onContent = null)
     {
-        if (string.IsNullOrWhiteSpace(payload)) return;
+        if (result.Error is not null || string.IsNullOrWhiteSpace(payload)) return;
+        if (payload.Length > MaxFrameChars)
+        {
+            result.Error = "API 响应帧过大，已停止解析。";
+            return;
+        }
         if (payload == "[DONE]")
         {
             result.Done = true;
@@ -59,6 +69,7 @@ internal static class SseParser
         using (doc)
         {
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
             if (root.TryGetProperty("error", out var err))
             {
                 result.Error = ReadError(err);
@@ -69,6 +80,7 @@ internal static class SseParser
                 choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) return;
 
             var first = choices[0];
+            if (first.ValueKind != JsonValueKind.Object) return;
             var delta = first.TryGetProperty("delta", out var d) ? d
                 : first.TryGetProperty("message", out var m) ? m
                 : default;
@@ -77,34 +89,64 @@ internal static class SseParser
             var text = ReadString(delta, "content");
             if (!string.IsNullOrEmpty(text))
             {
+                if (result.Content.Length + text.Length > MaxContentChars)
+                {
+                    result.Error = "API 回答过长，已停止接收。";
+                    return;
+                }
                 result.Content.Append(text);
                 onContent?.Invoke(text);
             }
 
             if (delta.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
             {
-                foreach (var call in calls.EnumerateArray()) AccumulateToolCall(call, result.ToolCalls);
+                foreach (var call in calls.EnumerateArray())
+                {
+                    AccumulateToolCall(call, result);
+                    if (result.Error is not null) break;
+                }
             }
         }
     }
 
-    private static void AccumulateToolCall(JsonElement call, List<ToolCallDraft> drafts)
+    private static void AccumulateToolCall(JsonElement call, SseRoundResult result)
     {
-        var index = call.TryGetProperty("index", out var i) && i.ValueKind == JsonValueKind.Number
-            ? i.GetInt32()
-            : drafts.Count;
-        if (index < 0) index = drafts.Count;
+        if (call.ValueKind != JsonValueKind.Object) return;
+        var drafts = result.ToolCalls;
+        var index = drafts.Count;
+        if (call.TryGetProperty("index", out var i) &&
+            (i.ValueKind != JsonValueKind.Number || !i.TryGetInt32(out index)))
+        {
+            result.Error = "API 返回了非法工具调用索引。";
+            return;
+        }
+        if (index < 0 || index >= MaxToolCalls)
+        {
+            result.Error = "API 工具调用索引超出限制。";
+            return;
+        }
         while (drafts.Count <= index) drafts.Add(new ToolCallDraft());
         var draft = drafts[index];
 
         var id = ReadString(call, "id");
+        if (draft.Id.Length + (id?.Length ?? 0) > 256)
+        {
+            result.Error = "API 工具调用 ID 过长。";
+            return;
+        }
         if (!string.IsNullOrEmpty(id)) draft.Id += id;
 
         if (call.TryGetProperty("function", out var fn) && fn.ValueKind == JsonValueKind.Object)
         {
             var name = ReadString(fn, "name");
-            if (!string.IsNullOrEmpty(name)) draft.Name += name;
             var args = ReadString(fn, "arguments");
+            if (draft.Name.Length + (name?.Length ?? 0) > 128 ||
+                draft.Arguments.Length + (args?.Length ?? 0) > MaxArgumentsChars)
+            {
+                result.Error = "API 工具名称或参数过长。";
+                return;
+            }
+            if (!string.IsNullOrEmpty(name)) draft.Name += name;
             if (args is not null) draft.Arguments.Append(args);
         }
     }
@@ -117,5 +159,6 @@ internal static class SseParser
     };
 
     private static string? ReadString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var v)
+            && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

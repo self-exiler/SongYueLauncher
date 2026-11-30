@@ -16,31 +16,42 @@ namespace AiDiagnostics;
 /// <c>Authorization: Bearer</c> 鉴权；不依赖任何本机 CLI、本地网关、常驻服务或第三方 NuGet 包。
 /// 库不感知业务域：人设、提示词与日志材料全部由宿主注入；联网查证走库内 function calling 工具循环。
 /// </remarks>
-public sealed class AiDiagnosticsClient
+public sealed class AiDiagnosticsClient : IDisposable
 {
     private enum PostOutcome { Ok, ToolUnsupported, Failed }
 
     private readonly Func<AiApiOptions> _optionsFactory;
-    private readonly HttpMessageHandler _handler;
-    private readonly Lazy<HttpClient> _http;
+    private readonly HttpClient _http;
+    private readonly HttpMessageHandler? _fetchHandler;
+    private bool _disposed;
 
     public AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory = null)
-        : this(optionsFactory, new HttpClientHandler())
+        : this(optionsFactory, new HttpClientHandler { AllowAutoRedirect = false }, null, ownsHandler: true)
     {
     }
 
     /// <summary>测试桩注入点：替换 HTTP 传输层，客户端契约不出网。</summary>
     internal AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory, HttpMessageHandler handler)
+        : this(optionsFactory, handler, handler, ownsHandler: false)
+    {
+    }
+
+    private AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory, HttpMessageHandler handler,
+        HttpMessageHandler? fetchHandler, bool ownsHandler)
     {
         _optionsFactory = optionsFactory ?? (() => new AiApiOptions());
-        _handler = handler;
-        _http = new Lazy<HttpClient>(() => new HttpClient(handler, disposeHandler: false));
+        _fetchHandler = fetchHandler;
+        _http = new HttpClient(handler, disposeHandler: ownsHandler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     /// <summary>BaseUrl 归一化：去尾部斜杠、缺失时补 <c>/v1</c>，避免拼出 <c>/v1/v1/models</c>。</summary>
     internal static string BuildUrl(string baseUrl, string path)
     {
         var root = baseUrl.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(root, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            throw new InvalidOperationException("AI BaseUrl 必须是无凭据、查询参数和片段的 http/https 地址。");
         if (!root.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)) root += "/v1";
         return $"{root}/{path}";
     }
@@ -48,6 +59,7 @@ public sealed class AiDiagnosticsClient
     /// <summary>列出当前 API 可用的模型。</summary>
     public async Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var options = _optionsFactory();
         if (!options.IsConfigured)
         {
@@ -55,14 +67,15 @@ public sealed class AiDiagnosticsClient
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(options.ModelsTimeoutMs));
+        timeout.CancelAfter(Math.Max(1, options.ModelsTimeoutMs));
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, BuildUrl(options.BaseUrl, "models"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
-            using var response = await _http.Value
-                .SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token)
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
+            await response.Content.LoadIntoBufferAsync(1024 * 1024, timeout.Token).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException(FormatHttpError(response.StatusCode, body));
 
@@ -95,6 +108,8 @@ public sealed class AiDiagnosticsClient
         Action<string>? onStatus = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ModelId)) return new AiAnswer(false, "请先选择一个模型。");
 
         var options = _optionsFactory();
@@ -105,6 +120,8 @@ public sealed class AiDiagnosticsClient
 
         var content = new StringBuilder();
         string? failure = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(Math.Max(1, options.AnswerTimeoutMs));
 
         void OnContent(string chunk)
         {
@@ -115,10 +132,10 @@ public sealed class AiDiagnosticsClient
         try
         {
             var tools = request.UseTools && options.EnableTools ? ToolCatalog.Build(options) : [];
-            using var executor = new CompositeToolExecutor(options, _handler);
             var useTools = tools.Count > 0;
+            using var executor = useTools ? new CompositeToolExecutor(options, _http, _fetchHandler) : null;
             var degraded = false;
-            var maxRounds = Math.Max(1, options.MaxToolRounds);
+            var maxRounds = Math.Clamp(options.MaxToolRounds, 1, 8);
 
             var messages = new JsonArray
             {
@@ -133,10 +150,10 @@ public sealed class AiDiagnosticsClient
                 var roundResult = new SseRoundResult();
                 onStatus?.Invoke(round == 0 ? "正在等待模型回应…" : "正在整理查证结果…");
 
-                var outcome = await PostChatAsync(options, body, OnContent, roundResult, cancellationToken)
+                var outcome = await PostChatAsync(options, body, OnContent, roundResult, timeout.Token)
                     .ConfigureAwait(false);
 
-                if (outcome == PostOutcome.ToolUnsupported && !degraded)
+                if (outcome == PostOutcome.ToolUnsupported && useTools && !degraded)
                 {
                     // 上游不支持 tools：去掉 tools 用同一组 messages 重发本轮，整次分析不因此失败
                     degraded = true;
@@ -149,14 +166,23 @@ public sealed class AiDiagnosticsClient
                     break;
                 }
                 if (roundResult.ToolCalls.Count == 0) break; // 正常产出正文，结束
+                if (!useTools)
+                {
+                    failure = "当前请求未允许联网工具，已拒绝模型返回的工具调用。";
+                    break;
+                }
+                if (roundResult.ToolCalls.Any(call => string.IsNullOrWhiteSpace(call.Id) || string.IsNullOrWhiteSpace(call.Name)))
+                {
+                    failure = "API 返回了不完整的工具调用。";
+                    break;
+                }
 
                 messages.Add(BuildAssistantMessage(roundResult));
                 foreach (var call in roundResult.ToolCalls)
                 {
-                    if (string.IsNullOrWhiteSpace(call.Name)) continue;
                     onStatus?.Invoke($"正在调用 {call.Name} 查证资料…");
-                    var result = await executor
-                        .ExecuteAsync(call.Name, call.Arguments.ToString(), cancellationToken)
+                    var result = await executor!
+                        .ExecuteAsync(call.Name, call.Arguments.ToString(), timeout.Token)
                         .ConfigureAwait(false);
                     messages.Add(new JsonObject
                     {
@@ -173,11 +199,17 @@ public sealed class AiDiagnosticsClient
                     var finalBody = BuildRequestBody(options, request.ModelId, messages, null);
                     var finalResult = new SseRoundResult();
                     onStatus?.Invoke("工具轮次已用尽，正在整理最终回答…");
-                    var finalOutcome = await PostChatAsync(options, finalBody, OnContent, finalResult, cancellationToken)
+                    var finalOutcome = await PostChatAsync(options, finalBody, OnContent, finalResult, timeout.Token)
                         .ConfigureAwait(false);
                     if (finalOutcome != PostOutcome.Ok) failure = finalResult.Error ?? "API 请求失败。";
+                    else if (finalResult.ToolCalls.Count > 0)
+                        failure = "工具轮次已用尽，已拒绝收尾轮返回的工具调用。";
                 }
             }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            failure = $"分析超时（限时 {Math.Max(1, options.AnswerTimeoutMs) / 1000.0:g} 秒，包含联网查证）。";
         }
         catch (OperationCanceledException)
         {
@@ -245,56 +277,65 @@ public sealed class AiDiagnosticsClient
         SseRoundResult result,
         CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(options.AnswerTimeoutMs));
-        try
+        using var request = new HttpRequestMessage(HttpMethod.Post, BuildUrl(options.BaseUrl, "chat/completions"))
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, BuildUrl(options.BaseUrl, "chat/completions"))
-            {
-                Content = new StringContent(bodyJson, Encoding.UTF8, "application/json"),
-            };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+            Content = new StringContent(bodyJson, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
 
-            using var response = await _http.Value
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorBody = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                result.Error = FormatHttpError(response.StatusCode, errorBody);
-                if ((int)response.StatusCode is 400 or 404 or 422 && LooksLikeToolUnsupported(errorBody))
-                {
-                    return PostOutcome.ToolUnsupported;
-                }
-                return PostOutcome.Failed;
-            }
-
-            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
-            if (mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
-            {
-                await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                while (!result.Done && result.Error is null)
-                {
-                    var line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
-                    if (line is null) break;
-                    if (line.Length == 0 || line[0] == ':') continue; // 空行 / ':' 心跳帧
-                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-                    SseParser.ParseFrame(line[5..].Trim(), result, onContent);
-                }
-            }
-            else
-            {
-                // 部分网关忽略 stream=true，直接回一个完整 JSON
-                var raw = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                SseParser.ParseFrame(raw, result, onContent);
-            }
-            return result.Error is null ? PostOutcome.Ok : PostOutcome.Failed;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        using var response = await _http
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
         {
-            result.Error = $"分析超时（限时 {options.AnswerTimeoutMs / 60_000} 分钟）。";
+            await response.Content.LoadIntoBufferAsync(64 * 1024, cancellationToken).ConfigureAwait(false);
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            result.Error = FormatHttpError(response.StatusCode, errorBody);
+            if ((int)response.StatusCode is 400 or 404 or 422 && LooksLikeToolUnsupported(errorBody))
+            {
+                return PostOutcome.ToolUnsupported;
+            }
             return PostOutcome.Failed;
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+        if (mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            await ReadSseAsync(reader, result, onContent, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // 部分网关忽略 stream=true，直接回一个完整 JSON
+            await response.Content.LoadIntoBufferAsync(SseParser.MaxFrameChars, cancellationToken).ConfigureAwait(false);
+            var raw = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            SseParser.ParseFrame(raw, result, onContent);
+        }
+        return result.Error is null ? PostOutcome.Ok : PostOutcome.Failed;
+    }
+
+    private static async Task ReadSseAsync(StreamReader reader, SseRoundResult result,
+        Action<string> onContent, CancellationToken cancellationToken)
+    {
+        var buffer = new char[4096];
+        var line = new StringBuilder();
+        void ParseLine()
+        {
+            if (line.Length >= 5 && line.ToString(0, 5) == "data:")
+                SseParser.ParseFrame(line.ToString(5, line.Length - 5).Trim(), result, onContent);
+            line.Clear();
+        }
+        while (!result.Done && result.Error is null)
+        {
+            var count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (count == 0) { ParseLine(); break; }
+            for (var i = 0; i < count && !result.Done && result.Error is null; i++)
+            {
+                if (buffer[i] == '\n') ParseLine();
+                else if (line.Length < SseParser.MaxFrameChars + 5) line.Append(buffer[i]);
+                else result.Error = "API 响应帧过大，已停止接收。";
+            }
         }
     }
 
@@ -321,6 +362,7 @@ public sealed class AiDiagnosticsClient
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
             if (root.TryGetProperty("error", out var error))
             {
                 if (error.ValueKind == JsonValueKind.String) return error.GetString();
@@ -357,5 +399,11 @@ public sealed class AiDiagnosticsClient
             if (trimmed.Length > 0) return trimmed.Length > 300 ? trimmed[..300] : trimmed;
         }
         return "（无响应内容）";
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _http.Dispose();
     }
 }

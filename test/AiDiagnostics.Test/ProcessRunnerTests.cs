@@ -147,4 +147,82 @@ public class ProcessRunnerTests
         Assert.Equal(150, lines.Count(l => l.StartsWith("out", StringComparison.Ordinal)));
         Assert.Equal(150, lines.Count(l => l.StartsWith("err", StringComparison.Ordinal)));
     }
+
+    [Fact]
+    public async Task RunCapturedAsync_PreCancelledTokenDoesNotSpawn()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "diag-cancel-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var marker = Path.Combine(root, "spawned.txt");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            await ProcessRunner.RunCapturedAsync("cmd.exe", $"/c echo spawned > {CommandLine.Quote(marker)}",
+                root, 1000, cancellationToken: cancellation.Token);
+            Assert.False(File.Exists(marker));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task RunCapturedAsync_PreCancelledTokenDoesNotEvenOpenExecutable()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var result = await ProcessRunner.RunCapturedAsync("not-a-real-program.exe", "", Environment.CurrentDirectory,
+            1000, cancellationToken: cancellation.Token);
+        Assert.Equal(-1, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task RunCapturedAsync_CaptureLimitCannotReturnSuccessfulPartialData()
+    {
+        var result = await ProcessRunner.RunCapturedAsync("cmd.exe", "/c for /L %i in (1,1,100) do @echo line%i",
+            Environment.CurrentDirectory, 10_000, maxCaptureChars: 64);
+        Assert.Equal(-1, result.ExitCode);
+        Assert.True(result.StdOut.Length <= 64);
+        Assert.Contains("捕获限制", result.StdErr);
+    }
+
+    [Fact]
+    public async Task RunCapturedAsync_StreamingOnlyDoesNotKeepCapturedCopies()
+    {
+        var lines = new List<string>();
+        var result = await ProcessRunner.RunCapturedAsync("cmd.exe", "/c for /L %i in (1,1,100) do @echo line%i",
+            Environment.CurrentDirectory, 10_000, lines.Add, maxCaptureChars: 0);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(100, lines.Count);
+        Assert.Equal(string.Empty, result.StdOut);
+        Assert.Equal(string.Empty, result.StdErr);
+    }
+
+    [Fact]
+    public async Task RunCapturedAsync_CallbackFailureIsReportedWithoutCrashingReadThread()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ProcessRunner.RunCapturedAsync("cmd.exe", "/c echo line & ping -n 30 127.0.0.1 >nul",
+                Environment.CurrentDirectory, 10_000, _ => throw new ArgumentException("callback failed")));
+        Assert.IsType<ArgumentException>(error.InnerException);
+    }
+
+    [Fact]
+    public async Task RunCapturedAsync_CancellationResultIncludesDrainedOutput()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var first = 0;
+        var (code, stdout, stderr) = await ProcessRunner.RunCapturedAsync("cmd.exe",
+            "/c (for /L %i in (1,1,20) do @echo line%i) & ping -n 30 127.0.0.1 >nul",
+            Environment.CurrentDirectory, 10_000, line =>
+            {
+                if (Interlocked.Exchange(ref first, 1) != 0) return;
+                Thread.Sleep(100); // 等写端产生尾部，再在读端回调中触发取消。
+                cancellation.Cancel();
+                Thread.Sleep(100);
+            }, cancellation.Token);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("line20", stdout);
+        Assert.Contains("已取消", stderr);
+    }
 }

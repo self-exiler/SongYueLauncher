@@ -63,28 +63,31 @@ public static class LogErrorScanner
             .ToList();
 
         var included = new List<ErrorGroup>(ordered.Count);
-        var totalChars = 0;
+        var totalBytes = 0;
         var dropped = 0;
+        var truncated = false;
         foreach (var group in ordered)
         {
             var representative = group.Representative;
             var text = representative.Text;
-            if (group.Kind == LogErrorKind.PythonInterpreter && text.Length + 2 > o.MaxBytes)
+            var remaining = Math.Max(0, o.MaxBytes - totalBytes - 2);
+            if (group.Kind == LogErrorKind.PythonInterpreter && Encoding.UTF8.GetByteCount(text) > remaining && remaining > 0)
             {
-                text = TruncateInterpreter(text, Math.Max(200, o.MaxBytes - 2));
+                text = TruncateInterpreter(text, remaining);
                 representative = representative with { Text = text };
+                truncated = true;
             }
-            var size = text.Length + 2;
-            if (totalChars + size > o.MaxBytes)
+            var size = Encoding.UTF8.GetByteCount(text) + 2;
+            if (text.Length == 0 || size > o.MaxBytes - totalBytes)
             {
                 dropped++;
                 continue;
             }
-            totalChars += size;
+            totalBytes += size;
             included.Add(group with { Representative = representative });
         }
 
-        return new LogScanResult(included.Select(g => g.Representative).ToList(), lines.Count, dropped > 0)
+        return new LogScanResult(included.Select(g => g.Representative).ToList(), lines.Count, truncated || dropped > 0)
         {
             Groups = included,
             ErrorLineCount = errorLineCount,
@@ -94,31 +97,38 @@ public static class LogErrorScanner
     }
 
     /// <summary>
-    /// 超长解释器块（Traceback 链）截断保留：优先保住尾部 30 行（异常末行是定位根因的关键），
-    /// 再用剩余预算从头部尽量多装（最多 20 行），中间以省略标记分隔。
+    /// 超长解释器块按 UTF-8 字节截断：保留头部与异常尾部，预算极小时优先保住尾部。
     /// </summary>
-    private static string TruncateInterpreter(string text, int maxChars)
+    private static string TruncateInterpreter(string text, int maxBytes)
     {
-        const int Head = 20, Tail = 30;
-        var lines = text.Split('\n');
-        if (lines.Length <= Head + Tail) return text.Length <= maxChars ? text : text[..maxChars];
+        const string marker = "\n…[截断]…\n";
+        var contentBudget = maxBytes - Encoding.UTF8.GetByteCount(marker);
+        if (contentBudget <= 0) return SliceUtf8(text, maxBytes, fromEnd: true);
 
-        var tailText = string.Join('\n', lines[^Tail..]);
-        var marker = $"…[截断 {lines.Length - Head - Tail} 行]";
-        var remaining = maxChars - tailText.Length - marker.Length - 2;
-        var headCount = 0;
-        var headUsed = 0;
-        for (var i = 0; i < Head && headUsed + lines[i].Length + 1 <= remaining; i++)
+        var lastLine = text.TrimEnd('\n', '\r');
+        lastLine = lastLine[(lastLine.LastIndexOf('\n') + 1)..];
+        var tailBudget = Math.Min(contentBudget, Math.Max(contentBudget * 3 / 4, Encoding.UTF8.GetByteCount(lastLine)));
+        var tail = SliceUtf8(text, tailBudget, fromEnd: true);
+        var head = SliceUtf8(text, contentBudget - Encoding.UTF8.GetByteCount(tail), fromEnd: false);
+        return head + marker + tail;
+    }
+
+    private static string SliceUtf8(string text, int maxBytes, bool fromEnd)
+    {
+        var used = 0;
+        var i = fromEnd ? text.Length : 0;
+        while (fromEnd ? i > 0 : i < text.Length)
         {
-            headUsed += lines[i].Length + 1;
-            headCount++;
+            var length = fromEnd
+                ? (i >= 2 && char.IsLowSurrogate(text[i - 1]) && char.IsHighSurrogate(text[i - 2]) ? 2 : 1)
+                : (i + 1 < text.Length && char.IsHighSurrogate(text[i]) && char.IsLowSurrogate(text[i + 1]) ? 2 : 1);
+            var start = fromEnd ? i - length : i;
+            var size = Encoding.UTF8.GetByteCount(text.AsSpan(start, length));
+            if (used + size > maxBytes) break;
+            used += size;
+            i += fromEnd ? -length : length;
         }
-        if (headCount == 0)
-        {
-            // 尾部就占满了预算（极端）：直接裁尾部文本
-            return tailText.Length <= maxChars ? marker + "\n" + tailText : tailText[..maxChars];
-        }
-        return string.Join('\n', lines.Take(headCount)) + "\n" + marker + "\n" + tailText;
+        return fromEnd ? text[i..] : text[..i];
     }
 
     /// <summary>行首显式 warning 前缀（命中且后随 <c>:</c> 或空格才算，避免误伤 "WARNING" 出现在句中的错误行）。</summary>

@@ -7,22 +7,19 @@ namespace AiDiagnostics.Tools;
 /// 未知工具名与工具异常都折算成一条 JSON 错误回传给模型，绝不抛到客户端把整次分析打断；
 /// 用户主动取消（cancellationToken）仍照常冒泡。
 /// </summary>
-internal sealed class CompositeToolExecutor : IToolExecutor, IDisposable
+internal sealed class CompositeToolExecutor : IDisposable
 {
     private readonly WebFetchTool _fetch;
     private readonly WebSearchTool? _search;
 
-    public CompositeToolExecutor(AiApiOptions options, HttpMessageHandler handler)
+    public CompositeToolExecutor(AiApiOptions options, HttpClient http, HttpMessageHandler? fetchHandler = null)
     {
-        _fetch = new WebFetchTool(handler, options.FetchTimeoutMs);
+        _fetch = new WebFetchTool(options.FetchTimeoutMs, fetchHandler);
         if (!string.IsNullOrWhiteSpace(options.SearchEndpoint))
         {
-            _search = new WebSearchTool(handler, options.SearchEndpoint, options.SearchApiKey);
+            _search = new WebSearchTool(http, options.SearchEndpoint, options.SearchApiKey, options.FetchTimeoutMs);
         }
-        Definitions = ToolCatalog.Build(options);
     }
-
-    public IReadOnlyList<ToolDefinition> Definitions { get; }
 
     public async Task<string> ExecuteAsync(string name, string argumentsJson, CancellationToken cancellationToken)
     {
@@ -41,7 +38,8 @@ internal sealed class CompositeToolExecutor : IToolExecutor, IDisposable
             throw;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException
-            or InvalidOperationException or OperationCanceledException or UriFormatException)
+            or InvalidOperationException or OperationCanceledException or UriFormatException
+            or System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
             return JsonSerializer.Serialize(new { error = $"工具调用失败：{ex.Message}" });
         }
@@ -50,6 +48,5 @@ internal sealed class CompositeToolExecutor : IToolExecutor, IDisposable
     public void Dispose()
     {
         _fetch.Dispose();
-        _search?.Dispose();
     }
 }

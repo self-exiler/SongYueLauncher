@@ -4,7 +4,7 @@ using System.Text;
 namespace AiDiagnostics.Runtime;
 
 /// <summary>
-/// 一次性命令执行并捕获完整 stdout / stderr（需要超时与分离输出的外部命令场景）。
+/// 一次性命令执行；支持有界捕获或仅流式回调，超时与取消会终止进程树。
 /// </summary>
 /// <remarks>
 /// 三条硬规则（踩坑换来的，勿改）：
@@ -27,7 +27,7 @@ public static class ProcessRunner
     /// <summary>
     /// 执行命令并捕获输出。传入 <paramref name="standardInput"/> 时会写入该文本再关闭 stdin；
     /// 未传则立即关闭 stdin。传入 <paramref name="environment"/> 时覆盖对应子进程环境变量。
-    /// 返回 <c>ExitCode = -1</c> 表示进程未能正常退出（超时或已取消）。
+    /// 返回 <c>ExitCode = -1</c> 表示超时、取消或捕获超限；maxCaptureChars=0 表示仅流式回调、不缓存输出。
     /// </summary>
     public static async Task<(int ExitCode, string StdOut, string StdErr)> RunCapturedAsync(
         string fileName,
@@ -37,8 +37,14 @@ public static class ProcessRunner
         Action<string>? onOutputLine = null,
         CancellationToken cancellationToken = default,
         string? standardInput = null,
-        IDictionary<string, string>? environment = null)
+        IDictionary<string, string>? environment = null,
+        int maxCaptureChars = 1024 * 1024)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeoutMs, Timeout.Infinite);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCaptureChars);
+        if (cancellationToken.IsCancellationRequested) return (-1, string.Empty, "操作已取消。");
+        using var timeoutCts = new CancellationTokenSource(timeoutMs);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         using var process = new Process
         {
             StartInfo = CreateStartInfo(fileName, arguments, workingDirectory),
@@ -58,55 +64,73 @@ public static class ProcessRunner
         // stdout / stderr 各由一条读取线程抛出事件，两路会并发进回调。回调体是宿主代码
         // （最常见的就是 list.Add），必须串行化，否则宿主拿到的是会丢行的并发集合。
         var emitGate = new object();
-        void Emit(string line)
+        var captureGate = new object();
+        var captureClosed = false;
+        var truncated = false;
+        Exception? callbackFailure = null;
+        void Receive(string line, StringBuilder target)
         {
+            lock (captureGate)
+            {
+                if (captureClosed) return;
+                if (maxCaptureChars > 0)
+                {
+                    var remaining = maxCaptureChars - target.Length;
+                    var value = line + Environment.NewLine;
+                    target.Append(value.AsSpan(0, Math.Min(value.Length, remaining)));
+                    if (value.Length > remaining) truncated = true;
+                }
+            }
             if (onOutputLine is null) return;
-            lock (emitGate) onOutputLine(line);
+            lock (emitGate)
+            {
+                lock (captureGate) { if (captureClosed || callbackFailure is not null) return; }
+                try { onOutputLine(line); }
+                catch (Exception ex)
+                {
+                    // 回调异常不能逃出 Process 的后台读取线程，否则会直接终止宿主。
+                    lock (captureGate) callbackFailure = ex;
+                    TryKill(process);
+                }
+            }
         }
 
         process.Exited += (_, _) => exited.TrySetResult();
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is null) { outDone.TrySetResult(); return; }
-            stdout.AppendLine(e.Data);
-            Emit(e.Data);
+            Receive(e.Data, stdout);
         };
         process.ErrorDataReceived += (_, e) =>
         {
             if (e.Data is null) { errDone.TrySetResult(); return; }
-            stderr.AppendLine(e.Data);
-            Emit(e.Data);
+            Receive(e.Data, stderr);
         };
 
+        if (linked.IsCancellationRequested)
+            return (-1, string.Empty, cancellationToken.IsCancellationRequested ? "操作已取消。" : "操作超时。");
         if (!process.Start()) throw new InvalidOperationException($"无法启动进程：{fileName}");
-        if (process.HasExited) exited.TrySetResult(); // 订阅之前就已退出：Exited 不会再触发
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
 
-        using var timeoutCts = new CancellationTokenSource(timeoutMs);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-
-        var killed = false;
+        var interrupted = 0;
         using var registration = linked.Token.Register(() =>
         {
-            killed = true;
-            try { process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
+            Interlocked.Exchange(ref interrupted, 1);
+            TryKill(process);
         });
 
         try
         {
+            if (process.HasExited) exited.TrySetResult();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
             try
             {
                 if (standardInput is not null)
                 {
-                    await process.StandardInput.WriteAsync(standardInput).WaitAsync(linked.Token).ConfigureAwait(false);
+                    await process.StandardInput.WriteAsync(standardInput.AsMemory(), linked.Token).ConfigureAwait(false);
+                    await process.StandardInput.FlushAsync(linked.Token).ConfigureAwait(false);
                 }
                 process.StandardInput.Close();
-            }
-            catch (OperationCanceledException)
-            {
-                return InterruptedRunResult(process, stdout, stderr, timeoutMs, cancellationToken.IsCancellationRequested);
             }
             catch (IOException)
             {
@@ -120,33 +144,44 @@ public static class ProcessRunner
         }
         catch (OperationCanceledException)
         {
-            return InterruptedRunResult(process, stdout, stderr, timeoutMs, cancellationToken.IsCancellationRequested);
+            Interlocked.Exchange(ref interrupted, 1);
+            TryKill(process);
+        }
+        catch
+        {
+            // spawn 后的管道初始化或 stdin 操作失败，也必须回收已启动的进程。
+            TryKill(process);
+            throw;
         }
         finally
         {
-            try { await Task.WhenAll(outDone.Task, errDone.Task).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+            try { await Task.WhenAll(exited.Task, outDone.Task, errDone.Task).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
             catch (Exception ex) when (ex is OperationCanceledException or TimeoutException) { }
         }
 
-        if (killed) return (SafeExitCode(process), stdout.ToString(), stderr.ToString());
-        return (process.ExitCode, stdout.ToString(), stderr.ToString());
-    }
-
-    private static (int ExitCode, string StdOut, string StdErr) InterruptedRunResult(
-        Process process,
-        StringBuilder stdout,
-        StringBuilder stderr,
-        int timeoutMs,
-        bool cancelled)
-    {
-        var why = cancelled ? "已取消" : $"超时（限时 {timeoutMs / 1000}s）";
-        return (SafeExitCode(process), stdout.ToString(), $"{stderr}操作{why}。");
+        // 返回值必须在冲刷之后构造，且关闭捕获后不能再被后台事件修改。
+        lock (captureGate)
+        {
+            captureClosed = true;
+            if (callbackFailure is not null) throw new InvalidOperationException("进程输出回调失败。", callbackFailure);
+            var error = stderr.ToString();
+            if (interrupted != 0)
+                error += cancellationToken.IsCancellationRequested ? "操作已取消。" : $"操作超时（限时 {timeoutMs / 1000.0:g}s）。";
+            if (truncated) error += "输出超过捕获限制，结果不完整。";
+            return (interrupted != 0 || truncated ? -1 : SafeExitCode(process), stdout.ToString(), error);
+        }
     }
 
     private static int SafeExitCode(Process process)
     {
         try { return process.HasExited ? process.ExitCode : -1; }
         catch { return -1; }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
     }
 
     /// <summary>

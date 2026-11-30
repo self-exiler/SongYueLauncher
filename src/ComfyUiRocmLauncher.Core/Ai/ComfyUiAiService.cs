@@ -7,7 +7,7 @@ namespace ComfyUiRocmLauncher.Core.Ai;
 /// AI 智能分析的宿主门面（SRS v3.5 FR-5.6~5.9）：把 ComfyUI 领域画像与通用 <see cref="AiDiagnosticsClient"/> 组装起来。
 /// 界面层只依赖本类，既不接触 HTTP / SSE / 工具循环细节，也不接触诊断库的公开类型。
 /// </summary>
-public sealed class ComfyUiAiService
+public sealed class ComfyUiAiService : IDisposable
 {
     private readonly AiDiagnosticsClient _client;
     private readonly Func<AiApiOptions> _optionsFactory;
@@ -37,10 +37,11 @@ public sealed class ComfyUiAiService
                 ApiKey = apiKey,
                 ModelsTimeoutMs = timeoutMs,
             };
-            var client = new AiDiagnosticsClient(() => options);
+            using var client = new AiDiagnosticsClient(() => options);
             var models = await client.ListModelsAsync(cancellationToken).ConfigureAwait(false);
             return (true, $"连接成功，共 {models.Count} 个可用模型。");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException
             or OperationCanceledException or System.Text.Json.JsonException)
         {
@@ -108,4 +109,6 @@ public sealed class ComfyUiAiService
         LogErrorKind.Error => ErrorGroupKind.Error,
         _ => ErrorGroupKind.Warning,
     };
+
+    public void Dispose() => _client.Dispose();
 }

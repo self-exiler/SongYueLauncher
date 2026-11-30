@@ -144,6 +144,29 @@ public class LogErrorScannerTests
             result.Blocks.Select(b => b.Kind).ToArray());
     }
 
+    [Fact]
+    public void Scan_Budget_IsMeasuredInUtf8Bytes()
+    {
+        var result = LogErrorScanner.Scan(["[ERROR] " + new string('错', 100)],
+            new LogScanOptions { MaxBytes = 200 });
+        Assert.Empty(result.Blocks);
+        Assert.True(result.Truncated);
+    }
+
+    [Fact]
+    public void Scan_Budget_TruncationKeepsExceptionTailAndMarksResult()
+    {
+        var lines = new List<string> { "Traceback (most recent call last):" };
+        lines.AddRange(Enumerable.Repeat("  " + new string('错', 100), 70));
+        lines.Add("RuntimeError: final cause");
+        var result = LogErrorScanner.Scan(lines, new LogScanOptions { MaxBytes = 200 });
+
+        var block = Assert.Single(result.Blocks);
+        Assert.Contains("RuntimeError: final cause", block.Text);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(block.Text) + 2 <= 200);
+        Assert.True(result.Truncated);
+    }
+
     // ---------- 指纹归并（Scan 已内置归并，直接断言结果分组） ----------
 
     [Fact]

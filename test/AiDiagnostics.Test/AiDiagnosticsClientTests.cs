@@ -21,7 +21,8 @@ public class AiDiagnosticsClientTests
         string baseUrl = "https://api.example.com/v1",
         string apiKey = "sk-test",
         bool enableTools = true,
-        int maxToolRounds = 2) =>
+        int maxToolRounds = 2,
+        int answerTimeoutMs = 30_000) =>
         new(() => new AiApiOptions
         {
             BaseUrl = baseUrl,
@@ -29,7 +30,7 @@ public class AiDiagnosticsClientTests
             EnableTools = enableTools,
             MaxToolRounds = maxToolRounds,
             ModelsTimeoutMs = 5_000,
-            AnswerTimeoutMs = 30_000,
+            AnswerTimeoutMs = answerTimeoutMs,
         }, _handler);
 
     private static AiAgentProfile Analyst => new()
@@ -277,6 +278,24 @@ public class AiDiagnosticsClientTests
     }
 
     [Fact]
+    public async Task AskAsync_FinalRoundRejectsFurtherToolsEvenWithPartialContent()
+    {
+        _handler.Respond = (req, n) => req.RequestUri!.Host == "example.com"
+            ? Json(HttpStatusCode.OK, "doc")
+            : n == 0
+                ? Sse(Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com/doc\"}"}}]}}]}"""), "data: [DONE]")
+                : Sse(Data("""{"choices":[{"delta":{"content":"部分回答","tool_calls":[{"index":0,"id":"c2","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com/again\"}"}}]}}]}"""), "data: [DONE]");
+
+        using var client = CreateClient(maxToolRounds: 1);
+        var answer = await client.AskAsync(Request());
+
+        Assert.False(answer.Success);
+        Assert.Contains("工具调用", answer.Text);
+        Assert.Contains("部分回答", answer.Text);
+        Assert.Equal(3, _handler.Calls.Count); // 收尾轮不得继续联网。
+    }
+
+    [Fact]
     public async Task AskAsync_ToolsDisabled_RequestBodyHasNoTools()
     {
         _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"content":"离线回答"}}]}"""), "data: [DONE]");
@@ -295,6 +314,82 @@ public class AiDiagnosticsClientTests
         await CreateClient().AskAsync(Request(useTools: false));
 
         Assert.DoesNotContain("\"tools\"", Assert.Single(_handler.Calls).Body);
+    }
+
+    [Fact]
+    public async Task AskAsync_ToolsDisabled_DoesNotExecuteUnsolicitedToolCall()
+    {
+        _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com\"}"}}]}}]}"""), "data: [DONE]");
+
+        using var client = CreateClient(enableTools: false);
+        var answer = await client.AskAsync(Request());
+
+        Assert.False(answer.Success);
+        Assert.Contains("未允许联网工具", answer.Text);
+        Assert.Single(_handler.Calls);
+    }
+
+    [Fact]
+    public async Task AskAsync_TimeoutIsSharedAcrossAllChatRounds()
+    {
+        _handler.AsyncRespond = async (request, _, token) =>
+        {
+            if (request.RequestUri!.Host == "example.com") return Json(HttpStatusCode.OK, "doc");
+            await Task.Delay(180, token);
+            return _handler.Calls.Count == 1
+                ? Sse(Data("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com\"}"}}]}}]}"""), "data: [DONE]")
+                : Sse(Data("""{"choices":[{"delta":{"content":"too late"}}]}"""), "data: [DONE]");
+        };
+        using var client = CreateClient(answerTimeoutMs: 300);
+
+        var answer = await client.AskAsync(Request());
+
+        Assert.False(answer.Success);
+        Assert.Contains("分析超时", answer.Text);
+    }
+
+    [Fact]
+    public async Task AskAsync_TimeoutIncludesToolsAndPreservesPartialAnswer()
+    {
+        _handler.AsyncRespond = async (request, _, token) =>
+        {
+            if (request.RequestUri!.Host == "example.com") await Task.Delay(Timeout.Infinite, token);
+            return Sse(Data("""{"choices":[{"delta":{"content":"partial","tool_calls":[{"index":0,"id":"c","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com\"}"}}]}}]}"""), "data: [DONE]");
+        };
+        using var client = CreateClient(answerTimeoutMs: 150);
+
+        var answer = await client.AskAsync(Request());
+
+        Assert.False(answer.Success);
+        Assert.Contains("分析超时", answer.Text);
+        Assert.Contains("partial", answer.Text);
+    }
+
+    [Fact]
+    public async Task AskAsync_UserCancellationStillPropagates()
+    {
+        _handler.AsyncRespond = async (_, _, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return Json(HttpStatusCode.OK, "{}");
+        };
+        using var client = CreateClient();
+        using var cancellation = new CancellationTokenSource(100);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.AskAsync(Request(), cancellationToken: cancellation.Token));
+    }
+
+    [Fact]
+    public async Task Dispose_PreventsFurtherRequests()
+    {
+        var client = CreateClient();
+        client.Dispose();
+        client.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.ListModelsAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => client.AskAsync(Request()));
+        Assert.Empty(_handler.Calls);
     }
 
     // ---------- 解析器 / 工具与 URL 边界 ----------
@@ -329,6 +424,13 @@ public class AiDiagnosticsClientTests
     [InlineData("http://169.254.169.254/latest/meta-data", false)]
     [InlineData("http://192.168.1.1/admin", false)]
     [InlineData("http://localhost/x", false)]
+    [InlineData("http://localhost./x", false)]
+    [InlineData("http://node.internal./x", false)]
+    [InlineData("http://[::]/x", false)]
+    [InlineData("http://[ff02::1]/x", false)]
+    [InlineData("http://224.0.0.1/x", false)]
+    [InlineData("http://255.255.255.255/x", false)]
+    [InlineData("http://user:pass@example.com/x", false)]
     [InlineData("file:///C:/secret.txt", false)]
     [InlineData("https://example.com/doc", true)]
     public void WebFetchTool_RejectsLocalAndPrivateUrls(string url, bool allowed) =>
@@ -367,6 +469,7 @@ public class AiDiagnosticsClientTests
     private sealed class StubHandler : HttpMessageHandler
     {
         public Func<HttpRequestMessage, int, HttpResponseMessage>? Respond { get; set; }
+        public Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>>? AsyncRespond { get; set; }
 
         public List<Call> Calls { get; } = [];
 
@@ -381,6 +484,7 @@ public class AiDiagnosticsClientTests
                 request.RequestUri!.ToString(),
                 request.Headers.Authorization?.Parameter,
                 body));
+            if (AsyncRespond is not null) return await AsyncRespond(request, Calls.Count - 1, cancellationToken);
             return Respond?.Invoke(request, Calls.Count - 1)
                    ?? Json(HttpStatusCode.OK, """{"data":[]}""");
         }

@@ -19,18 +19,20 @@ public static partial class ErrorGrouper
     public static IReadOnlyList<ErrorGroup> Group(IReadOnlyList<LogBlock> blocks)
     {
         var groups = new List<ErrorGroup>();
+        var indices = new Dictionary<(LogErrorKind Kind, string Title), int>();
         foreach (var block in blocks)
         {
             var title = Normalize(TitleOf(block));
             var last = block.StartLine + block.LineCount - 1;
-            var existing = groups.FirstOrDefault(g => g.Kind == block.Kind && g.Title == title);
-            if (existing is null)
+            var key = (block.Kind, title);
+            if (!indices.TryGetValue(key, out var index))
             {
+                indices[key] = groups.Count;
                 groups.Add(new ErrorGroup(title, block.Kind, 1, block.StartLine, last, block));
             }
             else
             {
-                var index = groups.IndexOf(existing);
+                var existing = groups[index];
                 groups[index] = existing with
                 {
                     Count = existing.Count + 1,

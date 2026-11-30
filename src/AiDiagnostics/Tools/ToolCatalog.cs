@@ -5,16 +5,6 @@ namespace AiDiagnostics.Tools;
 /// <summary>一个 function calling 工具的定义（名称、说明、JSON Schema 字符串）。</summary>
 internal sealed record ToolDefinition(string Name, string Description, string ParametersJson);
 
-/// <summary>工具执行抽象：客户端只按名字取结果，不关心工具如何联网。</summary>
-internal interface IToolExecutor
-{
-    /// <summary>本轮注册给模型的工具定义。</summary>
-    IReadOnlyList<ToolDefinition> Definitions { get; }
-
-    /// <summary>执行一个工具调用，返回将作为 <c>tool</c> message 内容的 JSON 文本。</summary>
-    Task<string> ExecuteAsync(string name, string argumentsJson, CancellationToken cancellationToken);
-}
-
 /// <summary>
 /// 工具目录（SRS v3.5 FR-5.12）：只暴露 webfetch 与可选 websearch，绝不提供文件读取 / shell。
 /// 未配置搜索端点时 websearch 不注册——避免出现一个必然失败的诱导性工具。
