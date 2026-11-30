@@ -18,13 +18,6 @@ public static class PluginUpdateService
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
     private static readonly Dictionary<string, CheckResult> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>网络类子进程统一带上这些环境变量：禁掉凭据交互弹窗（GUI 里会永久挂住）。</summary>
-    private static Dictionary<string, string> GitEnv() => new()
-    {
-        ["GIT_TERMINAL_PROMPT"] = "0",
-        ["GCM_INTERACTIVE"] = "never",
-    };
-
     /// <summary>连接停滞时让 git 自己掐掉：低速率阈值 + 秒数（避免整页检测被一个死地址拖住）。</summary>
     private const string LowSpeedConfig = "-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 ";
 
@@ -34,7 +27,7 @@ public static class PluginUpdateService
         foreach (var line in lsRemoteOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2 && string.Equals(parts[1], refName, StringComparison.Ordinal) && parts[0].Length >= 7)
+            if (parts.Length == 2 && string.Equals(parts[1], refName, StringComparison.Ordinal) && ToolchainService.IsGitHash(parts[0]))
                 return parts[0];
         }
         return null;
@@ -61,9 +54,9 @@ public static class PluginUpdateService
     }
 
     /// <summary>清空缓存（更新成功后调用，避免旧结论继续显示「可更新」）。</summary>
-    public static void Forget(string pluginPath) => Cache.Remove(pluginPath);
+    public static void Forget(string pluginPath) { lock (Cache) Cache.Remove(pluginPath); }
 
-    public static void ForgetAll() => Cache.Clear();
+    public static void ForgetAll() { lock (Cache) Cache.Clear(); }
 
     /// <summary>
     /// 并发检测所有 git 插件是否有更新。返回「插件路径 → 结果」，非 git 插件不在其中。
@@ -73,17 +66,24 @@ public static class PluginUpdateService
         TaskRunner runner, AppConfig config, IReadOnlyCollection<PluginService.PluginInfo> plugins,
         Func<string, CheckResult, Task>? onProgress = null)
     {
-        var git = ToolLocator.FindGit();
+        var token = runner.Token;
+        token.ThrowIfCancellationRequested();
+        var git = ToolLocator.ResolveGit(config);
         var result = new Dictionary<string, CheckResult>(StringComparer.OrdinalIgnoreCase);
-        if (git is null) return result;
 
         var mirror = config.EnvUpdate.GithubMirror;
         var candidates = plugins
             .Where(p => p.IsDirectory && p.HasGit && StripMirror(p.RemoteUrl ?? "", mirror).Length > 0)
             .ToList();
         foreach (var p in candidates)
-            if (Cache.TryGetValue(p.Path, out var cached) && DateTime.UtcNow - cached.CheckedAt < CacheTtl)
-                result[p.Path] = cached;
+        {
+            token.ThrowIfCancellationRequested();
+            lock (Cache)
+                if (Cache.TryGetValue(p.Path, out var cached) && DateTimeOffset.UtcNow - cached.CheckedAt < CacheTtl)
+                    result[p.Path] = cached;
+            if (onProgress is not null && result.TryGetValue(p.Path, out var hit))
+                await onProgress(p.Name, hit).ConfigureAwait(false);
+        }
 
         var todo = candidates.Where(p => !result.ContainsKey(p.Path)).ToList();
         if (todo.Count == 0) return result;
@@ -92,7 +92,7 @@ public static class PluginUpdateService
         using var gate = new SemaphoreSlim(4);
         var tasks = todo.Select(async plugin =>
         {
-            await gate.WaitAsync(runner.Token).ConfigureAwait(false);
+            await gate.WaitAsync(token).ConfigureAwait(false);
             CheckResult check;
             try
             {
@@ -126,16 +126,19 @@ public static class PluginUpdateService
 
         var url = StripMirror(head.Value.RemoteUrl ?? "", mirror);
         var refName = "refs/heads/" + branch;
-        var args = LowSpeedConfig + $"ls-remote {CommandLine.Quote(url)} {CommandLine.Quote(refName)}";
-        var lines = new List<string>();
-        var code = await runner.Run(git, args, PathHelpers.ExistingDirOrCurrent(plugin.Path), lines.Add, GitEnv())
+        var args = LowSpeedConfig + $"ls-remote -- {CommandLine.Quote(url)} {CommandLine.Quote(refName)}";
+        string? remote = null;
+        string? firstLine = null;
+        var code = await runner.Run(git, args, PathHelpers.ExistingDirOrCurrent(plugin.Path), line =>
+        {
+            remote ??= ParseRemoteHash(line, refName);
+            if (firstLine is null && !string.IsNullOrWhiteSpace(line)) firstLine = line[..Math.Min(line.Length, 1024)].Trim();
+        }, ToolchainService.NonInteractiveGitEnvironment())
             .ConfigureAwait(false);
 
-        var output = string.Join('\n', lines);
         if (code != 0)
-            return new CheckResult(false, null, FirstRealLine(output) ?? $"ls-remote 退出码 {code}", DateTimeOffset.UtcNow);
+            return new CheckResult(false, null, firstLine ?? $"ls-remote 退出码 {code}", DateTimeOffset.UtcNow);
 
-        var remote = ParseRemoteHash(output, refName);
         if (remote is null)
             return new CheckResult(false, null, $"远端没有分支 {branch}", DateTimeOffset.UtcNow);
 
@@ -151,7 +154,7 @@ public static class PluginUpdateService
         TaskRunner runner, AppConfig config, PluginService.PluginInfo plugin, bool force,
         bool reinstallDeps, Action<string>? onOutput = null)
     {
-        var git = ToolLocator.FindGit();
+        var git = ToolLocator.FindGit(config);
         if (git is null || !plugin.IsDirectory || !plugin.HasGit)
         {
             onOutput?.Invoke($"[错误] 「{plugin.Name}」不是可更新的 git 插件");
@@ -205,8 +208,8 @@ public static class PluginUpdateService
 
         // refspec 整体加引号：前导 + 必须和 refspec 同属一个参数，分开引会被 git 拆成两个词
         var refspec = "+refs/heads/" + branch + ":refs/remotes/__launcher/fetch";
-        var args = LowSpeedConfig + $"fetch --prune {CommandLine.Quote(url)} {CommandLine.Quote(refspec)}";
-        var code = await runner.Run(git, args, PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, GitEnv())
+        var args = LowSpeedConfig + $"fetch --prune -- {CommandLine.Quote(url)} {CommandLine.Quote(refspec)}";
+        var code = await runner.Run(git, args, PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, ToolchainService.NonInteractiveGitEnvironment())
             .ConfigureAwait(false);
         if (code != 0) onOutput?.Invoke($"[错误] 「{plugin.Name}」fetch 失败（退出码 {code}）");
         return code == 0;
@@ -216,7 +219,7 @@ public static class PluginUpdateService
     private static async Task<bool> FastForwardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput)
     {
         var code = await runner.Run(git, "merge --ff-only refs/remotes/__launcher/fetch",
-            PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, GitEnv()).ConfigureAwait(false);
+            PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
         if (code != 0)
             onOutput?.Invoke($"[错误] 「{plugin.Name}」快进失败（插件目录被本地改过，或分支已分叉）。确认要丢弃本地改动，用「强制覆盖」。");
         return code == 0;
@@ -226,7 +229,7 @@ public static class PluginUpdateService
     private static async Task<bool> ResetHardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput)
     {
         var code = await runner.Run(git, "reset --hard refs/remotes/__launcher/fetch",
-            PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, GitEnv()).ConfigureAwait(false);
+            PathHelpers.ExistingDirOrCurrent(plugin.Path), onOutput, ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
         if (code != 0) onOutput?.Invoke($"[错误] 「{plugin.Name}」强制覆盖失败（退出码 {code}）");
         return code == 0;
     }
@@ -237,7 +240,9 @@ public static class PluginUpdateService
         var file = Path.Combine(pluginDir, "requirements.txt");
         try
         {
-            return File.Exists(file) ? Convert.ToHexString(SHA1.HashData(File.ReadAllBytes(file))) : null;
+            if (!File.Exists(file)) return null;
+            using var stream = File.OpenRead(file);
+            return Convert.ToHexString(SHA1.HashData(stream));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -247,8 +252,4 @@ public static class PluginUpdateService
 
     private static string? Short(string? hash) => hash is { Length: > 7 } h ? h[..7] : hash;
 
-    private static string? FirstRealLine(string output) => output
-        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-        .Select(l => l.Trim())
-        .FirstOrDefault(l => l.Length > 0);
 }

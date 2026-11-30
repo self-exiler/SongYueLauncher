@@ -208,6 +208,39 @@ public class ComfyManagerChannelTests : IDisposable
         Assert.False(File.Exists(Path.Combine(managerDir, "channels.list.tmp")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sync_PreservesExistingTempFileAndCleansOnlyItsOwnTemp(bool lockTarget)
+    {
+        var config = NewConfig();
+        config.EnvUpdate.GithubMirror = Mirror;
+        var managerDir = Path.Combine(UserDir(config), "__manager");
+        Directory.CreateDirectory(managerDir);
+        var channels = Path.Combine(managerDir, "channels.list");
+        File.WriteAllText(channels, Template);
+        var existingTemp = channels + ".tmp";
+        File.WriteAllText(existingTemp, "user-owned temporary content");
+        using var held = lockTarget ? new FileStream(channels, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+
+        var report = ComfyManagerChannelService.Sync(config);
+
+        Assert.Equal("user-owned temporary content", File.ReadAllText(existingTemp));
+        Assert.Equal([existingTemp], Directory.EnumerateFiles(managerDir, "*.tmp"));
+        if (lockTarget)
+        {
+            Assert.Empty(report.ChangedFiles);
+            Assert.NotEmpty(report.Warnings);
+            Assert.Equal(Template, File.ReadAllText(channels));
+        }
+        else
+        {
+            Assert.Single(report.ChangedFiles);
+            Assert.Empty(report.Warnings);
+            Assert.Contains(Mirror, File.ReadAllText(channels));
+        }
+    }
+
     [Fact]
     public void Sync_BacksUpOriginalOnceAndRestoresOnDirect()
     {

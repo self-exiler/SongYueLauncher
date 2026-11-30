@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using AiDiagnostics.Runtime;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -31,12 +32,12 @@ public static class TerminalService
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = wt,
-                Arguments = $"-d \"{comfyUiDir}\" cmd /k call \"{activate}\"",
+                Arguments = $"-d {CommandLine.Quote(comfyUiDir)} cmd /k call {CommandLine.Quote(activate)}",
                 UseShellExecute = false,
-            });
+            }) ?? throw new InvalidOperationException("Windows Terminal 未能创建进程。");
             return true;
         }
         catch (Exception ex)

@@ -10,6 +10,9 @@ namespace ComfyUiRocmLauncher.Core.Services;
 public sealed class ProcessService
 {
     private Process? _process;
+    private Task _completion = Task.CompletedTask;
+    private readonly object _gate = new();
+    private readonly object _outputGate = new();
 
     /// <summary>合并后的 stdout/stderr 行。</summary>
     public event Action<string>? OutputReceived;
@@ -17,57 +20,123 @@ public sealed class ProcessService
     /// <summary>被管理的子进程退出时触发（含自行退出，供上层复位状态）。</summary>
     public event Action? Exited;
 
-    public bool IsRunning => _process is { HasExited: false };
-
-    public void Start(string fileName, string arguments, string workingDirectory, IDictionary<string, string>? environment)
+    public bool IsRunning
     {
-        var process = new Process { StartInfo = ProcessRunner.CreateStartInfo(fileName, arguments, workingDirectory), EnableRaisingEvents = true };
-        if (environment is not null)
-        {
-            foreach (var kv in environment) process.StartInfo.Environment[kv.Key] = kv.Value;
-        }
-
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) OutputReceived?.Invoke(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) OutputReceived?.Invoke(e.Data); };
-        process.Exited += (_, _) => Exited?.Invoke();
-
-        if (!process.Start())
-            throw new InvalidOperationException($"无法启动进程：{fileName}");
-
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        _process = process;
+        get { lock (_gate) return _process is { HasExited: false }; }
     }
 
-    /// <summary>停止子进程：强杀整个进程树，再等最多 3 秒收尾。</summary>
+    public void Start(string fileName, string arguments, string workingDirectory, IDictionary<string, string>? environment,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_process is not null || !_completion.IsCompleted)
+                throw new InvalidOperationException("已有进程在运行或收尾，不能重复启动。");
+            var process = new Process { StartInfo = ProcessRunner.CreateStartInfo(fileName, arguments, workingDirectory), EnableRaisingEvents = true };
+            if (environment is not null)
+                foreach (var kv in environment) process.StartInfo.Environment[kv.Key] = kv.Value;
+
+            var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stdoutDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stderrDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var acceptOutput = true;
+            Exception? outputFailure = null;
+            void Receive(string? line, TaskCompletionSource done)
+            {
+                if (line is null) { done.TrySetResult(); return; }
+                lock (_outputGate)
+                {
+                    if (!acceptOutput) return;
+                    try { OutputReceived?.Invoke(line); }
+                    catch (Exception ex)
+                    {
+                        // DataReceived 的线程不能抛回宿主：安全终止进程，错误由等待收尾的调用方观察。
+                        outputFailure = ex;
+                        acceptOutput = false;
+                        TryKill(process);
+                    }
+                }
+            }
+            process.OutputDataReceived += (_, e) => Receive(e.Data, stdoutDone);
+            process.ErrorDataReceived += (_, e) => Receive(e.Data, stderrDone);
+            process.Exited += (_, _) => exited.TrySetResult();
+
+            async Task ObserveExitAsync()
+            {
+                await exited.Task.ConfigureAwait(false);
+                try { await Task.WhenAll(stdoutDone.Task, stderrDone.Task).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+                catch (TimeoutException) { } // 孙进程继承管道时不无限等。
+                lock (_outputGate) acceptOutput = false;
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_process, process)) _process = null;
+                    process.Dispose();
+                }
+                Exited?.Invoke(); // 最终输出已经送达，宿主现在才可关闭会话日志。
+                if (outputFailure is not null) throw new InvalidOperationException("处理进程输出失败。", outputFailure);
+            }
+
+            _process = process;
+            var started = false;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!process.Start()) throw new InvalidOperationException($"无法启动进程：{fileName}");
+                started = true;
+                _completion = Task.Run(ObserveExitAsync);
+                if (process.HasExited) exited.TrySetResult();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                process.StandardInput.Close();
+            }
+            catch
+            {
+                if (started)
+                {
+                    TryKill(process);
+                    stdoutDone.TrySetResult();
+                    stderrDone.TrySetResult();
+                }
+                else
+                {
+                    _process = null;
+                    process.Dispose();
+                }
+                throw;
+            }
+        }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+    }
+
+    /// <summary>强杀进程树并等待退出与输出收尾；失败时保留句柄以便重试，不把仍在运行的进程丢掉。</summary>
     public async Task StopAsync()
     {
-        var process = _process;
-        if (process is null) return;
-
-        if (process.HasExited)
+        Task completion;
+        lock (_gate)
         {
-            process.Dispose();
-            _process = null;
-            return;
+            if (_process is not null) TryKill(_process);
+            completion = _completion;
         }
-
-        try { process.Kill(entireProcessTree: true); }
-        catch (InvalidOperationException) { }
-        catch (System.ComponentModel.Win32Exception) { }
-
-        try
+        try { await completion.WaitAsync(TimeSpan.FromSeconds(6)).ConfigureAwait(false); }
+        catch (TimeoutException ex)
         {
-            using var killCts = new CancellationTokenSource(3000);
-            await process.WaitForExitAsync(killCts.Token).ConfigureAwait(false);
+            throw new InvalidOperationException("进程未能结束或输出仍在收尾，请稍后重试停止。", ex);
         }
-        catch (OperationCanceledException)
+        finally
         {
-            // 强杀后仍未退出：不再等待，交由系统回收
+            lock (_gate)
+            {
+                // 已清理的进程不因一次回调错误永远卡住停止入口；仍在运行或收尾则保留原任务供重试。
+                if (_process is null && completion.IsCompleted && ReferenceEquals(_completion, completion))
+                    _completion = Task.CompletedTask;
+            }
         }
-
-        process.Dispose();
-        _process = null;
     }
 
     /// <summary>
@@ -89,7 +158,7 @@ public sealed class ProcessService
             try
             {
                 var name = p.ProcessName;
-                matched = name.Length is >= 6 and <= 10 // python ~ python3.13
+                matched = !p.HasExited && name.Length is >= 6 and <= 10 // python ~ python3.13
                     && name.StartsWith("python", StringComparison.OrdinalIgnoreCase)
                     && Path.GetFullPath(p.MainModule!.FileName!)
                         .StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
@@ -110,25 +179,24 @@ public sealed class ProcessService
     /// <summary>强杀指定 Python 进程（含进程树），等待最多 3 秒。</summary>
     public static async Task KillProcessesAsync(IEnumerable<Process> processes)
     {
-        var exited = new List<Task>();
-        foreach (var p in processes)
+        using var timeout = new CancellationTokenSource(3000);
+        async Task KillOneAsync(Process p)
         {
             try
             {
-                p.Kill(entireProcessTree: true);
-                exited.Add(p.WaitForExitAsync());
+                TryKill(p);
+                await p.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (InvalidOperationException) { }
             catch (NotSupportedException) { }
             catch (System.ComponentModel.Win32Exception) { }
+            catch (OperationCanceledException) { }
             finally
             {
                 p.Dispose();
             }
         }
-
-        if (exited.Count == 0) return;
-        await Task.WhenAny(Task.WhenAll(exited), Task.Delay(3000)).ConfigureAwait(false);
+        await Task.WhenAll(processes.Distinct().Select(KillOneAsync)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -147,7 +215,7 @@ public sealed class ProcessService
     {
         var (exitCode, _, _) = await ProcessRunner.RunCapturedAsync(
             fileName, arguments, workingDirectory, Timeout.Infinite, onOutput, cancellationToken,
-            environment: environment)
+            environment: environment, maxCaptureChars: 0)
             .ConfigureAwait(false);
 
         // RunCapturedAsync 用 -1 表达「被打断」，但环境任务的上层靠异常区分「取消」与「失败」

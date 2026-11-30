@@ -14,7 +14,6 @@ namespace ComfyUiRocmLauncher.Core.Services;
 /// </summary>
 public static class Ps1ScriptBuilder
 {
-    /// <summary>导出文件名建议值（不含目录）。</summary>
     /// <summary>导出脚本的建议文件名主干（不含扩展名，由文件选择器的 FileTypeChoices 补全）。</summary>
     public static string SuggestedFileName => "comfyui-launch";
 
@@ -117,7 +116,6 @@ public static class Ps1ScriptBuilder
     }
 
     /// <summary>固定注入层由脚本显式处理（PATH 需前置、HIP/ROCM 需运行时推导），不走字面量赋值。</summary>
-    /// <summary>固定层键（由 <see cref="LaunchEnvBuilder"/> 写入，导出时跳过以免重复）。</summary>
     private static bool IsFixedLayer(string key) =>
         LaunchEnvBuilder.FixedKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
@@ -128,10 +126,11 @@ public static class Ps1ScriptBuilder
     /// <summary>PowerShell 单引号字面量：内部单引号写成两个。</summary>
     private static string Ps(string value) => "'" + (value ?? string.Empty).Replace("'", "''") + "'";
 
-    /// <summary>`$env:NAME = '...'`；名字含非标识符字符时用 ${env:NAME} 形式。</summary>
+    /// <summary>常规名字用 $env:NAME；其余名字作为字符串传给 API，避免 } / 反引号等改变脚本语法。</summary>
     private static string EnvAssignment(string name, string value)
     {
         var safe = name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c == '_');
-        return (safe ? "$env:" + name : "${env:" + name + "}") + " = " + Ps(value);
+        return safe ? "$env:" + name + " = " + Ps(value)
+            : $"[Environment]::SetEnvironmentVariable({Ps(name)}, {Ps(value)}, 'Process')";
     }
 }

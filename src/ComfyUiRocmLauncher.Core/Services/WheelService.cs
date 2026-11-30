@@ -58,7 +58,7 @@ public static class WheelService
     public static bool IsTorchFamily(string nameOrSpec)
     {
         var name = nameOrSpec.Trim();
-        var cut = name.IndexOfAny(['=', '[', ' ', '<', '>', ';', '!', '<', '>']);
+        var cut = name.IndexOfAny(['=', '[', ' ', '<', '>', ';', '!', '~', '@', '#']);
         var pkg = (cut < 0 ? name : name[..cut]).Trim();
         if (TorchFixed.Contains(pkg, StringComparer.OrdinalIgnoreCase)) return true;
         if (RocmFixed.Contains(pkg, StringComparer.OrdinalIgnoreCase)) return true;
@@ -128,15 +128,16 @@ public static class WheelService
     public static IReadOnlyList<(string Name, string Url)> ParseReleaseAssets(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("assets", out var assets) ||
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("assets", out var assets) ||
             assets.ValueKind != JsonValueKind.Array)
             return Array.Empty<(string, string)>();
 
         var list = new List<(string, string)>();
         foreach (var a in assets.EnumerateArray())
         {
-            var name = a.TryGetProperty("name", out var n) ? n.GetString() : null;
-            var url = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+            if (a.ValueKind != JsonValueKind.Object) continue;
+            var name = a.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+            var url = a.TryGetProperty("browser_download_url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
             if (name is not null && url is not null) list.Add((name, url));
         }
         return list;
@@ -148,7 +149,7 @@ public static class WheelService
     /// </summary>
     public static async Task<string?> FetchLatestWheelUrlAsync(string ghRepo, string? assetMatch, CancellationToken ct, string? tag = null)
     {
-        var endpoint = string.IsNullOrEmpty(tag) ? "releases/latest" : $"releases/tags/{tag}";
+        var endpoint = string.IsNullOrEmpty(tag) ? "releases/latest" : $"releases/tags/{Uri.EscapeDataString(tag)}";
         using var resp = await Http
             .GetAsync($"https://api.github.com/repos/{ghRepo}/{endpoint}", ct)
             .ConfigureAwait(false);
@@ -174,9 +175,17 @@ public static class WheelService
     /// <summary>同上，但收集输出行（freeze / list 这类要解析结果的操作）。</summary>
     private static async Task<IReadOnlyList<string>> RunUvCaptureAsync(TaskRunner runner, AppConfig config, string pipArgs)
     {
-        var lines = new List<string>();
-        await RunUvAsync(runner, config, pipArgs, lines.Add).ConfigureAwait(false);
-        return lines;
+        var token = runner.Token;
+        var (code, stdout, stderr) = await ProcessRunner.RunCapturedAsync(ToolLocator.ResolveUv(config), pipArgs,
+            PathHelpers.ExistingDirOrCurrent(config.ComfyUiDir), Timeout.Infinite, cancellationToken: token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (code != 0)
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+            throw new InvalidOperationException($"uv {pipArgs} 失败（退出码 {code}）：{detail[..Math.Min(detail.Length, 2048)]}");
+        }
+        // 只解析 stdout；stderr 的成功警告不是 freeze/list 的数据，并且捕获本身有容量上限。
+        return stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>pip freeze → name/version 字典（name 规范化小写）。</summary>
@@ -254,17 +263,34 @@ public static class WheelService
         }
 
         // 验证门通过、环境即将被改动，此刻的快照才是「最后一次完好状态」
+        var snapshotTemp = snapshot + $".{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllLines(snapshot, before.Select(kv => $"{kv.Key}=={kv.Value}"));
+            runner.Token.ThrowIfCancellationRequested();
+            File.WriteAllLines(snapshotTemp, before.Select(kv => $"{kv.Key}=={kv.Value}"));
+            File.Move(snapshotTemp, snapshot, overwrite: true);
         }
-        catch (IOException ex) { onOutput?.Invoke($"      警告：快照写入失败：{ex.Message}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            onOutput?.Invoke($"[错误] 快照写入失败，旧环境未改动：{ex.Message}");
+            return false;
+        }
+        finally
+        {
+            try { File.Delete(snapshotTemp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
 
         // ③ 卸载旧包
         onOutput?.Invoke("[3/6] 卸载旧 rocm/torch 系 …");
         var uninstall = BuildTorchUninstallList(before.Keys);
-        await RunUvAsync(runner, config, $"pip uninstall {CommandLine.Join(uninstall)} {PythonArg(config)}", onOutput)
+        var uninstallCode = await RunUvAsync(runner, config, $"pip uninstall {CommandLine.Join(uninstall)} {PythonArg(config)}", onOutput)
             .ConfigureAwait(false);
+        if (uninstallCode != 0)
+        {
+            onOutput?.Invoke($"[错误] 卸载失败（退出码 {uninstallCode}），快照已保留，中止安装");
+            return false;
+        }
 
         // ④ 重装
         onOutput?.Invoke("[4/6] 安装新 torch[device-arch]（AMD 源直连）…");
@@ -405,12 +431,20 @@ public static class WheelService
         foreach (var req in files)
         {
             var name = Path.GetFileName(req);
-            // 过滤产物写到系统临时目录：写进 ComfyUI 检出目录会污染 git status 且逐次累积（A9）
-            var filtered = RequirementsFilter.WriteFilteredFile(req, Path.GetTempPath());
-            onOutput?.Invoke($"安装项目通用依赖：{name}（已过滤 torch 系）…");
-            var code = await RunUvAsync(runner, config, $"pip install -r {CommandLine.Quote(filtered)} {PypiIndex(config)}{PythonArg(config)}", onOutput)
-                .ConfigureAwait(false);
-            if (code != 0) { onOutput?.Invoke($"[错误] {name} 安装失败（退出码 {code}）"); return Array.Empty<string>(); }
+            // 保持原清单目录，才能保留相对 -r / -c 引用语义；唯一文件在 finally 删除，不长期污染检出目录。
+            var filtered = RequirementsFilter.WriteFilteredFile(req, Path.GetDirectoryName(Path.GetFullPath(req))!);
+            try
+            {
+                onOutput?.Invoke($"安装项目通用依赖：{name}（已过滤 torch 系）…");
+                var code = await RunUvAsync(runner, config, $"pip install -r {CommandLine.Quote(filtered)} {PypiIndex(config)}{PythonArg(config)}", onOutput)
+                    .ConfigureAwait(false);
+                if (code != 0) { onOutput?.Invoke($"[错误] {name} 安装失败（退出码 {code}）"); return Array.Empty<string>(); }
+            }
+            finally
+            {
+                try { File.Delete(filtered); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
 
         var after = await FreezeAsync(runner, config).ConfigureAwait(false);

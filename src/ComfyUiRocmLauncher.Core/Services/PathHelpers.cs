@@ -37,10 +37,17 @@ public static class PathHelpers
     /// </summary>
     public static void DeleteDirectoryTree(string dir)
     {
+        var root = new DirectoryInfo(dir);
+        if (root.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            root.Delete();
+            return;
+        }
         foreach (var file in Directory.EnumerateFiles(dir))
         {
             var f = new FileInfo(file);
-            if (f.IsReadOnly) f.IsReadOnly = false;
+            // 链接的属性写入可能作用于目标；只删除链接，绝不改目标只读位。
+            if (!f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.IsReadOnly) f.IsReadOnly = false;
             f.Delete();
         }
         foreach (var sub in Directory.EnumerateDirectories(dir))
@@ -49,6 +56,7 @@ public static class PathHelpers
             if (d.Attributes.HasFlag(FileAttributes.ReparsePoint)) d.Delete();
             else DeleteDirectoryTree(sub);
         }
-        Directory.Delete(dir);
+        if (root.Attributes.HasFlag(FileAttributes.ReadOnly)) root.Attributes &= ~FileAttributes.ReadOnly;
+        root.Delete();
     }
 }

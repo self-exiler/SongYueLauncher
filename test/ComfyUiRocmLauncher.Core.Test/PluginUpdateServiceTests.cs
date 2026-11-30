@@ -29,6 +29,13 @@ public class PluginUpdateServiceTests
     }
 
     [Theory]
+    [InlineData("not-a-hash")]
+    [InlineData("abcdefg")]
+    [InlineData("123456")]
+    public void 解析ls_remote_不把诊断文本当作hash(string text) =>
+        Assert.Null(PluginUpdateService.ParseRemoteHash(text + "\trefs/heads/main", "refs/heads/main"));
+
+    [Theory]
     [InlineData("7fd1a60", "7fd1a60b01f997db035e0ba4f1b74777e2f72f9c", false)]  // 截短前缀相同 = 已最新
     [InlineData("7fd1a60", "9999999999f997db035e0ba4f1b74777e2f72f9c", true)]   // 不同 = 可更新
     [InlineData("7fd1a60", null, false)]                                       // 远端没取到，不谎报可更新

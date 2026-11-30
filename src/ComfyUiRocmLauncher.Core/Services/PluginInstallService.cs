@@ -13,9 +13,10 @@ public static class PluginInstallService
     public static bool IsClonableUrl(string url)
     {
         var u = url.Trim();
-        return u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            || u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || (u.Contains('@') && u.Contains(':') && !u.Contains(' '));
+        if (u.Length == 0 || u.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return false;
+        if (Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "ssh")
+            return uri.Host.Length > 0;
+        return System.Text.RegularExpressions.Regex.IsMatch(u, @"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:.+$");
     }
 
     /// <summary>
@@ -25,6 +26,10 @@ public static class PluginInstallService
     public static string RepoName(string url)
     {
         var u = url.Trim().TrimEnd('/', '\\');
+        if (Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "ssh")
+            u = uri.AbsolutePath.TrimEnd('/');
+        else if (u.Contains('@') && u.IndexOf(':') is var colon && colon >= 0)
+            u = u[(colon + 1)..];
         var slash = Math.Max(u.LastIndexOf('/'), u.LastIndexOf('\\'));
         var name = slash >= 0 ? u[(slash + 1)..] : u;
         if (name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
@@ -32,18 +37,20 @@ public static class PluginInstallService
         // 分隔符已由取末段排除，这里只处理其余非法字符与保留名；净化后为空则回退 plugin
         foreach (var bad in Path.GetInvalidFileNameChars()) name = name.Replace(bad, '_');
         name = name.TrimEnd('.', ' ');
-        return string.IsNullOrEmpty(name) || name is "." or ".." ? "plugin" : name;
+        if (string.IsNullOrEmpty(name) || name is "." or "..") return "plugin";
+        var stem = name.Split('.')[0];
+        if (System.Text.RegularExpressions.Regex.IsMatch(stem, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) name = "_" + name;
+        return name;
     }
 
     /// <summary>GitHub 镜像只作用于 github.com 地址（三分法：其他站点直连，不套前缀）。</summary>
     public static string ApplyMirror(string url, string mirror) =>
-        !string.IsNullOrWhiteSpace(mirror) && url.Contains("github.com", StringComparison.OrdinalIgnoreCase)
-            ? MirrorPolicy.Github(url, mirror)
-            : url;
+        MirrorPolicy.Github(url, mirror);
 
     /// <summary>
-    /// 安装一个插件：校验 → clone（浅克隆 → 完整克隆 → 免 sslVerify 三级降级）→ 结构提示 → 装依赖。
-    /// 返回 false 表示失败，原因已逐行写进 <paramref name="onOutput"/>；失败时清掉残留目录，不留半成品。
+    /// 安装一个插件：校验 → clone（浅克隆 → 完整克隆，始终验证 TLS）→ 结构提示 → 装依赖。
+    /// 只在克隆完成后移入目标位置；失败或取消仅清理本次的临时目录，不动已有插件。
     /// </summary>
     public static async Task<bool> InstallAsync(
         TaskRunner runner, AppConfig config, string url, bool installDeps, Action<string>? onOutput = null)
@@ -62,7 +69,7 @@ public static class PluginInstallService
             return false;
         }
 
-        var git = ToolLocator.FindGit();
+        var git = ToolLocator.FindGit(config);
         if (git is null)
         {
             onOutput?.Invoke("[错误] 未找到 git，请先在「环境与更新」页安装（winget install Git.Git）");
@@ -70,7 +77,7 @@ public static class PluginInstallService
         }
 
         var target = Path.Combine(PluginService.CustomNodesDir(config), RepoName(url));
-        if (Directory.Exists(target) || Directory.Exists(target + ".disabled"))
+        if (Directory.Exists(target) || File.Exists(target) || Directory.Exists(target + ".disabled") || File.Exists(target + ".disabled"))
         {
             onOutput?.Invoke($"[错误] 插件目录已存在：{target}\n       如需重装，请先在插件列表里卸载（或禁用后由「卸载备份」清理）");
             return false;
@@ -78,22 +85,26 @@ public static class PluginInstallService
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var cloneUrl = ApplyMirror(url, config.EnvUpdate.GithubMirror);
-        if (!ReferenceEquals(cloneUrl, url) && cloneUrl.Length > url.Length)
+        if (cloneUrl != url)
             onOutput?.Invoke($"[i] 走 GitHub 镜像：{cloneUrl}");
 
-        if (!await CloneWithFallbackAsync(runner, git, cloneUrl, target, onOutput).ConfigureAwait(false))
+        var staging = target + $".install-{Guid.NewGuid():N}.disabled";
+        Directory.CreateDirectory(staging);
+        try
         {
-            TryRemoveTree(target);
-            return false;
+            if (!await CloneWithFallbackAsync(runner, git, cloneUrl, staging, onOutput).ConfigureAwait(false)) return false;
+            if (cloneUrl != url)
+            {
+                onOutput?.Invoke($"[i] 还原 origin 为真实地址：{url}");
+                var code = await runner.Run(git, $"remote set-url origin {CommandLine.Quote(url)}", staging, onOutput).ConfigureAwait(false);
+                if (code != 0) onOutput?.Invoke($"[警告] origin 还原失败（退出码 {code}）");
+            }
+            runner.Token.ThrowIfCancellationRequested();
+            if (Directory.Exists(target + ".disabled") || File.Exists(target + ".disabled"))
+                throw new IOException("安装期间出现同名禁用插件，未覆盖它。");
+            Directory.Move(staging, target); // 已有同名文件/目录时由系统拒绝，不覆盖。
         }
-
-        // 克隆完把 origin 改回真实仓库地址：镜像只代理对象下载，留下镜像地址会让后续的
-        // ls-remote / fetch 卡到超时（真机实测 gh-proxy 不服务 info/refs），界面也会显示成镜像 URL
-        if (!ReferenceEquals(cloneUrl, url) && cloneUrl.Length > url.Length)
-        {
-            onOutput?.Invoke($"[i] 还原 origin 为真实地址：{url}");
-            await runner.Run(git, $"remote set-url origin {CommandLine.Quote(url)}", target, onOutput).ConfigureAwait(false);
-        }
+        finally { PathHelpers.TryDeleteDirectory(staging); }
 
         if (!LooksLikePlugin(target))
             onOutput?.Invoke("[警告] 目录里没有 __init__.py / 顶层 .py / src，可能不是 ComfyUI 插件；已保留，若启动报错请在列表里禁用或卸载");
@@ -121,15 +132,15 @@ public static class PluginInstallService
 
         if (File.Exists(requirements))
         {
-            var uv = ToolLocator.FindUv();
+            var uv = ToolLocator.FindUv(config);
             if (uv is null)
             {
                 onOutput?.Invoke("[错误] 未找到 uv，无法安装依赖（依赖清单：requirements.txt）");
                 return false;
             }
-            if (!VenvService.VenvExists(config.ComfyUiDir))
+            if (!File.Exists(config.PythonExe))
             {
-                onOutput?.Invoke("[错误] .venv 不存在，请先在「环境与更新」页创建 Python 环境");
+                onOutput?.Invoke("[错误] Python 解释器不存在，请先创建环境或检查手动路径");
                 return false;
             }
 
@@ -162,20 +173,20 @@ public static class PluginInstallService
     }
 
     /// <summary>
-    /// 三级降级：浅克隆（最快、默认够用）→ 完整克隆（浅克隆被镜像/协议卡住时）→ 关 sslVerify。
+    /// 浅克隆失败后尝试完整克隆；不会以关闭 SSL 校验的方式降级安全性。
     /// LFS 一律跳过拉取（GIT_LFS_SKIP_SMUDGE=1）：插件仓库里的示例模型动辄数 GB，加载并不需要它们。
     /// </summary>
     private static async Task<bool> CloneWithFallbackAsync(
         TaskRunner runner, string git, string url, string target, Action<string>? onOutput)
     {
-        var env = new Dictionary<string, string> { ["GIT_LFS_SKIP_SMUDGE"] = "1" };
+        var env = ToolchainService.NonInteractiveGitEnvironment();
+        env["GIT_LFS_SKIP_SMUDGE"] = "1";
         var quotedUrl = CommandLine.Quote(url);
         var quotedTarget = CommandLine.Quote(target);
         var attempts = new (string Label, string Args)[]
         {
-            ("浅克隆 --depth 1", $"clone --depth 1 {quotedUrl} {quotedTarget}"),
-            ("完整克隆", $"clone {quotedUrl} {quotedTarget}"),
-            ("完整克隆（跳过 SSL 校验）", $"-c http.sslVerify=false clone {quotedUrl} {quotedTarget}"),
+            ("浅克隆 --depth 1", $"clone --depth 1 -- {quotedUrl} {quotedTarget}"),
+            ("完整克隆", $"clone -- {quotedUrl} {quotedTarget}"),
         };
 
         var workDir = Path.GetDirectoryName(target)!;
@@ -183,7 +194,8 @@ public static class PluginInstallService
         {
             var (label, args) = attempts[i];
             onOutput?.Invoke($"[{i + 1}/{attempts.Length}] git clone {label} …");
-            TryRemoveTree(target);
+            runner.Token.ThrowIfCancellationRequested();
+            if (Directory.Exists(target)) PathHelpers.DeleteDirectoryTree(target);
             try
             {
                 var code = await runner.Run(git, args, workDir, onOutput, env).ConfigureAwait(false);
@@ -202,7 +214,7 @@ public static class PluginInstallService
             if (i < attempts.Length - 1) onOutput?.Invoke("      失败，换下一种方式重试…");
         }
 
-        onOutput?.Invoke("[错误] 三种克隆方式都失败：请检查地址是否存在、网络或 GitHub 镜像设置（「环境与更新」页可切换镜像）");
+        onOutput?.Invoke("[错误] 两种克隆方式都失败：请检查地址、网络、证书或 GitHub 镜像设置；不会自动跳过 SSL 校验");
         return false;
     }
 
@@ -220,5 +232,4 @@ public static class PluginInstallService
         }
     }
 
-    private static void TryRemoveTree(string dir) => PathHelpers.TryDeleteDirectory(dir);
 }

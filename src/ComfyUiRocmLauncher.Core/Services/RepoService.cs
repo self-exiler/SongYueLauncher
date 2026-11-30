@@ -15,7 +15,8 @@ public static class RepoService
         !string.IsNullOrWhiteSpace(comfyUiDir) && File.Exists(Path.Combine(comfyUiDir, "main.py"));
 
     public static bool IsGitCheckout(string comfyUiDir) =>
-        !string.IsNullOrWhiteSpace(comfyUiDir) && Directory.Exists(Path.Combine(comfyUiDir, ".git"));
+        !string.IsNullOrWhiteSpace(comfyUiDir) && (Directory.Exists(Path.Combine(comfyUiDir, ".git"))
+            || File.Exists(Path.Combine(comfyUiDir, ".git")));
 
     public static string ReadLocalHash(string comfyUiDir)
     {
@@ -24,7 +25,7 @@ public static class RepoService
             var f = HashFilePath(comfyUiDir);
             return File.Exists(f) ? File.ReadAllText(f).Trim() : string.Empty;
         }
-        catch (IOException) { return string.Empty; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
     }
 
     /// <summary>版本号短形态（前 10 位）供界面展示；无版本返回 "unknown"（FR-1.3）。</summary>
@@ -58,22 +59,23 @@ public static class RepoService
     /// 读取 git 检出的本地 HEAD 并回填版本文件（用户可能在外部 <c>git pull</c>，hash 文件会过期）；
     /// 返回短版本号，非 git 检出或查询失败返回 null。
     /// </summary>
-    public static async Task<string?> DetectGitHeadAsync(AppConfig config)
+    public static async Task<string?> DetectGitHeadAsync(AppConfig config, CancellationToken cancellationToken = default)
     {
-        if (!IsGitCheckout(config.ComfyUiDir)) return null;
+        var directory = config.ComfyUiDir;
+        if (!IsGitCheckout(directory)) return null;
 
         try
         {
             var git = ToolLocator.ResolveGit(config);
-            var lines = new List<string>();
-            var code = await ProcessService.RunCommandAsync(
-                git, "rev-parse HEAD", config.ComfyUiDir, lines.Add).ConfigureAwait(false);
+            var (code, stdout, _) = await ProcessRunner.RunCapturedAsync(
+                git, "rev-parse HEAD", directory, 5_000, cancellationToken: cancellationToken, maxCaptureChars: 4096).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (code != 0) return null;
 
-            var hash = lines.FirstOrDefault()?.Trim();
-            if (string.IsNullOrEmpty(hash)) return null;
+            var hash = stdout.Trim();
+            if (!ToolchainService.IsGitHash(hash)) return null;
 
-            try { File.WriteAllText(HashFilePath(config.ComfyUiDir), hash); }
+            try { File.WriteAllText(HashFilePath(directory), hash); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             return ShortHash(hash);
@@ -95,9 +97,10 @@ public static class RepoService
         var repo = config.EnvUpdate.RepoUrl;
         if (string.IsNullOrWhiteSpace(repo)) return null;
 
-        var lines = new List<string>();
-        var code = await runner.Run(git, $"ls-remote {CommandLine.Quote(MirrorPolicy.Github(repo, config.EnvUpdate.GithubMirror))} HEAD",
-            PathHelpers.ExistingDirOrCurrent(config.ComfyUiDir), line => lines.Add(line)).ConfigureAwait(false);
+        string? hash = null;
+        var code = await runner.Run(git, $"ls-remote -- {CommandLine.Quote(MirrorPolicy.Github(repo, config.EnvUpdate.GithubMirror))} HEAD",
+            PathHelpers.ExistingDirOrCurrent(config.ComfyUiDir), line => hash ??= PluginUpdateService.ParseRemoteHash(line, "HEAD"),
+            ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
         if (code != 0)
         {
             onOutput?.Invoke($"      远端版本查询失败（退出码 {code}）——镜像不通 / 仓库私有 / 网络中断");
@@ -105,7 +108,6 @@ public static class RepoService
         }
 
         onOutput?.Invoke($"      远端 {repo}");
-        var hash = lines.FirstOrDefault()?.Split(['\t', ' '], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         return string.IsNullOrEmpty(hash) ? null : hash;
     }
 
@@ -121,17 +123,40 @@ public static class RepoService
         }
 
         var url = MirrorPolicy.Github(repo, config.EnvUpdate.GithubMirror);
-        onOutput?.Invoke($"[1/2] git clone --depth 1 …");
-        var code = await runner.Run(git, $"clone --depth 1 {CommandLine.Quote(url)} {CommandLine.Quote(config.ComfyUiDir)}",
-            ParentDir(config.ComfyUiDir), onOutput).ConfigureAwait(false);
-        if (code != 0)
+        var target = Path.GetFullPath(config.ComfyUiDir);
+        var parent = Path.GetDirectoryName(target);
+        if (parent is null || File.Exists(target) || (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
         {
-            onOutput?.Invoke($"[错误] clone 失败（退出码 {code}）");
+            onOutput?.Invoke("[错误] 安装目录必须不存在或为空，不会覆盖已有文件");
             return false;
         }
-        await WriteLocalHashAsync(runner, config, config.ComfyUiDir, onOutput).ConfigureAwait(false);
-        onOutput?.Invoke("√ 仓库安装完成");
-        return true;
+        Directory.CreateDirectory(parent);
+        var staging = Path.Combine(parent, $".comfyui-clone-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            onOutput?.Invoke("[1/2] git clone --depth 1 …");
+            var code = await runner.Run(git, $"clone --depth 1 -- {CommandLine.Quote(url)} {CommandLine.Quote(staging)}",
+                parent, onOutput, ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
+            if (code != 0)
+            {
+                onOutput?.Invoke($"[错误] clone 失败（退出码 {code}）");
+                return false;
+            }
+            if (!IsInstalled(staging))
+            {
+                onOutput?.Invoke("[错误] 仓库中没有 main.py，未安装到目标目录");
+                return false;
+            }
+            var hash = await ReadHeadAsync(runner, config, staging).ConfigureAwait(false);
+            runner.Token.ThrowIfCancellationRequested();
+            if (Directory.Exists(target)) Directory.Delete(target); // 仅允许删除空目录。
+            Directory.Move(staging, target);
+            WriteHash(config, hash, onOutput);
+            onOutput?.Invoke("√ 仓库安装完成");
+            return true;
+        }
+        finally { PathHelpers.TryDeleteDirectory(staging); }
     }
 
     /// <summary>已安装：git 检出走 pull，否则 robocopy 覆盖。</summary>
@@ -147,7 +172,8 @@ public static class RepoService
         if (!forceOverwrite && IsGitCheckout(config.ComfyUiDir))
         {
             onOutput?.Invoke("[策略] git 检出 → git pull --ff-only");
-            var code = await runner.Run(git, "pull --ff-only", config.ComfyUiDir, onOutput).ConfigureAwait(false);
+            var code = await runner.Run(git, "pull --ff-only", config.ComfyUiDir, onOutput,
+                ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
             if (code == 0)
             {
                 await WriteLocalHashAsync(runner, config, config.ComfyUiDir, onOutput).ConfigureAwait(false);
@@ -164,60 +190,72 @@ public static class RepoService
     {
         var git = ToolLocator.ResolveGit(config);
         var repo = config.EnvUpdate.RepoUrl;
-        var tempDir = Path.Combine(config.ComfyUiDir, "_update_temp");
-        PathHelpers.TryDeleteDirectory(tempDir);
-
-        onOutput?.Invoke("[1/3] shallow clone 到临时目录 …");
-        var url = MirrorPolicy.Github(repo, config.EnvUpdate.GithubMirror);
-        var cloneCode = await runner.Run(git, $"clone --depth 1 {CommandLine.Quote(url)} {CommandLine.Quote(tempDir)}",
-            config.ComfyUiDir, onOutput).ConfigureAwait(false);
-        if (cloneCode != 0)
+        if (string.IsNullOrWhiteSpace(repo) || !Directory.Exists(config.ComfyUiDir))
         {
-            onOutput?.Invoke($"[错误] clone 失败（退出码 {cloneCode}），中止覆盖");
-            PathHelpers.TryDeleteDirectory(tempDir);
+            onOutput?.Invoke("[错误] 需先设置仓库地址与有效的 ComfyUI 目录");
             return false;
         }
-
-        onOutput?.Invoke("[2/3] robocopy 覆盖 …");
-        var code = await runner.Run("robocopy", RobocopyArgs(tempDir, config.ComfyUiDir), config.ComfyUiDir, onOutput)
-            .ConfigureAwait(false);
-
-        // 版本号必须在删除临时 clone 之前取：临时目录里的 HEAD 就是本次覆盖进去的代码。
-        // 覆盖成功才取，失败时不该动版本文件。
-        var hash = IsRobocopySuccess(code) ? await ReadHeadAsync(runner, config, tempDir).ConfigureAwait(false) : null;
-
-        PathHelpers.TryDeleteDirectory(tempDir);
-        if (!IsRobocopySuccess(code))
+        // 仅清理本次创建的唯一目录，不预删用户可能已有的 _update_temp。
+        var tempDir = Path.Combine(Path.GetTempPath(), $"comfyui-update-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
         {
-            onOutput?.Invoke($"      robocopy 失败（退出码 {code}），未写入版本号");
-            return false;
+            onOutput?.Invoke("[1/3] shallow clone 到临时目录 …");
+            var url = MirrorPolicy.Github(repo, config.EnvUpdate.GithubMirror);
+            var cloneCode = await runner.Run(git, $"clone --depth 1 -- {CommandLine.Quote(url)} {CommandLine.Quote(tempDir)}",
+                config.ComfyUiDir, onOutput, ToolchainService.NonInteractiveGitEnvironment()).ConfigureAwait(false);
+            if (cloneCode != 0)
+            {
+                onOutput?.Invoke($"[错误] clone 失败（退出码 {cloneCode}），中止覆盖");
+                return false;
+            }
+            if (!IsInstalled(tempDir))
+            {
+                onOutput?.Invoke("[错误] 仓库中没有 main.py，中止覆盖");
+                return false;
+            }
+
+            onOutput?.Invoke("[2/3] robocopy 覆盖 …");
+            var code = await runner.Run("robocopy", RobocopyArgs(tempDir, config.ComfyUiDir), config.ComfyUiDir, onOutput)
+                .ConfigureAwait(false);
+
+            if (!IsRobocopySuccess(code))
+            {
+                onOutput?.Invoke($"      robocopy 失败（退出码 {code}），未写入版本号");
+                return false;
+            }
+            var hash = await ReadHeadAsync(runner, config, tempDir).ConfigureAwait(false);
+            onOutput?.Invoke($"      robocopy 成功（退出码 {code}）");
+            WriteHash(config, hash, onOutput);
+            onOutput?.Invoke("√ 项目覆盖更新完成（提示：可在「环境与更新」页执行「安装项目依赖」同步通用 whl 包）");
+            return true;
         }
-        onOutput?.Invoke($"      robocopy 成功（退出码 {code}）");
-        WriteHash(config, hash, onOutput);
-        onOutput?.Invoke("√ 项目覆盖更新完成（提示：可在「环境与更新」页执行「安装项目依赖」同步通用 whl 包）");
-        return true;
+        finally { PathHelpers.TryDeleteDirectory(tempDir); }
     }
 
     /// <summary>robocopy 覆盖命令：/E + 排除目录/文件。</summary>
     public static string RobocopyArgs(string source, string target)
     {
         var excludeDirs = "/XD .venv models output input user custom_nodes _update_temp .git";
-        var excludeFiles = "/XF comfyui-user.bat .last_update_hash";
-        return $"{CommandLine.Quote(source)} {CommandLine.Quote(target)} /E {excludeDirs} {excludeFiles}";
+        var excludeFiles = $"/XF comfyui-user.bat .last_update_hash {WheelService.SnapshotFileName}";
+        return $"{CommandLine.Quote(source)} {CommandLine.Quote(target)} /E /XJ /SL /R:2 /W:1 {excludeDirs} {excludeFiles}";
     }
 
     /// <summary>robocopy 退出码 0–7 成功，≥8 失败。</summary>
-    public static bool IsRobocopySuccess(int exitCode) => exitCode < 8;
+    public static bool IsRobocopySuccess(int exitCode) => exitCode is >= 0 and < 8;
 
     /// <summary>读取指定 git 目录的 HEAD（即该目录里实际落盘的代码版本）。失败返回 null。</summary>
     private static async Task<string?> ReadHeadAsync(TaskRunner runner, AppConfig config, string gitDir)
     {
         var git = ToolLocator.ResolveGit(config);
-        var lines = new List<string>();
-        var code = await runner.Run(git, "rev-parse HEAD", PathHelpers.ExistingDirOrCurrent(gitDir), lines.Add)
+        string? hash = null;
+        var code = await runner.Run(git, "rev-parse HEAD", PathHelpers.ExistingDirOrCurrent(gitDir), line =>
+        {
+            var value = line.Trim();
+            if (hash is null && ToolchainService.IsGitHash(value)) hash = value;
+        })
             .ConfigureAwait(false);
-        var hash = code == 0 ? lines.FirstOrDefault()?.Trim() : null;
-        return string.IsNullOrEmpty(hash) ? null : hash;
+        return code == 0 ? hash : null;
     }
 
     /// <summary>
@@ -242,12 +280,6 @@ public static class RepoService
         try { File.WriteAllText(HashFilePath(config.ComfyUiDir), hash); }
         catch (IOException ex) { onOutput?.Invoke($"      警告：写入版本失败：{ex.Message}"); }
         catch (UnauthorizedAccessException ex) { onOutput?.Invoke($"      警告：写入版本失败：{ex.Message}"); }
-    }
-
-    private static string ParentDir(string dir)
-    {
-        var parent = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        return Directory.Exists(parent) ? parent! : Environment.CurrentDirectory;
     }
 
 }

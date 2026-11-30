@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
+
 namespace ComfyUiRocmLauncher.Core.Models;
 
 /// <summary>
 /// config.json 根结构（SRS 5.1）。
 /// </summary>
-public sealed class AppConfig
+public sealed class AppConfig : IJsonOnDeserialized
 {
     public string ComfyUiDir { get; set; } = string.Empty;
     public string PythonExe { get; set; } = string.Empty;
@@ -37,13 +39,50 @@ public sealed class AppConfig
     public bool WindowMaximized { get; set; }
 
     /// <summary>任务输出抽屉宽度占宿主（NavigationView 区域）宽度的比例（FR-5.1）；用户拖拽后更新。</summary>
-    public double TaskDrawerWidthRatio { get; set; } = 0.36;
+    public double TaskDrawerWidthRatio
+    {
+        get => _taskDrawerWidthRatio;
+        set => _taskDrawerWidthRatio = double.IsFinite(value) && value > 0 ? value : 0.36;
+    }
+    private double _taskDrawerWidthRatio = 0.36;
+
+    /// <summary>
+    /// 界面语言（SRS v3.6 FR-12.1）："auto"（默认，按 OS 显示语言二值判定）、"zh-CN"、"en-US"。
+    /// 本期不提供 UI 切换入口，保留字段用于真机验收与手动覆盖；旧配置缺该节点时取默认 auto。
+    /// </summary>
+    public string Language { get; set; } = "auto";
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        ComfyUiDir ??= string.Empty;
+        PythonExe ??= string.Empty;
+        ExtraArgs ??= string.Empty;
+        Language ??= "auto";
+        Args ??= new();
+        EnvUpdate ??= new();
+        AiApi ??= new();
+        CustomEnvVars = NormalizeEnvVars(CustomEnvVars);
+        CustomTemplates ??= new();
+        CustomTemplates.RemoveAll(template => template is null);
+        LogRetainCount = Math.Max(0, LogRetainCount);
+        LogRetainTotalMB = Math.Max(0, LogRetainTotalMB);
+    }
+
+    // JSON 会重建 Dictionary 并丢失比较器；环境变量按 Windows 规则忽略大小写。
+    internal static Dictionary<string, string> NormalizeEnvVars(Dictionary<string, string>? values)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (values is not null)
+            foreach (var (key, value) in values)
+                if (!string.IsNullOrEmpty(key) && value is not null) result[key] = value;
+        return result;
+    }
 }
 
 /// <summary>
 /// 环境与更新页配置（SRS FR-8 / 5.1 envUpdate）。镜像空串 = 直连（GitHub）/ 官方源（PyPI）。
 /// </summary>
-public sealed class EnvUpdateSettings
+public sealed class EnvUpdateSettings : IJsonOnDeserialized
 {
     /// <summary>整合包仓库地址（用户指定，无内置默认）。</summary>
     public string RepoUrl { get; set; } = string.Empty;
@@ -53,6 +92,13 @@ public sealed class EnvUpdateSettings
 
     /// <summary>PyPI 镜像 URL（仅作用于通用包与项目依赖）；空 = 官方源。</summary>
     public string PypiMirror { get; set; } = string.Empty;
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        RepoUrl ??= string.Empty;
+        GithubMirror ??= string.Empty;
+        PypiMirror ??= string.Empty;
+    }
 }
 
 /// <summary>
@@ -60,7 +106,7 @@ public sealed class EnvUpdateSettings
 /// 两个 *Cipher 字段是 Windows DPAPI（CurrentUser）加密后的 Base64 密文，明文永不落盘；
 /// 换 Windows 用户或换机器后无法解密，界面按「未配置」处理并提示重新录入。
 /// </summary>
-public sealed class AiApiSettings
+public sealed class AiApiSettings : IJsonOnDeserialized
 {
     /// <summary>OpenAI 兼容 API 根地址，如 <c>https://api.example.com/v1</c>。</summary>
     public string BaseUrl { get; set; } = string.Empty;
@@ -89,4 +135,15 @@ public sealed class AiApiSettings
     /// <summary>BaseUrl 与 Key 密文都齐备才算已配置。</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(BaseUrl) && !string.IsNullOrWhiteSpace(ApiKeyCipher);
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        BaseUrl ??= string.Empty;
+        ApiKeyCipher ??= string.Empty;
+        Model ??= string.Empty;
+        SearchEndpoint ??= string.Empty;
+        SearchApiKeyCipher ??= string.Empty;
+        if (ModelsTimeoutMs <= 0) ModelsTimeoutMs = 30_000;
+        if (AnswerTimeoutMs <= 0) AnswerTimeoutMs = 10 * 60_000;
+    }
 }

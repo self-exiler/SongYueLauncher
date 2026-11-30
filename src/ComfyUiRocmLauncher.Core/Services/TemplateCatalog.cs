@@ -102,7 +102,7 @@ public sealed class TemplateCatalog
         else
         {
             config.Args.Clear();
-            ApplyArgs(tpl.Id, config.Args);
+            if (!tpl.IsCustom) ApplyArgs(tpl.Id, config.Args);
         }
     }
 

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using AiDiagnostics.Runtime;
 using ComfyUiRocmLauncher.Core.Models;
 
@@ -11,6 +13,10 @@ public sealed class LaunchService
     private readonly ProcessService _process = new();
     private readonly CliArgsCatalog _catalog = CliArgsCatalog.Instance;
     private readonly AppStateMachine _stateMachine;
+    private readonly object _gate = new();
+    private CancellationTokenSource? _startCancellation;
+    private Task<bool>? _startTask;
+    private Task? _stopTask;
 
     public LaunchService(LogService log, AppStateMachine stateMachine)
     {
@@ -24,11 +30,15 @@ public sealed class LaunchService
         // ComfyUI 崩溃或被外部关闭时复位状态，避免 UI 停留在"运行中"
         _process.Exited += () =>
         {
-            if (_stateMachine.LaunchState is LaunchState.Starting or LaunchState.Running)
+            lock (_gate)
             {
-                Log.Append("[启动器] 子进程已退出");
-                Log.EndSession();
-                SetState(LaunchState.Idle);
+                // Starting 由启动任务收尾，Stopping 由停止任务收尾；不能提前释放启动入口。
+                if (State == LaunchState.Running)
+                {
+                    Log.Append("[启动器] 子进程已退出");
+                    Log.EndSession();
+                    SetState(LaunchState.Idle);
+                }
             }
         };
     }
@@ -38,34 +48,69 @@ public sealed class LaunchService
     /// <summary>启动流程状态只存在状态机里，这里不再存第二份（S-12）。</summary>
     private LaunchState State => _stateMachine.LaunchState;
 
-    /// <summary>并发的第二次 StartAsync 守卫：状态机在「Starting 中途点停止」后已回到 Idle，
-    /// 仅凭状态挡不住第一次启动仍在途时的再次启动（会导致双进程、前者脱管）。</summary>
-    private int _starting;
-
     public event Action<string>? OutputReceived;
 
     private void SetState(LaunchState state) => _stateMachine.ReportLaunch(state);
 
     /// <summary>启动 ComfyUI；返回是否检测到就绪。失败时状态复位为 Idle 并重抛。</summary>
-    public async Task<bool> StartAsync(AppConfig config, TimeSpan readyTimeout, CancellationToken cancellationToken = default)
+    public Task<bool> StartAsync(AppConfig config, TimeSpan readyTimeout, CancellationToken cancellationToken = default)
     {
-        if (State != LaunchState.Idle) return false;
-        if (Interlocked.CompareExchange(ref _starting, 1, 0) != 0) return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (_stateMachine.State != LaunchState.Idle || _startTask is { IsCompleted: false }
+                || _stopTask is { IsCompleted: false }) return Task.FromResult(false);
+
+            // 在调用线程固定本次启动输入，避免后台准备/就绪探测读取正在被界面修改的集合。
+            var startConfig = new AppConfig
+            {
+                ComfyUiDir = config.ComfyUiDir,
+                PythonExe = config.PythonExe,
+                Args = config.Args.Clone(),
+                ExtraArgs = config.ExtraArgs,
+                CustomEnvVars = AppConfig.NormalizeEnvVars(config.CustomEnvVars),
+                EnvUpdate = new() { GithubMirror = config.EnvUpdate.GithubMirror },
+                LogRetainCount = config.LogRetainCount,
+                LogRetainTotalMB = config.LogRetainTotalMB,
+            };
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _startCancellation = cancellation;
+            // 准备阶段有同步文件操作，放到后台；任务先登记，状态事件中的 Stop 也能等它收尾。
+            _startTask = Task.Run(() => StartOperationAsync(startConfig, readyTimeout, cancellation, cancellationToken));
+            SetState(LaunchState.Starting);
+            return _startTask;
+        }
+    }
+
+    private async Task<bool> StartOperationAsync(AppConfig config, TimeSpan readyTimeout,
+        CancellationTokenSource cancellation, CancellationToken callerToken)
+    {
         try
         {
-            return await StartCoreAsync(config, readyTimeout, cancellationToken).ConfigureAwait(false);
+            lock (_gate) cancellation.Token.ThrowIfCancellationRequested();
+            return await StartCoreAsync(config, readyTimeout, cancellation.Token).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
-            // 异常（如 uv 缺失、包同步失败）必须复位，否则 State 卡在 Starting，之后永远无法启动
+            lock (_gate) SetState(LaunchState.Stopping);
             await _process.StopAsync().ConfigureAwait(false);
             Log.EndSession();
-            SetState(LaunchState.Idle);
+            lock (_gate)
+            {
+                if (_stopTask is not { IsCompleted: false }) SetState(LaunchState.Idle);
+            }
+            // 点击停止是正常放弃启动；调用方取消仍以异常返回，不能伪装成就绪超时。
+            if (ex is OperationCanceledException && cancellation.IsCancellationRequested && !callerToken.IsCancellationRequested)
+                return false;
             throw;
         }
         finally
         {
-            Interlocked.Exchange(ref _starting, 0);
+            lock (_gate)
+            {
+                _startCancellation = null;
+                cancellation.Dispose();
+            }
         }
     }
 
@@ -79,8 +124,9 @@ public sealed class LaunchService
         if (!File.Exists(mainPy))
             throw new FileNotFoundException($"未找到 main.py：{mainPy}");
 
-        SetState(LaunchState.Starting);
+        cancellationToken.ThrowIfCancellationRequested();
         Log.Append("[启动器] 校验 python.exe / main.py … OK");
+        cancellationToken.ThrowIfCancellationRequested();
 
         // FR-8.9：ComfyUI-Manager 数据通道接管（每次启动重放，幂等；失败只降级为警告）
         var channelSync = ComfyManagerChannelService.Sync(config);
@@ -88,7 +134,8 @@ public sealed class LaunchService
         foreach (var warning in channelSync.Warnings)
             Log.Append($"[启动器] 警告：{warning}");
 
-        var rocmRoot = await RunRocmSdkStepsAsync(config).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var rocmRoot = await RunRocmSdkStepsAsync(config, cancellationToken).ConfigureAwait(false);
 
         var env = LaunchEnvBuilder.Build(config, rocmRoot, out var conflicts);
         foreach (var key in conflicts)
@@ -99,49 +146,79 @@ public sealed class LaunchService
 
         var tokens = ArgsBuilder.Build(config.Args, _catalog, config.ExtraArgs);
         var arguments = "main.py " + CommandLine.Join(tokens);
-        var logFile = Log.StartSession();
-        // FR-5.4 磁盘保护：每次开新会话前清理超限的旧日志
-        Log.ApplyRetention(config.LogRetainCount, config.LogRetainTotalMB);
-        Log.Append($"[启动器] 会话日志：{logFile}");
-        Log.Append($"[启动器] spawn: {config.PythonExe} {arguments}");
-
-        // Starting 阶段点过「停止」则放弃拉起：StopAsync 在进程句柄存在前对 _process 是空转，
-        // 只把状态改走；不复查的话用户看到「已停止」后 ComfyUI 仍会被拉起
-        if (State != LaunchState.Starting)
+        var readySignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Handler(string line)
         {
-            Log.Append("[启动器] 启动在拉起前已被停止，放弃 spawn");
-            Log.EndSession();
-            return false;
+            if (line.Contains("To see the GUI go to", StringComparison.OrdinalIgnoreCase)) readySignal.TrySetResult();
         }
 
-        _process.Start(config.PythonExe, arguments, comfyDir, env);
+        // 先订阅再 spawn，快速启动时的首条就绪输出也不能漏掉。
+        OutputReceived += Handler;
+        try
+        {
+            lock (_gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var logFile = Log.StartSession();
+                Log.ApplyRetention(config.LogRetainCount, config.LogRetainTotalMB);
+                Log.Append($"[启动器] 会话日志：{logFile ?? "不可写（仅内存缓冲）"}");
+                Log.Append($"[启动器] spawn: {config.PythonExe} {arguments}");
+                _process.Start(config.PythonExe, arguments, comfyDir, env, cancellationToken);
+            }
 
-        var ready = await WaitForReadyAsync(config, readyTimeout, cancellationToken).ConfigureAwait(false);
-        // 就绪判定与 Exited 事件的竞态：就绪行命中/端口连通后进程立即崩溃（或端口本就被其它进程
-        // 占用、ComfyUI 绑定失败退出），Exited 已把状态复位——这里不得再翻回 Running
-        if (ready && _process.IsRunning)
-        {
-            SetState(LaunchState.Running);
+            var ready = await WaitForReadyAsync(config, readyTimeout, readySignal.Task, cancellationToken).ConfigureAwait(false);
+            lock (_gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (State != LaunchState.Starting) return false;
+                if (_process.IsRunning)
+                {
+                    // SRS 2.4：真正的就绪超时且进程仍在才置 Running，取消不能走此分支。
+                    if (!ready) Log.Append("[启动器] 等待就绪超时，进程仍在运行，状态置为运行中");
+                    SetState(LaunchState.Running);
+                    return ready;
+                }
+            }
+            // HasExited 不代表输出已读完；等待退出观察任务后再关日志和释放启动入口。
+            await _process.StopAsync().ConfigureAwait(false);
+            lock (_gate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Log.Append("[启动器] 进程在启动过程中已退出");
+                Log.EndSession();
+                SetState(LaunchState.Idle);
+                return false;
+            }
         }
-        else if (_process.IsRunning)
+        finally
         {
-            // SRS 2.4：就绪超时但进程仍在 → Running（就绪标志可能不出现，如 --disable-auto-launch 场景）
-            Log.Append("[启动器] 等待就绪超时，进程仍在运行，状态置为运行中");
-            SetState(LaunchState.Running);
+            OutputReceived -= Handler;
         }
-        else
-        {
-            Log.Append("[启动器] 进程在启动过程中已退出");
-            Log.EndSession();
-            SetState(LaunchState.Idle);
-        }
-        return ready;
     }
 
-    public async Task StopAsync()
+    public Task StopAsync()
     {
-        if (State is not (LaunchState.Starting or LaunchState.Running)) return;
-        SetState(LaunchState.Stopping);
+        lock (_gate)
+        {
+            if (_stopTask is { IsCompleted: false }) return _stopTask;
+            if (State is not (LaunchState.Starting or LaunchState.Running or LaunchState.Stopping)
+                && _startTask is not { IsCompleted: false }) return Task.CompletedTask;
+            var starting = _startTask;
+            _stopTask = Task.Run(() => StopCoreAsync(starting));
+            SetState(LaunchState.Stopping);
+            _startCancellation?.Cancel();
+            return _stopTask;
+        }
+    }
+
+    private async Task StopCoreAsync(Task? starting)
+    {
+        lock (_gate) { } // 等 StopAsync 发布状态和取消，避免与同步状态回调重入竞争。
+        if (starting is not null)
+        {
+            try { await starting.ConfigureAwait(false); }
+            catch { /* 启动错误由启动调用方处理；停止仍须尝试清理保留的进程。 */ }
+        }
 
         // FR-4.2：上游 ComfyUI 未提供 /shutdown 端点（server.py 的 POST 路由只有 prompt/queue/
         // interrupt/free 等），停止只能强杀进程树。绝不用 AttachConsole + CTRL_BREAK——
@@ -150,10 +227,10 @@ public sealed class LaunchService
         await _process.StopAsync().ConfigureAwait(false);
         Log.EndSession();
         Log.Append("[启动器] 进程已退出");
-        SetState(LaunchState.Idle);
+        lock (_gate) SetState(LaunchState.Idle);
     }
 
-    private async Task<string?> RunRocmSdkStepsAsync(AppConfig config)
+    private async Task<string?> RunRocmSdkStepsAsync(AppConfig config, CancellationToken cancellationToken)
     {
         var sdk = LaunchEnvBuilder.RocmSdkExeFrom(config.PythonExe);
         if (!File.Exists(sdk))
@@ -163,18 +240,18 @@ public sealed class LaunchService
         }
 
         var initCode = await ProcessService.RunCommandAsync(
-            sdk, "init", config.ComfyUiDir, Log.Append).ConfigureAwait(false);
+            sdk, "init", config.ComfyUiDir, Log.Append, cancellationToken).ConfigureAwait(false);
         if (initCode != 0) Log.Append("[启动器] 警告：rocm-sdk init 返回非零（不阻断启动）");
 
-        var captured = new List<string>();
+        string? root = null;
         var code = await ProcessService.RunCommandAsync(
             sdk, "path --root", config.ComfyUiDir, line =>
             {
-                captured.Add(line);
+                var value = line.Trim();
+                if (Path.IsPathRooted(value) && Directory.Exists(value)) root = value;
                 Log.Append(line);
-            }).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
 
-        var root = captured.Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
         if (code != 0 || string.IsNullOrEmpty(root))
         {
             Log.Append("[启动器] 警告：rocm-sdk path --root 未取到结果（不阻断启动）");
@@ -183,55 +260,37 @@ public sealed class LaunchService
         return root;
     }
 
-    private async Task<bool> WaitForReadyAsync(AppConfig config, TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task<bool> WaitForReadyAsync(AppConfig config, TimeSpan timeout, Task readySignal,
+        CancellationToken cancellationToken)
     {
-        var port = ArgsBuilder.ResolvePort(config.Args);
-        var deadline = DateTime.UtcNow + timeout;
-        var ready = false;
-
-        void Handler(string line)
+        var address = new Uri(ArgsBuilder.DeriveBrowserUrl(config.Args, config.ExtraArgs));
+        var clock = Stopwatch.StartNew();
+        while (timeout == Timeout.InfiniteTimeSpan || clock.Elapsed < timeout)
         {
-            if (line.Contains("To see the GUI go to", StringComparison.OrdinalIgnoreCase)) ready = true;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (readySignal.IsCompleted) return true;
+            if (!_process.IsRunning) return false;
+            if (await IsPortOpenAsync(address.Host.Trim('[', ']'), address.Port, cancellationToken).ConfigureAwait(false))
+                return true;
+            var delay = timeout == Timeout.InfiniteTimeSpan ? TimeSpan.FromMilliseconds(400)
+                : TimeSpan.FromMilliseconds(Math.Clamp((timeout - clock.Elapsed).TotalMilliseconds, 0, 400));
+            await Task.WhenAny(readySignal, Task.Delay(delay, cancellationToken)).ConfigureAwait(false);
         }
-
-        // 就绪判定：输出出现 ComfyUI 的提示行，或端口可连通
-        OutputReceived += Handler;
-        try
-        {
-            while (!ready && DateTime.UtcNow < deadline)
-            {
-                if (!_process.IsRunning) break;
-                if (await IsPortOpenAsync(port).ConfigureAwait(false))
-                {
-                    ready = true;
-                    break;
-                }
-                await Task.Delay(400, cancellationToken).ConfigureAwait(false);
-            }
-            return ready;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        finally
-        {
-            OutputReceived -= Handler;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return readySignal.IsCompleted;
     }
 
-    private static async Task<bool> IsPortOpenAsync(int port)
+    private static async Task<bool> IsPortOpenAsync(string host, int port, CancellationToken cancellationToken)
     {
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probe.CancelAfter(300);
         try
         {
-            using var client = new System.Net.Sockets.TcpClient();
-            var task = client.ConnectAsync("127.0.0.1", port);
-            var completed = await Task.WhenAny(task, Task.Delay(300)).ConfigureAwait(false);
-            return completed == task && client.Connected;
+            using var client = new TcpClient();
+            await client.ConnectAsync(host, port, probe.Token).ConfigureAwait(false);
+            return true;
         }
-        catch (System.Net.Sockets.SocketException)
-        {
-            return false;
-        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
+        catch (SocketException) { return false; }
     }
 }

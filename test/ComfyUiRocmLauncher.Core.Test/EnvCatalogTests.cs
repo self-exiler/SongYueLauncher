@@ -13,11 +13,21 @@ public class EnvCatalogTests
         Assert.Equal(url, MirrorPolicy.Github(url, "")); // 直连
     }
 
+    [Theory]
+    [InlineData("https://github.com.evil.example/a/b")]
+    [InlineData("https://evil.example/github.com/a/b")]
+    [InlineData("https://github.com@evil.example/a/b")]
+    [InlineData("https://gitlab.com/a/b")]
+    [InlineData("git@github.com:a/b.git")]
+    [InlineData("https://nightly.repo.amd.com/rocm/whl-next/")]
+    public void MirrorPolicy_DoesNotRewriteNonGithubHttpHosts(string url) =>
+        Assert.Equal(url, MirrorPolicy.Github(url, "https://mirror.example"));
+
     [Fact]
     public void MirrorPolicy_PypiIndexArg()
     {
         Assert.Equal("", MirrorPolicy.PypiIndexArg(""));
-        Assert.Equal("--index-url https://mirrors.aliyun.com/pypi/simple/ ",
+        Assert.Equal("--index-url \"https://mirrors.aliyun.com/pypi/simple/\" ",
             MirrorPolicy.PypiIndexArg("https://mirrors.aliyun.com/pypi/simple/"));
     }
 
@@ -172,6 +182,16 @@ public class EnvCatalogTests
         Assert.Contains("# torch comment", filtered); // 注释行不匹配正则
     }
 
+    [Theory]
+    [InlineData("torch[device-gfx1100]>=2.9")]
+    [InlineData("torchvision @ https://example.com/vision.whl")]
+    [InlineData("torchaudio; python_version >= '3.12'")]
+    [InlineData("torch # installed separately")]
+    [InlineData("rocm-sdk-core==7.0")]
+    [InlineData("amd-torch-device-gfx1100==7.0")]
+    public void RequirementsFilter_RemovesAllManagedTorchForms(string line) =>
+        Assert.Empty(RequirementsFilter.Filter([line]));
+
     [Fact]
     public void RequirementsFilter_FilteredFileNamedPerSource()
     {
@@ -186,7 +206,7 @@ public class EnvCatalogTests
             var target = RequirementsFilter.WriteFilteredFile(src, dir);
             var lines = File.ReadAllLines(target);
 
-            Assert.Equal(Path.Combine(dir, "manager_requirements_filtered.txt"), target);
+            Assert.StartsWith("manager_requirements_filtered_", Path.GetFileName(target));
             Assert.DoesNotContain("torch==2.9.0", lines);
             Assert.Contains("comfyui_manager==4.2.2", lines);
         }
@@ -195,6 +215,13 @@ public class EnvCatalogTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"assets\":[null,5,{\"name\":7},{\"name\":\"x.whl\",\"browser_download_url\":false}]}")]
+    public void ParseReleaseAssets_InvalidJsonTypesAreIgnored(string json) =>
+        Assert.Empty(WheelService.ParseReleaseAssets(json));
 
     [Fact]
     public void BuildTorchUninstallList_IncludesFixedAndDynamicPrefixes()
@@ -341,6 +368,7 @@ public class EnvCatalogTests
 
     [Theory]
     [InlineData(0, true)][InlineData(1, true)][InlineData(7, true)]
+    [InlineData(-1, false)]
     [InlineData(8, false)][InlineData(16, false)]
     public void RobocopyExitCode(int code, bool expected) =>
         Assert.Equal(expected, RepoService.IsRobocopySuccess(code));

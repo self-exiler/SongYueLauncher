@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- 同一测试程序集也可作为无副作用命令桩启动，不调用真实 git / uv。 -->
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -20,6 +23,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ComfyUiRocmLauncher.Core\ComfyUiRocmLauncher.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 运行时拼接样例与 tools/check-i18n.py 共用同一份，避免 Python 门禁与 C# 单测各维护一套 -->
+  <ItemGroup>
+    <None Include="..\..\tools\i18n-runtime-samples.json" Link="i18n-runtime-samples.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

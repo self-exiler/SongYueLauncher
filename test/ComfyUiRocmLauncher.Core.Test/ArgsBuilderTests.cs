@@ -106,6 +106,21 @@ public class ArgsBuilderTests
         Assert.Equal(new[] { "--tls-keyfile", "C:\\a b\\key.pem", "--port", "8188" }, tokens);
     }
 
+    [Theory]
+    [InlineData("\"\"", "")]
+    [InlineData("\"a\\\"b\"", "a\"b")]
+    [InlineData("\"C:\\folder with spaces\\\\\"", "C:\\folder with spaces\\")]
+    [InlineData("prefix\"two words\"suffix", "prefixtwo wordssuffix")]
+    public void SplitExtra_PreservesEmptyArgumentsAndWindowsEscapes(string text, string expected) =>
+        Assert.Equal([expected], ArgsBuilder.SplitExtra(text));
+
+    [Fact]
+    public void SplitExtra_QuotedArgumentsRoundTrip()
+    {
+        string[] tokens = ["", "plain", "a\"b", @"C:\folder with spaces\", @"back\\slash", "two words"];
+        Assert.Equal(tokens, ArgsBuilder.SplitExtra(AiDiagnostics.Runtime.CommandLine.Join(tokens)));
+    }
+
     [Fact]
     public void DeriveBrowserUrl_DefaultsToLoopback8188()
     {
@@ -141,5 +156,36 @@ public class ArgsBuilderTests
         args.Enable("tls-certfile", true);
         args.SetValue("tls-certfile", "c.pem");
         Assert.StartsWith("https://", ArgsBuilder.DeriveBrowserUrl(args));
+    }
+
+    [Fact]
+    public void DeriveBrowserUrl_ExplicitIpv6_IsBracketed()
+    {
+        var args = new StructuredArgs();
+        args.Enable("listen", true);
+        args.SetValue("listen", "::1");
+        Assert.Equal("http://[::1]:8188", ArgsBuilder.DeriveBrowserUrl(args));
+    }
+
+    [Fact]
+    public void DeriveBrowserUrl_EmptyTlsPaths_DoNotEnableHttps()
+    {
+        var args = new StructuredArgs();
+        args.Enable("tls-keyfile", true);
+        args.Enable("tls-certfile", true);
+        Assert.StartsWith("http://", ArgsBuilder.DeriveBrowserUrl(args));
+    }
+
+    [Fact]
+    public void ExtraArgs_LastSingleValueOverridesPreviewAndReadiness()
+    {
+        var args = new StructuredArgs();
+        args.Enable("port", true);
+        args.SetValue("port", "9000");
+        const string extra = "--port 9001 --port=9002 --listen ::1 --tls-keyfile k.pem --tls-certfile c.pem";
+
+        Assert.Equal(9002, ArgsBuilder.ResolvePort(args, extra));
+        Assert.Equal("https://[::1]:9002", ArgsBuilder.DeriveBrowserUrl(args, extra));
+        Assert.Equal("http://127.0.0.1:9000", ArgsBuilder.DeriveBrowserUrl(args, "-- --port 9002"));
     }
 }

@@ -172,4 +172,122 @@ public class PluginServiceTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(Nodes, "Re")));
         Assert.True(Directory.Exists(Path.Combine(Nodes, "Re_restored2")));
     }
+
+    [Fact]
+    public void 单文件插件_禁用后仍可扫描并重新启用()
+    {
+        Directory.CreateDirectory(Nodes);
+        File.WriteAllText(Path.Combine(Nodes, "loose.py"), "x");
+        PluginService.Toggle(ScanOne("loose", false));
+
+        var disabled = ScanOne("loose", true);
+        Assert.False(disabled.IsDirectory);
+        Assert.EndsWith("loose.py.disabled", disabled.Path);
+
+        PluginService.Toggle(disabled);
+        Assert.False(ScanOne("loose", false).IsDisabled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 恢复单文件冲突_保留py扩展名与禁用状态(bool disabled)
+    {
+        Directory.CreateDirectory(Nodes);
+        var name = disabled ? "loose.py.disabled" : "loose.py";
+        var path = Path.Combine(Nodes, name);
+        File.WriteAllText(path, "original");
+        var plugin = new PluginService.PluginInfo("loose", path, false, disabled, false, null, null, null, false, DateTimeOffset.MinValue);
+        PluginService.Uninstall(plugin, Backup);
+        File.WriteAllText(Path.Combine(Nodes, "loose.py"), "existing");
+
+        PluginService.Restore(Assert.Single(PluginService.ListBackups(Backup)), Nodes);
+
+        Assert.Equal("existing", File.ReadAllText(Path.Combine(Nodes, "loose.py")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(Nodes,
+            disabled ? "loose_restored2.py.disabled" : "loose_restored2.py")));
+        Assert.Contains(PluginService.Scan(Nodes), p => p.Name == "loose_restored2" && p.IsDisabled == disabled);
+    }
+
+    [Fact]
+    public void 恢复禁用目录_避开同名启用目录()
+    {
+        var plugin = MakePlugin("Re", disabled: true);
+        PluginService.Uninstall(plugin, Backup);
+        MakePlugin("Re");
+
+        PluginService.Restore(Assert.Single(PluginService.ListBackups(Backup)), Nodes);
+
+        Assert.True(Directory.Exists(Path.Combine(Nodes, "Re_restored2.disabled")));
+    }
+
+    [Fact]
+    public void 恢复多载荷备份_拒绝而非删除其他文件()
+    {
+        var container = PluginService.Uninstall(MakePlugin("Re"), Backup);
+        var extra = Path.Combine(container, "user-note.txt");
+        File.WriteAllText(extra, "do not delete");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            PluginService.Restore(Assert.Single(PluginService.ListBackups(Backup)), Nodes));
+
+        Assert.True(File.Exists(extra));
+        Assert.True(Directory.Exists(Path.Combine(container, "Re")));
+        Assert.False(Directory.Exists(Path.Combine(Nodes, "Re")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 复制移动目标已占用_保留源与已有目标(bool directoryTarget)
+    {
+        var source = MakePlugin("CopySource", git: false).Path;
+        var target = Path.Combine(_root, "copy-target");
+        var marker = target;
+        if (directoryTarget)
+        {
+            Directory.CreateDirectory(target);
+            marker = Path.Combine(target, "user-data.txt");
+        }
+        File.WriteAllText(marker, "keep existing target");
+
+        Assert.ThrowsAny<IOException>(() => PluginService.MoveDirectoryByCopy(source, target));
+
+        Assert.Equal("keep existing target", File.ReadAllText(marker));
+        Assert.True(File.Exists(Path.Combine(source, "__init__.py")));
+        Assert.Empty(Directory.GetDirectories(_root, "copy-target.move-*.disabled"));
+    }
+
+    [Fact]
+    public void 复制移动成功_提交完整目录并清理源与暂存目录()
+    {
+        var source = MakePlugin("CopySource", git: false).Path;
+        File.WriteAllText(Path.Combine(source, "payload.txt"), "plugin content");
+        var target = Path.Combine(_root, "copy-target");
+
+        PluginService.MoveDirectoryByCopy(source, target);
+
+        Assert.False(Directory.Exists(source));
+        Assert.True(File.Exists(Path.Combine(target, "__init__.py")));
+        Assert.Equal("plugin content", File.ReadAllText(Path.Combine(target, "payload.txt")));
+        Assert.Empty(Directory.GetDirectories(_root, "copy-target.move-*.disabled"));
+    }
+
+    [Fact]
+    public void 复制移动删源失败_保留完整目标副本()
+    {
+        var source = MakePlugin("CopySource", git: false).Path;
+        var lockedFile = Path.Combine(source, "locked.txt");
+        File.WriteAllText(lockedFile, "preserve complete backup");
+        using var held = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var target = Path.Combine(_root, "copy-target");
+
+        var error = Assert.Throws<InvalidOperationException>(() => PluginService.MoveDirectoryByCopy(source, target));
+
+        Assert.Contains("已完整备份到", error.Message);
+        Assert.True(File.Exists(Path.Combine(target, "__init__.py")));
+        Assert.Equal("preserve complete backup", File.ReadAllText(Path.Combine(target, "locked.txt")));
+        Assert.Equal("preserve complete backup", File.ReadAllText(lockedFile));
+        Assert.Empty(Directory.GetDirectories(_root, "copy-target.move-*.disabled"));
+    }
 }

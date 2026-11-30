@@ -28,7 +28,8 @@ public sealed partial class PluginService
 
         var entries = Directory.EnumerateFileSystemEntries(customNodesDir)
             .Where(p => Path.GetFileName(p) != "__pycache__")
-            .Where(p => Directory.Exists(p) || string.Equals(Path.GetExtension(p), ".py", StringComparison.OrdinalIgnoreCase))
+            .Where(p => Directory.Exists(p) || p.EndsWith(".py", StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith(".py.disabled", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         var liveNames = new HashSet<string>(
@@ -112,7 +113,8 @@ public sealed partial class PluginService
         }
         catch
         {
-            TryDeleteTree(container);
+            // 跨卷移动可能已完成复制却未删净源；这里只能删空容器，不能毁掉完整备份。
+            TryDeleteEmptyDirectory(container);
             throw;
         }
         return container;
@@ -136,15 +138,23 @@ public sealed partial class PluginService
     /// <summary>从备份恢复：custom_nodes 里已有同名项时加 _restored 后缀落回，不覆盖现有目录。</summary>
     public static void Restore(BackupInfo backup, string customNodesDir)
     {
-        Directory.CreateDirectory(customNodesDir);
-        var payload = Directory.EnumerateFileSystemEntries(backup.BackupDir).FirstOrDefault()
-            ?? throw new InvalidOperationException($"备份「{backup.PluginName}」是空目录，没有可恢复的内容。");
-
+        if (File.GetAttributes(backup.BackupDir).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidOperationException("备份容器不能是目录链接，请先检查其内容。");
+        var entries = Directory.EnumerateFileSystemEntries(backup.BackupDir).Take(2).ToArray();
+        if (entries.Length != 1)
+            throw new InvalidOperationException($"备份「{backup.PluginName}」必须恰好包含一个插件；请先检查备份内容。");
+        var payload = entries[0];
         var name = Path.GetFileName(payload);
+        var disabled = name.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+        var liveName = disabled ? name[..^".disabled".Length] : name;
+        var extension = Directory.Exists(payload) ? string.Empty : Path.GetExtension(liveName);
+        var stem = liveName[..(liveName.Length - extension.Length)];
+        Directory.CreateDirectory(customNodesDir);
         var target = Path.Combine(customNodesDir, name);
-        for (var n = 2; ExistsAny(target); n++) target = Path.Combine(customNodesDir, $"{name}_restored{n}");
+        for (var n = 2; ExistsAny(target); n++)
+            target = Path.Combine(customNodesDir, $"{stem}_restored{n}{extension}{(disabled ? ".disabled" : "")}");
         Move(payload, target);
-        TryDeleteTree(backup.BackupDir);
+        TryDeleteEmptyDirectory(backup.BackupDir);
     }
 
     /// <summary>
@@ -224,8 +234,11 @@ public sealed partial class PluginService
     private static bool ExistsExact(string path) => Directory.Exists(path) || File.Exists(path);
 
     /// <summary>目标名是否被占用：含「同名禁用项」——恢复/卸载落点要避开 .disabled 遮蔽歧义。</summary>
-    private static bool ExistsAny(string path) =>
-        ExistsExact(path) || ExistsExact(path + ".disabled");
+    private static bool ExistsAny(string path)
+    {
+        var live = path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) ? path[..^".disabled".Length] : path;
+        return ExistsExact(live) || ExistsExact(live + ".disabled");
+    }
 
     private static void Move(string source, string target)
     {
@@ -246,14 +259,23 @@ public sealed partial class PluginService
             return;
         }
 
+        MoveDirectoryByCopy(source, target);
+    }
+
+    /// <summary>跨卷后备路径：先复制到目标卷的专属暂存目录，提交成功后才删除源。</summary>
+    internal static void MoveDirectoryByCopy(string source, string target)
+    {
+        if (ExistsAny(target)) throw new IOException($"移动目标已被占用，未覆盖：{target}");
+        var staging = target + $".move-{Guid.NewGuid():N}.disabled";
         try
         {
-            CopyTree(source, target);
+            CopyTree(source, staging);
+            if (ExistsAny(target)) throw new IOException($"复制期间移动目标被占用，未覆盖：{target}");
+            Directory.Move(staging, target); // 系统拒绝覆盖复制期间新出现的同名文件/目录。
         }
-        catch
+        finally
         {
-            TryDeleteTree(target);
-            throw;
+            PathHelpers.TryDeleteDirectory(staging); // 只清理本次副本，绝不清理目标目录。
         }
 
         try
@@ -263,22 +285,28 @@ public sealed partial class PluginService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"已复制到 {target}，但原目录删不掉（可能被占用）：{source}。两处内容都在，请手动清理其中一处。");
+                $"已完整备份到 {target}，但原目录未能删净（可能被占用）：{source}。请保留备份并手动检查原目录。", ex);
         }
     }
 
     private static void CopyTree(string source, string target)
     {
+        if (File.GetAttributes(source).HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("含目录链接的插件不能跨卷移动；请在同一卷备份或手动处理链接。");
         Directory.CreateDirectory(target);
         foreach (var file in Directory.EnumerateFiles(source))
-            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        {
+            if (File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("含文件链接的插件不能跨卷移动；请在同一卷备份或手动处理链接。");
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        }
         foreach (var dir in Directory.EnumerateDirectories(source))
             CopyTree(dir, Path.Combine(target, Path.GetFileName(dir)));
     }
 
-    private static void TryDeleteTree(string dir)
+    private static void TryDeleteEmptyDirectory(string dir)
     {
-        try { if (Directory.Exists(dir)) PathHelpers.DeleteDirectoryTree(dir); }
+        try { Directory.Delete(dir); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 

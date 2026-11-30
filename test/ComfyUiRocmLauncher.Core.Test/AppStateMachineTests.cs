@@ -90,4 +90,47 @@ public class TaskRunnerTests
 
         Assert.Equal(new[] { true, false }, seen);
     }
+
+    [Fact]
+    public async Task CancelAndWait_WaitsForWholeOperationCleanup()
+    {
+        var runner = new TaskRunner();
+        Assert.True(runner.TryStart());
+        var token = runner.Token;
+        var waiting = runner.CancelAndWaitAsync();
+        Assert.True(token.IsCancellationRequested);
+        Assert.False(waiting.IsCompleted);
+        Assert.True(runner.IsBusy);
+
+        runner.Complete();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(runner.IsBusy);
+        Assert.Equal(CancellationToken.None, runner.Token);
+    }
+
+    [Fact]
+    public async Task ConcurrentCompleteAndCancelDoNotDoubleReleaseOrReadDisposedToken()
+    {
+        var runner = new TaskRunner();
+        Assert.True(runner.TryStart());
+        var waiting = runner.CancelAndWaitAsync();
+        await Task.WhenAll(Enumerable.Range(0, 100).Select(i => Task.Run(() =>
+        {
+            if (i % 3 == 0) runner.Complete();
+            else if (i % 3 == 1) runner.Cancel();
+            else _ = runner.Token;
+        })));
+        await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(runner.IsBusy);
+        Assert.True(runner.TryStart());
+        runner.Complete();
+    }
+
+    [Fact]
+    public async Task CancelAndWait_WithoutAnOperationCompletesImmediately()
+    {
+        var runner = new TaskRunner();
+        await runner.CancelAndWaitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(runner.IsBusy);
+    }
 }

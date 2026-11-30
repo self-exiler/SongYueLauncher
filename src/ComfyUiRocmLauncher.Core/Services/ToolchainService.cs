@@ -1,3 +1,4 @@
+using AiDiagnostics.Runtime;
 using ComfyUiRocmLauncher.Core.Models;
 
 namespace ComfyUiRocmLauncher.Core.Services;
@@ -14,10 +15,20 @@ public sealed record ToolStatus(string Name, string? Path, string? Version)
 /// </summary>
 public static class ToolchainService
 {
-    public static async Task<IReadOnlyList<ToolStatus>> DetectAsync(CancellationToken cancellationToken = default)
+    /// <summary>GUI 启动的 Git 命令不能等待终端或凭据管理器交互。</summary>
+    internal static Dictionary<string, string> NonInteractiveGitEnvironment() => new()
     {
-        var git = ToolLocator.FindGit();
-        var uv = ToolLocator.FindUv();
+        ["GIT_TERMINAL_PROMPT"] = "0",
+        ["GCM_INTERACTIVE"] = "never",
+    };
+
+    internal static bool IsGitHash(string value) =>
+        value.Length is >= 7 and <= 64 && value.All(char.IsAsciiHexDigit);
+
+    public static async Task<IReadOnlyList<ToolStatus>> DetectAsync(CancellationToken cancellationToken = default, AppConfig? config = null)
+    {
+        var git = ToolLocator.FindGit(config);
+        var uv = ToolLocator.FindUv(config);
         var winget = ToolLocator.FindWinget();
 
         return new List<ToolStatus>
@@ -50,9 +61,10 @@ public static class ToolchainService
         try
         {
             var lines = new List<string>();
-            await ProcessService.RunCommandAsync(exe, args, Environment.CurrentDirectory,
-                line => { if (lines.Count == 0) lines.Add(line); }, ct).ConfigureAwait(false);
-            return lines.FirstOrDefault()?.Trim();
+            var (code, _, _) = await ProcessRunner.RunCapturedAsync(exe, args, Environment.CurrentDirectory, 5_000,
+                line => { if (lines.Count == 0) lines.Add(line); }, ct, maxCaptureChars: 0).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return code == 0 ? lines.FirstOrDefault()?.Trim() : "已安装（版本读取失败）";
         }
         catch (OperationCanceledException)
         {

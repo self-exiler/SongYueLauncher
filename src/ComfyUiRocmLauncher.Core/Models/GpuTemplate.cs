@@ -11,7 +11,7 @@ public sealed class GpuTemplateArg
     public string? Value { get; set; }
 }
 
-public sealed class GpuTemplate
+public sealed class GpuTemplate : IJsonOnDeserialized
 {
     public string Id { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
@@ -26,6 +26,22 @@ public sealed class GpuTemplate
     /// <summary>是否为自定义模板（含环境变量快照）。</summary>
     [JsonIgnore]
     public bool IsCustom => EnvSnapshot is not null;
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        Id ??= string.Empty;
+        Title ??= string.Empty;
+        ExcludeCommonEnvVars ??= new();
+        ExcludeCommonEnvVars.RemoveAll(name => name is null);
+        ExtraEnvVars = AppConfig.NormalizeEnvVars(ExtraEnvVars);
+        Args ??= new();
+        Args.RemoveAll(arg => arg is null || string.IsNullOrEmpty(arg.Name));
+        if (EnvSnapshot is not null)
+        {
+            EnvSnapshot = AppConfig.NormalizeEnvVars(EnvSnapshot);
+            ArgsSnapshot ??= new();
+        }
+    }
 }
 
 public sealed class GpuTemplateFile

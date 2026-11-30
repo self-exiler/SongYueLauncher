@@ -9,11 +9,9 @@ namespace ComfyUiRocmLauncher.Core.Models;
 /// </summary>
 /// <remarks>
 /// 四个集合的 setter 收窄为 private（仅供 <see cref="System.Text.Json"/> 反序列化使用），
-/// 外部写路径统一走 <see cref="Clear"/> / <see cref="CopyFrom"/> / <see cref="Clone"/> 与
-/// <c>Enable</c> / <c>SetValue</c> / <c>SetMulti</c> / <c>SetLines</c>。
-/// 这样将来加"空值清理""变更通知""脏标记"只需改这一处。
+/// 反序列化后清理 null 集合与条目，使旧配置和手动编辑的配置也可安全使用。
 /// </remarks>
-public sealed class StructuredArgs
+public sealed class StructuredArgs : IJsonOnDeserialized
 {
     /// <summary>已启用的参数名集合（-- 后不带前缀的形式）。</summary>
     [JsonInclude]
@@ -31,6 +29,20 @@ public sealed class StructuredArgs
     [JsonInclude]
     public Dictionary<string, List<string>> Lines { get; private set; } = new(StringComparer.Ordinal);
 
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        Enabled = new(Enabled?.Where(name => !string.IsNullOrEmpty(name)) ?? [], StringComparer.Ordinal);
+        Values = Values?.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
+        Multi = NormalizeLists(Multi);
+        Lines = NormalizeLists(Lines);
+    }
+
+    private static Dictionary<string, List<string>> NormalizeLists(Dictionary<string, List<string>>? values) =>
+        values?.Where(pair => pair.Value is not null).ToDictionary(
+            pair => pair.Key, pair => pair.Value.Where(value => value is not null).ToList(), StringComparer.Ordinal)
+        ?? new(StringComparer.Ordinal);
+
     /// <summary>清空全部内容（保留集合实例，避免外部持有的引用失效）。</summary>
     public void Clear()
     {
@@ -43,6 +55,8 @@ public sealed class StructuredArgs
     /// <summary>整体覆盖为 <paramref name="source"/> 的内容（深拷贝四个集合，保持实例不变）。</summary>
     public void CopyFrom(StructuredArgs source)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(this, source)) return;
         Clear();
         foreach (var name in source.Enabled) Enabled.Add(name);
         foreach (var kv in source.Values) Values[kv.Key] = kv.Value;

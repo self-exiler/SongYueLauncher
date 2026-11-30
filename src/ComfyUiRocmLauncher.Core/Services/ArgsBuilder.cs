@@ -105,55 +105,84 @@ public static class ArgsBuilder
         }
     }
 
-    /// <summary>额外参数文本框按空白拆分，支持英文双引号包裹含空格的值。</summary>
+    /// <summary>按 Windows argv 规则拆分额外参数，与 CommandLine.Join 的引用/转义规则互逆。</summary>
     public static IReadOnlyList<string> SplitExtra(string extra)
     {
         var result = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-
-        foreach (var ch in extra)
+        var i = 0;
+        while (i < extra.Length)
         {
-            if (ch == '"')
+            while (i < extra.Length && char.IsWhiteSpace(extra[i])) i++;
+            if (i == extra.Length) break;
+            var current = new System.Text.StringBuilder();
+            var inQuotes = false;
+            while (i < extra.Length && (inQuotes || !char.IsWhiteSpace(extra[i])))
             {
-                inQuotes = !inQuotes;
-                continue;
+                var slashes = 0;
+                while (i < extra.Length && extra[i] == '\\') { slashes++; i++; }
+                if (i < extra.Length && extra[i] == '"')
+                {
+                    current.Append('\\', slashes / 2);
+                    if (slashes % 2 != 0) current.Append('"');
+                    else if (inQuotes && i + 1 < extra.Length && extra[i + 1] == '"')
+                    {
+                        current.Append('"');
+                        i++;
+                    }
+                    else inQuotes = !inQuotes;
+                    i++;
+                }
+                else
+                {
+                    current.Append('\\', slashes);
+                    if (i < extra.Length && (inQuotes || !char.IsWhiteSpace(extra[i]))) current.Append(extra[i++]);
+                }
             }
-            if (char.IsWhiteSpace(ch) && !inQuotes)
-            {
-                if (current.Length > 0) { result.Add(current.ToString()); current.Clear(); }
-                continue;
-            }
-            current.Append(ch);
+            result.Add(current.ToString()); // "" 也是一个有效的空参数。
         }
-        if (current.Length > 0) result.Add(current.ToString());
         return result;
     }
 
-    /// <summary>解析生效端口：启用 --port 且为合法端口（1~65535）时取其值，否则回落默认 8188（预览 / 就绪检测共用）。</summary>
-    public static int ResolvePort(StructuredArgs args) =>
-        args.IsEnabled("port") && int.TryParse(args.Value("port"), out var port) && port is > 0 and <= 65535 ? port : 8188;
+    /// <summary>单值参数的生效值；额外参数最后出现的 --name value / --name=value 覆盖结构化值。</summary>
+    public static string ResolveValue(StructuredArgs args, string name, string? extra = null)
+    {
+        var value = args.IsEnabled(name) ? args.Value(name) : string.Empty;
+        if (string.IsNullOrWhiteSpace(extra)) return value;
+        var tokens = SplitExtra(extra);
+        var flag = "--" + name;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i] == "--") break;
+            if (tokens[i].StartsWith(flag + "=", StringComparison.Ordinal)) value = tokens[i][(flag.Length + 1)..];
+            else if (tokens[i] == flag)
+                value = i + 1 < tokens.Count && !tokens[i + 1].StartsWith("--", StringComparison.Ordinal)
+                    ? tokens[++i] : string.Empty;
+        }
+        return value;
+    }
+
+    /// <summary>解析生效端口，额外参数优先；非法值回落默认 8188（预览 / 就绪检测共用）。</summary>
+    public static int ResolvePort(StructuredArgs args, string? extra = null) =>
+        int.TryParse(ResolveValue(args, "port", extra), out var port) && port is > 0 and <= 65535 ? port : 8188;
 
     /// <summary>
     /// 浏览器地址推导（FR-4.3）：解析 --port / --listen / --tls-* ，--listen 为通配地址时用 127.0.0.1。
     /// </summary>
-    public static string DeriveBrowserUrl(StructuredArgs args)
+    public static string DeriveBrowserUrl(StructuredArgs args, string? extra = null)
     {
-        var port = ResolvePort(args);
+        var port = ResolvePort(args, extra);
 
         var host = "127.0.0.1";
-        if (args.IsEnabled("listen"))
+        var listen = ResolveValue(args, "listen", extra).Trim();
+        if (listen.Length > 0)
         {
-            var listen = args.Value("listen").Trim();
-            if (listen.Length > 0)
-            {
-                var first = listen.Split(',')[0].Trim();
-                var isWildcard = first is "0.0.0.0" or "::" or "*";
-                if (!isWildcard) host = first;
-            }
+            var first = listen.Split(',')[0].Trim().Trim('[', ']');
+            if (first is not ("0.0.0.0" or "::" or "*") && Uri.CheckHostName(first) != UriHostNameType.Unknown)
+                host = first.Contains(':') ? $"[{first}]" : first;
         }
 
-        var tls = args.IsEnabled("tls-keyfile") && args.IsEnabled("tls-certfile");
+        var tls = !string.IsNullOrWhiteSpace(ResolveValue(args, "tls-keyfile", extra))
+            && !string.IsNullOrWhiteSpace(ResolveValue(args, "tls-certfile", extra));
         var scheme = tls ? "https" : "http";
         return $"{scheme}://{host}:{port}";
     }

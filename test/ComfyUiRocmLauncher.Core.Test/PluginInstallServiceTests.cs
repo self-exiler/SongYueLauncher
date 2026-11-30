@@ -59,4 +59,19 @@ public class PluginInstallServiceTests
         // 镜像留空 = 直连
         Assert.Equal("https://github.com/a/b", PluginInstallService.ApplyMirror("https://github.com/a/b", ""));
     }
+
+    [Theory]
+    [InlineData("https://github.com.evil.example/a/b")]
+    [InlineData("https://evil.example/github.com/a/b")]
+    [InlineData("git@github.com:a/b.git")]
+    public void 镜像不能按子串误判主机(string url) =>
+        Assert.Equal(url, PluginInstallService.ApplyMirror(url, "https://mirror.example"));
+
+    [Theory]
+    [InlineData("https://")]
+    [InlineData("http:///")]
+    [InlineData("https://host/a b")]
+    [InlineData("x@y:z\r\n--config")]
+    public void 畸形仓库地址不能被接受(string url) =>
+        Assert.False(PluginInstallService.IsClonableUrl(url));
 }

@@ -1,3 +1,5 @@
+using AiDiagnostics.Runtime;
+
 namespace ComfyUiRocmLauncher.Core.Services;
 
 /// <summary>
@@ -9,13 +11,16 @@ public static class MirrorPolicy
     /// <summary>GitHub 资源（仓库 clone / release 资产）经镜像前缀改写；mirror 为空则原样（直连）。</summary>
     public static string Github(string url, string mirror)
     {
-        if (string.IsNullOrWhiteSpace(mirror) || string.IsNullOrWhiteSpace(url)) return url;
-        return mirror.TrimEnd('/') + "/" + url;
+        if (string.IsNullOrWhiteSpace(mirror) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0
+            || !string.Equals(uri.IdnHost.TrimEnd('.'), "github.com", StringComparison.OrdinalIgnoreCase)) return url;
+        var prefix = mirror.Trim().TrimEnd('/') + "/";
+        return prefix + url;
     }
 
     /// <summary>PyPI 安装的 index 参数；mirror 为空返回空串（用官方源）。</summary>
     public static string PypiIndexArg(string mirror) =>
-        string.IsNullOrWhiteSpace(mirror) ? string.Empty : $"--index-url {mirror.Trim()} ";
+        string.IsNullOrWhiteSpace(mirror) ? string.Empty : $"--index-url {CommandLine.Quote(mirror.Trim())} ";
 
     /// <summary>
     /// ComfyUI / ComfyUI-Manager 的 GITHUB_ENDPOINT 取值：镜像前缀拼上 github.com 基址

@@ -46,13 +46,30 @@ public class Ps1ScriptBuilderTests
     {
         var cfg = Config();
         cfg.CustomEnvVars["PATH_EXTRA"] = "a'b";
-        cfg.CustomEnvVars["MY-VAR"] = "1"; // 非标识符字符 → 用 ${env:...} 形式
+        cfg.CustomEnvVars["MY-VAR"] = "1"; // 非标识符名字作为字符串传给 API。
 
         var ps1 = Ps1ScriptBuilder.Build(cfg, DateTime.Now, Array.Empty<string>());
 
         Assert.Contains("$env:MIOPEN_LOG_LEVEL = '0'", ps1);
         Assert.Contains("$env:PATH_EXTRA = 'a''b'", ps1);
-        Assert.Contains("${env:MY-VAR} = '1'", ps1);
+        Assert.Contains("[Environment]::SetEnvironmentVariable('MY-VAR', '1', 'Process')", ps1);
+    }
+
+    [Theory]
+    [InlineData("BRACE}NAME")]
+    [InlineData("QUOTE'NAME")]
+    [InlineData("BACKTICK`NAME")]
+    [InlineData("X}; Write-Output 'injected'; ${env:X")]
+    [InlineData("MULTI\nNAME")]
+    public void Build_SpecialEnvironmentNamesRemainStringLiterals(string name)
+    {
+        var config = Config();
+        config.CustomEnvVars[name] = "value'quoted";
+
+        var ps1 = Ps1ScriptBuilder.Build(config, DateTime.Now, Array.Empty<string>());
+
+        Assert.Contains($"[Environment]::SetEnvironmentVariable('{name.Replace("'", "''")}', 'value''quoted', 'Process')", ps1);
+        Assert.DoesNotContain("${env:" + name + "} =", ps1);
     }
 
     [Fact]

@@ -36,16 +36,18 @@ public static class VenvService
         }
 
         var python = VenvPython(dir);
+        if (!File.Exists(python))
+        {
+            onOutput?.Invoke("[错误] uv 返回成功，但未找到 venv 解释器，未继续安装构建工具链");
+            return false;
+        }
+        // venv 一旦创建成功就回填，即使后续命令取消或抛错也不会丢掉已存在的解释器。
+        config.PythonExe = python;
         onOutput?.Invoke("[2/2] 补装构建工具链 setuptools / wheel / mpmath …");
         var arg = $"pip install setuptools wheel mpmath --python {CommandLine.Quote(python)}";
         if (!string.IsNullOrEmpty(config.EnvUpdate.PypiMirror))
             arg += " " + MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror).TrimEnd();
         code = await runner.Run(uv, arg, dir, onOutput).ConfigureAwait(false);
-
-        // venv 本体已创建（python.exe 存在）就必须写入配置（审查 #17）：
-        // setuptools 失败（镜像抖动常见）时不写 PythonExe，后续所有轮子操作都会报「venv 未就绪」，
-        // 重试永远卡在同一步——构建工具链可以之后单独补装
-        if (File.Exists(python)) config.PythonExe = python;
 
         if (code == 0)
         {

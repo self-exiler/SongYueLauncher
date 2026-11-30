@@ -9,24 +9,24 @@ namespace ComfyUiRocmLauncher.Core.Services;
 public static class ToolLocator
 {
     /// <summary>
-    /// 解析 uv.exe 供命令执行使用：自动发现优先，其次配置里的显式路径，都找不到则抛错。
+    /// 解析 uv.exe 供命令执行使用：显式配置优先，未配置才自动发现；都找不到则抛错。
     /// 取代各处散落的 `FindUv() ?? config.UvExe ?? "uv"`——裸 "uv" 回退会静默调到 PATH 上任意版本。
     /// </summary>
     public static string ResolveUv(AppConfig config) =>
-        FindUv() ?? config.UvExe
-        ?? throw new InvalidOperationException("未找到 uv.exe：请先在「环境与更新 → 工具链」安装 uv，或在配置中指定路径。");
+        FindUv(config)
+        ?? throw new InvalidOperationException("未找到 uv.exe：请在「环境与更新 → 工具链」安装 uv，或检查配置中的手动路径。");
 
-    /// <summary>解析 git.exe 供命令执行使用：自动发现优先，其次配置里的显式路径，都找不到则抛错。</summary>
+    /// <summary>解析 git.exe：显式配置优先，未配置才自动发现；无效的手动路径不会静默换成另一个版本。</summary>
     public static string ResolveGit(AppConfig config) =>
-        FindGit() ?? config.GitExe
-        ?? throw new InvalidOperationException("未找到 git.exe：请先在「环境与更新 → 工具链」安装 Git，或在配置中指定路径。");
+        FindGit(config)
+        ?? throw new InvalidOperationException("未找到 git.exe：请在「环境与更新 → 工具链」安装 Git，或检查配置中的手动路径。");
 
     private static string? FindInPath(string exeName)
     {
         var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            var candidate = Path.Combine(dir.Trim('"'), exeName);
+            var candidate = Path.Combine(dir.Trim().Trim('"'), exeName);
             if (File.Exists(candidate)) return candidate;
         }
         return null;
@@ -35,8 +35,13 @@ public static class ToolLocator
     private static string? FindFirst(params string[] candidates) => candidates.FirstOrDefault(File.Exists);
 
     /// <summary>uv.exe：PATH → ~/.local/bin（uv 默认用户级安装位置）等。</summary>
-    public static string? FindUv()
+    public static string? FindUv(AppConfig? config = null)
     {
+        if (!string.IsNullOrWhiteSpace(config?.UvExe))
+        {
+            var explicitPath = config.UvExe.Trim().Trim('"');
+            return File.Exists(explicitPath) ? explicitPath : null;
+        }
         var found = FindInPath("uv.exe");
         if (found is not null) return found;
 
@@ -49,8 +54,13 @@ public static class ToolLocator
     }
 
     /// <summary>git.exe：PATH → Program Files\Git\cmd 等。</summary>
-    public static string? FindGit()
+    public static string? FindGit(AppConfig? config = null)
     {
+        if (!string.IsNullOrWhiteSpace(config?.GitExe))
+        {
+            var explicitPath = config.GitExe.Trim().Trim('"');
+            return File.Exists(explicitPath) ? explicitPath : null;
+        }
         var found = FindInPath("git.exe");
         if (found is not null) return found;
 

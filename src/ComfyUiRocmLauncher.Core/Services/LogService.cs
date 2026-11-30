@@ -17,9 +17,11 @@ public sealed class LogService
     private readonly object _bufferLock = new();
     private readonly object _fileLock = new();
     private StreamWriter? _writer;
+    private string? _sessionFile;
 
     public LogService(string logDirectory, int capacity = DefaultCapacity)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         LogDirectory = logDirectory;
         Capacity = capacity;
     }
@@ -52,21 +54,31 @@ public sealed class LogService
         get { lock (_bufferLock) { return _buffer.Count; } }
     }
 
-    /// <summary>开启一次会话日志：logs\comfyui_yyyy-MM-dd_HH-mm-ss.log。</summary>
-    public string StartSession()
+    /// <summary>开启唯一会话文件；磁盘不可写时报告警告并退回内存缓冲，返回 null。</summary>
+    public string? StartSession()
     {
-        Directory.CreateDirectory(LogDirectory);
-        var file = Path.Combine(LogDirectory, $"comfyui_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+        var file = Path.Combine(LogDirectory, $"comfyui_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_{Guid.NewGuid():N}.log");
+        string? closeError;
+        string? warning = null;
         lock (_fileLock)
         {
-            _writer?.Flush();
-            _writer?.Dispose();
-            _writer = new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.Read))
+            // 关闭旧 writer 与打开新 writer 必须在同一个锁内，避免并发开启时覆盖未释放的句柄。
+            closeError = CloseWriter();
+            try
             {
-                AutoFlush = false,
-            };
+                Directory.CreateDirectory(LogDirectory);
+                _writer = new StreamWriter(new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+                _sessionFile = file;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warning = $"[启动器] 警告：会话日志不可写，仅保留内存日志：{ex.Message}";
+            }
         }
-        return file;
+        if (closeError is not null) Append($"[启动器] 警告：会话日志收尾失败：{closeError}");
+        if (warning is null) return file;
+        Append(warning);
+        return null;
     }
 
     public void Append(string line)
@@ -77,23 +89,36 @@ public sealed class LogService
             while (_buffer.Count > Capacity) _buffer.Dequeue();
         }
 
+        string? warning = null;
         lock (_fileLock)
         {
-            _writer?.WriteLine(line);
+            try { _writer?.WriteLine(line); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                CloseWriter();
+                warning = $"[启动器] 警告：会话日志写入失败，仅保留内存日志：{ex.Message}";
+            }
         }
 
         // 事件在锁外触发：订阅方可能回读 Snapshot()，持锁回调会自锁
         LineAppended?.Invoke(line);
+        if (warning is not null) Append(warning);
     }
 
     public void EndSession()
     {
-        lock (_fileLock)
-        {
-            _writer?.Flush();
-            _writer?.Dispose();
-            _writer = null;
-        }
+        string? error;
+        lock (_fileLock) error = CloseWriter();
+        if (error is not null) Append($"[启动器] 警告：会话日志收尾失败：{error}");
+    }
+
+    private string? CloseWriter()
+    {
+        var writer = _writer;
+        _writer = null;
+        _sessionFile = null;
+        try { writer?.Dispose(); return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }
 
     public void Clear()
@@ -106,45 +131,46 @@ public sealed class LogService
     /// <summary>磁盘保护（FR-5.4）：仅保留最近 retainCount 份；总大小超限时从最旧开始删除。</summary>
     public int ApplyRetention(int retainCount, int retainTotalMB)
     {
-        if (!Directory.Exists(LogDirectory)) return 0;
-
-        var files = new DirectoryInfo(LogDirectory)
-            .EnumerateFiles("comfyui_*.log")
-            .OrderBy(f => f.CreationTimeUtc)
-            .ToList();
-
-        var deleted = 0;
-        while (files.Count > retainCount)
+        try
         {
-            TryDelete(files[0]);
-            files.RemoveAt(0);
-            deleted++;
+            lock (_fileLock)
+            {
+                if (!Directory.Exists(LogDirectory)) return 0;
+                var files = new DirectoryInfo(LogDirectory).EnumerateFiles("comfyui_*.log")
+                    .OrderBy(f => f.CreationTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
+                var remaining = files.Count;
+                var total = files.Sum(SafeLength);
+                var limit = (long)Math.Max(0, retainTotalMB) * 1024 * 1024;
+                var deleted = 0;
+                foreach (var file in files)
+                {
+                    if (remaining <= Math.Max(0, retainCount) && total <= limit) break;
+                    if (string.Equals(file.FullName, _sessionFile, StringComparison.OrdinalIgnoreCase)) continue;
+                    var length = SafeLength(file);
+                    if (!TryDelete(file)) continue;
+                    remaining--;
+                    total -= length;
+                    deleted++;
+                }
+                return deleted;
+            }
         }
-
-        var limit = (long)retainTotalMB * 1024 * 1024;
-        var total = files.Sum(SafeLength);
-        var index = 0;
-        while (total > limit && index < files.Count)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            var len = SafeLength(files[index]);
-            TryDelete(files[index]);
-            total -= len;
-            index++;
-            deleted++;
+            Append($"[启动器] 警告：日志清理失败：{ex.Message}");
+            return 0;
         }
-        return deleted;
     }
 
     private static long SafeLength(FileInfo f)
     {
         try { return f.Exists ? f.Length : 0; }
-        catch (IOException) { return 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    private static void TryDelete(FileInfo f)
+    private static bool TryDelete(FileInfo f)
     {
-        try { f.Delete(); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        try { f.Delete(); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 }

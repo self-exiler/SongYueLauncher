@@ -8,6 +8,7 @@ namespace ComfyUiRocmLauncher.Core.Services;
 /// </summary>
 public sealed class ConfigService
 {
+    private bool _saveBlocked;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -40,18 +41,27 @@ public sealed class ConfigService
 
     public AppConfig Load()
     {
-        Directory.CreateDirectory(RootDirectory);
-        if (!File.Exists(ConfigPath)) return new AppConfig();
-
+        _saveBlocked = false;
+        // 读取不需要创建目录；目录不可写也不应阻断以默认配置启动。
         try
         {
             var json = File.ReadAllText(ConfigPath);
             var cfg = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
             return cfg ?? new AppConfig();
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            BackupBroken();
+            return new AppConfig();
+        }
+        catch (JsonException)
+        {
+            _saveBlocked = !BackupBroken();
+            return new AppConfig();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 被占用或无权限不代表 JSON 已损坏，保留原文件供下次重试。
+            _saveBlocked = true;
             return new AppConfig();
         }
     }
@@ -59,11 +69,22 @@ public sealed class ConfigService
     /// <summary>原子写入：临时文件 + 替换（SRS NFR-3）。</summary>
     public void Save(AppConfig config)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        if (_saveBlocked)
+            throw new IOException("原配置读取或备份失败，已阻止覆盖保存。请检查 config.json 的权限或占用后重新启动。");
         Directory.CreateDirectory(RootDirectory);
         var json = JsonSerializer.Serialize(config, JsonOptions);
-        var temp = ConfigPath + ".tmp";
-        File.WriteAllText(temp, json);
-        File.Move(temp, ConfigPath, overwrite: true);
+        var temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            File.Move(temp, ConfigPath, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     public string EnsureLogDirectory()
@@ -72,20 +93,18 @@ public sealed class ConfigService
         return LogDirectory;
     }
 
-    private void BackupBroken()
+    private bool BackupBroken()
     {
         try
         {
-            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-            File.Move(ConfigPath, Path.Combine(RootDirectory, $"config.broken.{stamp}.json"), overwrite: true);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "." + Guid.NewGuid().ToString("N");
+            File.Move(ConfigPath, Path.Combine(RootDirectory, $"config.broken.{stamp}.json"));
+            return true;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 备份失败不阻断：仍以默认配置启动
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // 同上
+            // 可用默认配置启动，但本次会话不能覆盖尚未保全的旧配置。
+            return false;
         }
     }
 }

@@ -234,7 +234,7 @@ public static class ComfyManagerChannelService
         List<string> warnings)
     {
         var name = Path.GetFileName(path);
-        var temp = path + ".tmp";
+        var temp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
             var exists = File.Exists(path);
@@ -252,8 +252,11 @@ public static class ComfyManagerChannelService
         catch (Exception ex) when (IsFileSystemFailure(ex))
         {
             warnings.Add($"改写 {name} 失败：{ex.Message}");
-            // 写一半失败别把 .tmp 留在 Manager 目录里（它自己不认这个文件，但会污染目录）
-            try { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        finally
+        {
+            // 只清理本次专属临时文件，不覆盖或删除 Manager/用户已有的 .tmp。
+            try { File.Delete(temp); }
             catch (Exception cleanupEx) when (IsFileSystemFailure(cleanupEx)) { }
         }
     }

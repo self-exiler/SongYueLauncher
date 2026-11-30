@@ -50,7 +50,5 @@ public static class ComfyDirResolver
         Path.IsPathRooted(path) ? path : Path.Combine(config.ComfyUiDir, path);
 
     private static string EnabledValue(AppConfig config, string name) =>
-        config.Args is { } args && args.IsEnabled(name)
-            ? args.Value(name).Trim().Trim('"')
-            : string.Empty;
+        ArgsBuilder.ResolveValue(config.Args, name, config.ExtraArgs).Trim().Trim('"');
 }

@@ -34,8 +34,10 @@ public static class GpuInfoService
         {
             var names = new List<string>();
             using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
-            foreach (var obj in searcher.Get())
+            using var controllers = searcher.Get();
+            foreach (var obj in controllers)
             {
+                using var controller = obj;
                 var name = obj["Name"]?.ToString();
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 if (name.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||

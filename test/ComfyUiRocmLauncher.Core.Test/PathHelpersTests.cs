@@ -38,4 +38,24 @@ public class PathHelpersTests : IDisposable
         PathHelpers.TryDeleteDirectory(Path.Combine(_root, "never-created"));
         Assert.False(Directory.Exists(Path.Combine(_root, "never-created")));
     }
+
+    [Fact]
+    public async Task 删除根junction_不触碰链接目标()
+    {
+        var target = Path.Combine(_root, "external");
+        var link = Path.Combine(_root, "link");
+        Directory.CreateDirectory(target);
+        var sentinel = Path.Combine(target, "keep.txt");
+        File.WriteAllText(sentinel, "keep");
+        File.SetAttributes(sentinel, FileAttributes.ReadOnly);
+        var code = await ProcessService.RunCommandAsync("cmd.exe",
+            $"/c mklink /J \"{link}\" \"{target}\"", _root);
+        Assert.Equal(0, code);
+
+        PathHelpers.DeleteDirectoryTree(link);
+
+        Assert.False(Directory.Exists(link));
+        Assert.Equal("keep", File.ReadAllText(sentinel));
+        Assert.True(File.GetAttributes(sentinel).HasFlag(FileAttributes.ReadOnly));
+    }
 }
