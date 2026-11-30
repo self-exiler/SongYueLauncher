@@ -36,6 +36,22 @@
                         <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock x:Name="StateTextBlock" Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
+                    <Button x:Name="LanguageButton" Style="{StaticResource SubtleButtonStyle}"
+                            AutomationProperties.Name="界面语言" ToolTipService.ToolTip="界面语言">
+                        <FontIcon Glyph="&#xE774;" FontSize="16" />
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Spacing="8">
+                                    <RadioButtons x:Name="LanguageOptions" Header="界面语言" MaxColumns="1">
+                                        <RadioButton Content="跟随 Windows 显示语言" Tag="auto" />
+                                        <RadioButton Content="简体中文" Tag="zh-CN" />
+                                        <RadioButton Content="English" Tag="en-US" />
+                                    </RadioButtons>
+                                    <TextBlock Text="更改将在下次启动时生效。" Style="{StaticResource SecondaryTextStyle}" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button x:Name="OutputDrawerButton" Style="{StaticResource SubtleButtonStyle}" Click="OutputDrawerButton_Click"
                             ToolTipService.ToolTip="任务输出（Ctrl+`）" AutomationProperties.Name="任务输出">
                         <Grid>

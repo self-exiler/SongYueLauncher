@@ -48,7 +48,7 @@ public sealed class AppConfig : IJsonOnDeserialized
 
     /// <summary>
     /// 界面语言（SRS v3.6 FR-12.1）："auto"（默认，按 OS 显示语言二值判定）、"zh-CN"、"en-US"。
-    /// 本期不提供 UI 切换入口，保留字段用于真机验收与手动覆盖；旧配置缺该节点时取默认 auto。
+    /// 可从标题栏语言菜单修改，下次启动生效；旧配置缺该节点时取默认 auto。
     /// </summary>
     public string Language { get; set; } = "auto";
 

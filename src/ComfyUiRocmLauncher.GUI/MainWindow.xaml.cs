@@ -24,6 +24,15 @@ public sealed partial class MainWindow : Window
         Title = Localizer.T(Title);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        var preference = Localizer.NormalizePreference(App.Services.Settings.Language);
+        LanguageOptions.SelectedItem = LanguageOptions.Items.OfType<RadioButton>().First(item => Equals(item.Tag, preference));
+        LanguageOptions.SelectionChanged += (_, _) =>
+        {
+            if (LanguageOptions.SelectedItem is not RadioButton { Tag: string language } ||
+                language == Localizer.NormalizePreference(App.Services.Settings.Language)) return;
+            App.Services.Settings.Language = language;
+            App.Services.Save();
+        };
 
         // 窗口最小尺寸与状态记忆的 640×480 下限保持一致（此前只有记忆侧过滤，窗口本身仍可缩得更小）。
         // WinAppSDK 1.7+ 内建最小尺寸属性，取代 75 行 P/Invoke 子类化的 WindowMinSize（审查 A9）

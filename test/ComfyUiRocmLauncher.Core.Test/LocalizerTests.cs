@@ -119,21 +119,29 @@ public class LocalizerTests : IDisposable
         Assert.Equal(string.Empty, Localizer.T(string.Empty));
     }
 
-    [Fact]
-    public void 配置覆盖与自动判定()
+    [Theory]
+    [InlineData(null, "zh-CN", Localizer.Chinese)]
+    [InlineData("auto", "zh-TW", Localizer.Chinese)]
+    [InlineData("auto", "zh-Hans-CN", Localizer.Chinese)]
+    [InlineData("invalid", "ja-JP", Localizer.English)]
+    [InlineData("auto", "en-GB", Localizer.English)]
+    public void 自动模式跟随用户显示语言而非线程语言(string? preference, string display, string expected)
     {
-        Localizer.Initialize(Localizer.Chinese);
-        Assert.Equal("启动", Localizer.T("启动"));
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(expected == Localizer.Chinese ? "en-US" : "zh-CN");
+            Assert.Equal(expected, Localizer.Resolve(preference, () => CultureInfo.GetCultureInfo(display)));
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    }
 
-        Localizer.Initialize(Localizer.English);
-        Assert.Equal("Start", Localizer.T("启动"));
-
-        Localizer.Initialize(Localizer.Auto);
-        var expected = string.Equals(
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "zh", StringComparison.OrdinalIgnoreCase)
-            ? Localizer.Chinese
-            : Localizer.English;
-        Assert.Equal(expected, Localizer.CurrentLanguage);
+    [Theory]
+    [InlineData(" en-us ", Localizer.English)]
+    [InlineData("zh-cn", Localizer.Chinese)]
+    public void 显式覆盖不查询系统语言(string preference, string expected)
+    {
+        Assert.Equal(expected, Localizer.Resolve(preference, () => throw new InvalidOperationException()));
     }
 
     [Fact]

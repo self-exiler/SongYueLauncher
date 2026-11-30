@@ -37,6 +37,7 @@
 - 界面以微软 [WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) 为设计基准。主页提供启动操作和功能磁贴；可从左侧导航或标题栏搜索（`Ctrl+F`）进入功能页。窄窗口下点击放大镜即可搜索，标题栏的返回按钮可回到上一页。
 - 详情页采用 Gallery 的页头、示例卡片和原生展开面板。窗口变窄时收紧边距、磁贴换行，工具栏将放不下的命令收入「…」。支持中英文，明暗主题跟随系统。[查看 640×480 英文启动参数页](docs/images/gallery-arguments-compact.png)。
 - 全局状态机：`Idle / Starting / Running / Stopping / BusyEnv`；环境任务与启动/更新互斥（单任务，不排队）。
+- 界面语言默认跟随 Windows **显示语言**：中文使用简体中文，其他语言使用英文。若中文系统上显示英文，点击标题栏的地球图标，选「跟随 Windows 显示语言」并重启启动器。
 
 ## 技术栈
 

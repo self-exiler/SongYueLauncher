@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -86,7 +86,7 @@ public static class Localizer
     /// </summary>
     public static void Initialize(string? languageOverride = null)
     {
-        var language = Resolve(languageOverride);
+        var language = Resolve(languageOverride, UserDisplayCulture);
         lock (Gate)
         {
             CurrentLanguage = language;
@@ -94,18 +94,34 @@ public static class Localizer
         }
     }
 
-    private static string Resolve(string? languageOverride)
+    public static string NormalizePreference(string? preference)
     {
-        if (string.Equals(languageOverride, Chinese, StringComparison.OrdinalIgnoreCase)) return Chinese;
-        if (string.Equals(languageOverride, English, StringComparison.OrdinalIgnoreCase)) return English;
-
-        // CultureInfo.CurrentUICulture 在 Windows 上底层即 GetUserDefaultUILanguage（用户显示语言），
-        // 不是「用户首选语言列表」；TwoLetterISOLanguageName 让 zh-CN / zh-TW / zh-HK / zh-SG 一律归中文。
-        return string.Equals(
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "zh", StringComparison.OrdinalIgnoreCase)
-            ? Chinese
-            : English;
+        var value = preference?.Trim();
+        if (string.Equals(value, Chinese, StringComparison.OrdinalIgnoreCase)) return Chinese;
+        if (string.Equals(value, English, StringComparison.OrdinalIgnoreCase)) return English;
+        return Auto;
     }
+
+    internal static string Resolve(string? preference, Func<CultureInfo> displayCulture) =>
+        NormalizePreference(preference) switch
+        {
+            Auto => displayCulture().TwoLetterISOLanguageName == "zh" ? Chinese : English,
+            var explicitLanguage => explicitLanguage,
+        };
+
+    private static CultureInfo UserDisplayCulture()
+    {
+        // WinUI 或宿主可覆盖线程 UI 语言；自动模式读取 Windows 当前用户的显示语言。
+        if (OperatingSystem.IsWindows())
+        {
+            try { return CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()); }
+            catch (CultureNotFoundException) { } // 没有对应 .NET 区域性的自定义语言包
+        }
+        return CultureInfo.CurrentUICulture;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern ushort GetUserDefaultUILanguage();
 
     /// <summary>把一个中文源语言字符串转换为当前界面语言的显示文本。</summary>
     public static string T(string? text)

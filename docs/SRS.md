@@ -669,12 +669,11 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 
 ### 12.1 需求与语言判定（FR-12.1）
 
-只支持两种界面语言：**简体中文**与**英文**，按 OS 显示语言自动选择，本期不提供 UI 切换开关。
+支持**简体中文**与**英文**，默认按 Windows 当前用户的显示语言选择。
 
-- 判定规则：`CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh"` → 中文；其它语言（en/ja/ko/de/fr…）一律英文。
-- 依据：Windows 上 .NET 的 `CurrentUICulture` 底层为 `GetUserDefaultUILanguage`（用户显示语言）；微软 MRT Core 文档亦明确「**unpackaged 应用按系统显示语言而非用户首选语言列表**解析资源」。
+- 自动模式直接读取 `GetUserDefaultUILanguage`，不受宿主线程语言或区域格式影响；无法解析语言标识或在非 Windows 平台时回退到 `CurrentUICulture`。非中文显示语言使用英文。
 - `zh-CN / zh-TW / zh-HK / zh-SG` 一律归中文，本期统一显示简体中文（不引入繁体第三套）。
-- 覆盖口：`AppConfig.Language`（`auto` 默认 / `zh-CN` / `en-US`），供真机验收与手动强制；旧 config.json 缺该节点时按 auto 处理。
+- 标题栏语言按钮可选跟随系统、简体中文或 English，对应 `AppConfig.Language` 的 `auto` / `zh-CN` / `en-US`；显式选择优先，缺字段或无效值按 auto 处理。
 - 初始化时机：`App.OnLaunched` 中 `new AppServices()` 之后、`new MainWindow()` 之前——窗口构造里就要读 `Window.Title`、托盘菜单与页面 XAML 文案。
 
 ### 12.2 方案取舍：为什么不用 .resw + x:Uid + MRT
@@ -746,4 +745,4 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 - 短时提示用 `FlashState` 版本令牌判断归属，不回读显示文本；显示层把中文替换成英文不影响按时清除。
 - 译文表以中文原文为键：修改中文文案必须同步改键；新增文案运行 `tools/check-i18n.py` 即可发现漏翻。
 - 未命中时回退中文（不崩，但英文界面会中英混排）——覆盖率脚本即为防此而设。
-- 语言只在启动时判定，运行时切换需重启；本期无 UI 开关。
+- 语言只在启动时判定，标题栏所选设置在下次启动时生效。
