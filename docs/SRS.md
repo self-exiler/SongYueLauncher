@@ -242,11 +242,11 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 ### 4.5 任务输出抽屉（OutputDrawer）
 
-**FR-5.1** 全局任务输出采用**覆盖式右侧抽屉**：Popup 挂在主窗口根布局、覆盖 NavigationView 区域（标题栏保持可拖动），从右侧滑入（220ms）、遮罩点击或 Esc 关闭（160ms 滑出）；抽屉左缘可拖拽调宽（8px 命中区，悬停显示细条），宽度以**占宿主宽度的比例**记忆（`taskDrawerWidthRatio`，首次默认 0.36；下限 320 DIP、上限 85% 宿主宽），窗口大小变化与下次启动均按比例还原，拖拽结束即落盘；宽度小于 520 DIP 时工具条转纵向。环境任务（工具链 / 仓库 / venv / 轮子 / PyPI 包）与插件安装 / 检测 / 更新的输出全部汇入同一条日志缓冲；各页只保留任务状态行与「取消」按钮，不再各自维护定高控制台，原 LogPage 独立页取消。
+**FR-5.1** 全局任务输出采用**覆盖式右侧抽屉**：Popup 挂在主窗口根布局、覆盖 NavigationView 区域（标题栏保持可拖动），从右侧滑入（220ms）、遮罩点击或 Esc 关闭（160ms 滑出）；抽屉左缘可拖拽调宽（8px 命中区，悬停显示细条），宽度以**占宿主宽度的比例**记忆（`taskDrawerWidthRatio`，首次默认 0.36；下限 320 DIP、上限 85% 宿主宽），窗口大小变化与下次启动均按比例还原，拖拽结束即落盘。标题栏按钮和快捷键均可开合；工具栏采用原生 CommandBar，空间不足的命令收入「…」。环境任务与插件操作的输出全部汇入同一条日志缓冲；各页只保留任务状态行与「取消」按钮。
 **FR-5.2** 内存环形缓冲上限 5000 行，超出丢弃最旧；抽屉单次最多渲染最近 3000 行（ANSI 逐行着色）。
 **FR-5.3** 每次启动 ComfyUI 落盘一份日志：`logs\comfyui_yyyy-MM-dd_HH-mm-ss.log`（写入原始文本，含 ANSI 码可接受）。
 **FR-5.4 磁盘保护**：仅保留最近 30 份；且总大小超过 200 MB 时从最旧开始删除直至达标。
-**FR-5.5** 页头「任务输出」按钮（快捷键 Ctrl+`）在任何页面随时开合抽屉；工具条含自动滚动开关、复制全部、清空、打开日志目录。任务进入 BusyEnv 后 700ms 自动弹出（包列表刷新等亚秒级任务不闪抽屉）；失败 / 取消只在入口按钮标红点，不强制弹出打断操作。
+**FR-5.5** 标题栏「任务输出」按钮（快捷键 Ctrl+`）在任何页面随时开合抽屉；工具条含自动滚动开关、复制全部、清空、打开日志目录。任务进入 BusyEnv 后 700ms 自动弹出（包列表刷新等亚秒级任务不闪抽屉）；失败 / 取消只在入口按钮标红点，不强制弹出打断操作。
 
 **FR-5.6 AI 智能分析入口（v3.5 改为自购 OpenAI 兼容 API）**：任务输出抽屉工具条的「AI智能分析」按钮（打开前先收起抽屉，避免弹窗与 Popup 抢层级）直接打开独立分析窗口。入口不再做任何本机 CLI 定位、服务安装、Node 版本检查、端口与健康探活，也不做阻塞式 API 探测。API 配置（BaseUrl / API Key / 模型 / 联网查证开关 / 超时）落在 `config.json` 新增节点 `aiApi`，由分析窗口顶部模型卡的「API 设置」按钮进入配置页（FR-5.13）；未配置时窗口照常打开，状态栏提示「尚未配置 API，请点击『API 设置』」，模型下拉为空且发送分析被阻止。**API Key 使用 Windows DPAPI（CurrentUser 作用域）加密后以 Base64 密文落盘**（`aiApi.apiKeyCipher`），明文只在内存中的 `AiApiOptions` 里存在，不写日志、不进错误文案；换用户 / 换机不可解，解密失败视为未配置并提示重新录入；旧配置无 `aiApi` 节点时按默认值处理。`ComfyUiAiService` 通过 `Func<AiApiOptions>` 每次调用取最新配置，配置保存后无需重启即可生效。`ComfyUiAiService.IsConfigured()` 供入口与界面判断；`LocateOpenCode()` / `AiDiagnosticsClient.Locate()` 与 `OpenCodeLocator` 一并删除。
 
@@ -256,7 +256,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 **FR-5.9 发送与回答（v3.5 SSE 流式 + 工具循环）**：点击「发送分析」→ 组装 `messages`（`system` = `AiAgentProfile.SystemPrompt`，`user` = `ComfyUiDiagnosis.BuildPrompt(...)`），`POST {BaseUrl}/v1/chat/completions`，请求体含 `model`、`stream:true`、`temperature:0.1`，启用联网查证时附 `tools`（FR-5.12）。响应按 SSE 逐行解析：`data:` 帧取 `choices[0].delta.content` 实时进回答区，`:` 心跳帧跳过，`[DONE]` 结束；`delta.tool_calls` 按 index 累积 `id`/`name`/`arguments`（跨帧分片拼接），一轮结束后交工具执行器（FR-5.12）并把 `tool` 结果消息追加进 `messages` 再发一轮，轮次上限 2。服务端不支持 `tools`（400 或明确报错）时自动去掉 tools 降级重发一次，不让整次分析失败。若响应不是 `text/event-stream`（部分网关忽略 stream），按普通 JSON 的 `choices[0].message.content` 兜底解析。HTTP 4xx/5xx 读 `error.message` 给出可读失败原因；取消 / 超时保留已流出的部分正文并追加标记。限时默认 10 分钟（`aiApi.answerTimeoutMs` 可配），按钮期间变为「取消分析」。NDJSON 解析、临时 agent 配置、`OPENCODE_CONFIG`/`PWD` 注入与 stdin 传 prompt 全部删除；`ProcessRunner`/`CommandLine`/`AnsiStripper` 保留供 Core 复用，但不再参与 AI 诊断链路。`AiDiagnostics` 保持零第三方 NuGet 依赖（仅 BCL `HttpClient` / `System.Text.Json`）。
 
-**FR-5.10 弹窗布局与宿主（v2.1 Windows Settings 风格重构）**：实现为自包含 UserControl，卡片与间距全部走 `App.xaml` 设计令牌（`SettingsCard`/`SettingsExpander`/`CardBorderStyle`/`SettingsCardSpacing`/`SettingsCardContentWidth`），原型 `docs/prototypes/ai-analysis-dialog-v2.html` 仅为功能结构参考、不再逐字对应——顶部模型卡（`SettingsCard`：图标 + 标题/描述 + 右侧下拉与「API 设置」）；中部两栏，左 40%「问题日志」（FR-5.11 分组视图，`SettingsExpander` 卡片：卡头左侧为类别徽章 + 归一化标题、右侧为计数/行号 + 「发送」勾选框；栏底横排「发送分析/取消」「重新抓取」）、右 60%「分析回答」卡（标题行右侧「复制回答」，卡片为 MarkdownTextBlock 回答区）；底部状态行为一行「圆点 + 单条文本」（无分隔线；灰=空闲、强调色=进行中、绿=成功、红=失败/取消）。**工具/思考类状态只进底部状态行，回答区只放正文流式增量**——写进回答区会覆盖已出现的正文，表现为永远卡「处理中」。宿主为独立窗口 `AiAnalysisWindow`（980×720、覆盖于主窗口居中、复用应用图标），关闭使用标题栏右上角 X、无底部「关闭」按钮行；关窗触发的 Unloaded 自动取消进行中的分析。主窗口关闭时分析窗口一并关闭，避免主窗口消失后进程仍被独立窗口挂住。同一时刻只保留一个分析窗口，重复点击入口聚焦已有窗口。
+**FR-5.10 弹窗布局与宿主**：独立窗口 `AiAnalysisWindow`（980×720，居中于主窗口）沿用 Gallery 页头与示例表面。顶部模型卡提供模型选择与「API 设置」；左栏 40% 显示可勾选的问题分组，原生 Expander 展开以查看原文，栏底可发送、取消或重新抓取；右栏 60% 显示 Markdown 回答，支持复制。**工具/思考类状态只进底部状态行，回答区只放正文流式增量**。重复打开聚焦已有窗口；关闭窗口取消请求，主窗口关闭时一并关闭。`docs/prototypes/ai-analysis-dialog-v2.html` 仅为历史功能原型。
 
 **FR-5.11 错误分组视图（v2.0 新增，替代可编辑预览框）**：左栏以指纹归并的分组卡片列表呈现。归一化规则（库内 `ErrorGrouper`）：UUID、IPv4(:端口)、十六进制地址（0x…）、文件路径（盘符/UNC/~/a-b-c 形式）、数字依次替换为占位符，再折叠空白并截断 160 字符；标题取解释器块的异常末行（Traceback 块首行全库一致，无法区分）、单行块取自身。同型错误合并为一条：**「发送」勾选框 + 类别徽章**（解释器 / ERROR / WARN 三色）+ 归一化标题 + `×N` 与首末行号，展开查看代表块原始文本（只读、可选中复制）。勾选默认策略与提示词分节一致——解释器与 error 勾选（根因材料）、warning 不勾选（背景信号）；发送时仅勾选组进入提示词（`ErrorLogExtraction` 按勾选过滤），一组未勾选时提示并阻止发送；勾选态实时反映在栏顶 KPI 摘要行（「已勾选 N/M 组」），「重新抓取」后恢复默认勾选。栏顶 KPI 摘要行：「解释器报错 N 组 · error N 组 · warning N 组，共 M 行（已按优先级截断）」。提示词分节对应（FR-5.7/5.9）：解释器报错与 error 级给代表块全文（附 ×N 计注与行号），warning 级仅给摘要计数（背景信号，通常无需处理）。
 
@@ -325,7 +325,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 **FR-8.7 通用 PyPI 包（页内二级页，v1.18）**
 
-- 入口为「Python 轮子」分节末尾的整卡按钮（Windows 设置 drill-in 风格：标题 + 说明 + 右侧 chevron）；点击进入覆盖主内容区的二级页，**主窗口页头大标题本身切换为面包屑**「环境与更新 › 通用 PyPI 包」（父级段大号可点返回，页内不再放独立返回行），底部任务控制台保持可见以便观察安装输出；离开页面时自动退回主视图并还原大标题。
+- 入口为「Python 轮子」分节末尾的导航磁贴；点击进入覆盖主内容区的二级页，**主窗口页头大标题切换为原生面包屑**「环境与更新 › 通用 PyPI 包」，父级段与标题栏返回均可回到轮子分节。任务状态行始终可见，完整输出在抽屉中查看。
 - 已装包列表（`uv pip list`），进入二级页时自动刷新一次（venv 就绪且空闲）；安装输入框（包名、`包名==版本`、whl 路径 / URL），安装走所选 PyPI 镜像；逐项卸载（`uv pip uninstall`）。
 
 **FR-8.8 pip 操作统一约定**：所有 pip 操作一律 `uv pip … --python <venv>\Scripts\python.exe`，不直接调用 venv 内 pip。
@@ -349,7 +349,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 **FR-9.3 导航位置**（v2.9 改版）：不记忆上次停留的页面，**每次启动恒显示主页**（`lastPage` 配置字段作废，旧 config.json 中残留字段反序列化自动忽略）。实现注记：构造期给 `NavigationView.SelectedItem` 赋值不保证触发 `SelectionChanged`（ItemsRepeater 未就绪），启动导航需显式调用一次。
 
-**FR-9.4 布局纪律**：页面内容**铺满可用宽度**，左右只留 `SettingsPagePadding`（36），不设最大宽度上限。若今后要加上限，必须用「外层 Grid Padding + 单星号列 `MaxWidth`」实现（列封顶后仍从左侧起排）；**不得**把 `MaxWidth` 直接加在 `StackPanel` / `Grid` 上——WinUI 对「Stretch + MaxWidth」会把内容居中，表现为"内容偏右"；也不能用两个星号列（星号按比例分配，窄窗口下内容会只剩一半宽）。
+**FR-9.4 布局纪律**：以官方 [WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) 的 `MainWindow`、`HomePageHeader`、`ItemPage` 与 `ControlExample` 为基准。Mica 标题栏提供导航开合、返回和可操作的页面搜索；主页使用全宽主题插画与功能磁贴。详情页采用左对齐页头、说明和卡外标题的示例区；示例列上限 1028 DIP，常规内容边距 36 DIP，可用宽度 ≤640 DIP 时减至 16 DIP。尺寸、字阶、表面与主题变体集中在 `GUI/Styles/Gallery.xaml`；操作组按实际文本宽度换行或进入 CommandBar 溢出菜单。
 
 **FR-9.5 窗口最小尺寸**：主窗口最小 640×480（与 FR-9.2 的记录下限一致），AI 分析窗口最小 760×560（两栏布局下限），单位为逻辑像素、按窗口 DPI 换算。实现为 `OverlappedPresenter.PreferredMinimumWidth/Height`（WindowsAppSDK 1.7+ 内建，取代早期的 `WM_GETMINMAXINFO` 子类化）。
 
@@ -366,7 +366,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - **跨卷搬迁**：插件常在外置数据盘（`base-directory` 在 E:/D:）而备份目录在系统盘，`Directory.Move` 会直接抛 "must have identical roots"。因此统一走 `PathHelpers`：同盘整目录改名瞬时完成，跨卷退化为「先复制、后删源」——复制失败清掉半份副本（源未动），删源失败则保留两份并明确告知位置，任何情况下都不出现两头皆空的中间态。递归删除必须先解只读属性（git 的 `.git\objects` 是只读文件，裸 `Directory.Delete(recursive)` 会把源删成半损的残骸）并跳过 reparse point（只删链接本身，绝不跟随进外置数据）。
 - **安装新插件（FR-10.2）**：粘贴仓库地址（`https://…` 或 `git@host:author/repo.git`）→ 目标名取末段去 `.git`，非法字符清洗、`./..` 回退 `plugin`，保证拼接结果始终落在 `custom_nodes` 内 → `git clone`。克隆三级降级：**浅克隆 `--depth 1`**（最快，插件默认够用）→ 完整克隆 → 关 `http.sslVerify`；全程 `GIT_LFS_SKIP_SMUDGE=1`（插件仓库里的示例模型动辄数 GB，节点加载并不需要）。GitHub 镜像前缀**只作用于 github.com 地址**（其他站点套前缀会得到不存在的 URL），失败时逐行输出原因并清理残留目录。
 - **自动装依赖**（可在界面上关掉，只克隆代码）：有 `requirements.txt` 走 `uv pip install -r … --python <venv python>`（PyPI 镜像适用，与 FR-8.6 同源）；否则有 `install.py` 走 `python install.py`；都没有则提示跳过。依赖失败不回滚代码，明确提示「代码已就位但依赖失败」，由用户决定禁用还是重试。克隆完若目录里没有 `__init__.py` / 顶层 `.py` / `src`，给出「可能不是 ComfyUI 插件」警告但保留。
-- **安装输出区**：不再有页内定高控制台，任务输出统一汇入全局任务输出抽屉（FR-5.1，随时 Ctrl+` 或页头按钮展开），页面底部只保留任务状态行与「取消」按钮；输出同时落盘到日志。占用全局单任务槽，运行中状态机转 `BusyEnv`，本页与其他页按钮一并禁用。
+- **安装输出区**：不再有页内定高控制台，任务输出统一汇入全局任务输出抽屉（FR-5.1，随时 Ctrl+` 或标题栏按钮展开），页面底部只保留任务状态行与「取消」按钮；输出同时落盘到日志。占用全局单任务槽，运行中状态机转 `BusyEnv`，本页与其他页按钮一并禁用。
 - **列表交互**：顶部「共 N 个插件（M 已禁用）」计数 + 按插件名/仓库地址搜索过滤 + 刷新 + 打开插件目录；禁用项排在末尾。
 - **互斥保护**：改名与移动目录都会撞上运行中的 ComfyUI 文件锁，因此全部写操作只在 `Idle` 状态放行（非空闲时按钮禁用并给出状态行提示），卸载与恢复前均有确认弹窗说明语义。
 - 页面实例复用（导航缓存），`StateChanged` 只重算按钮可用性，不整表重建（避免打断滚动与正在进行的确认弹窗）。
@@ -664,3 +664,86 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 | comfyui-rocm-updater.bat          | FR-8.4（核心仓库检查/热更新；仓库地址改为用户指定）；custom_nodes 更新与 sageattention 更新分别不迁移 / 移至 FR-8.6                           |
 | rocm-pytorch-package-updater.bat  | FR-8.5（卸载→重装流程 + 快照回滚增强）                                                                                                       |
 | comfyui-rocm.bat（追踪包同步）    | 不迁移（v1.3 已移除；依赖同步统一归 FR-8.6 项目依赖）                                                                                         |
+
+## 12. 国际化（i18n，v3.6）
+
+### 12.1 需求与语言判定（FR-12.1）
+
+只支持两种界面语言：**简体中文**与**英文**，按 OS 显示语言自动选择，本期不提供 UI 切换开关。
+
+- 判定规则：`CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh"` → 中文；其它语言（en/ja/ko/de/fr…）一律英文。
+- 依据：Windows 上 .NET 的 `CurrentUICulture` 底层为 `GetUserDefaultUILanguage`（用户显示语言）；微软 MRT Core 文档亦明确「**unpackaged 应用按系统显示语言而非用户首选语言列表**解析资源」。
+- `zh-CN / zh-TW / zh-HK / zh-SG` 一律归中文，本期统一显示简体中文（不引入繁体第三套）。
+- 覆盖口：`AppConfig.Language`（`auto` 默认 / `zh-CN` / `en-US`），供真机验收与手动强制；旧 config.json 缺该节点时按 auto 处理。
+- 初始化时机：`App.OnLaunched` 中 `new AppServices()` 之后、`new MainWindow()` 之前——窗口构造里就要读 `Window.Title`、托盘菜单与页面 XAML 文案。
+
+### 12.2 方案取舍：为什么不用 .resw + x:Uid + MRT
+
+| 维度 | 标准 MRT / x:Uid 方案 | 本期采用的显示层方案 |
+| ---- | --------------------- | -------------------- |
+| XAML 静态文案（155 处） | `x:Uid` 声明式，干净 | 可视化树遍历自动替换，XAML 零改动 |
+| code-behind 动态文案（292 处） | 需逐条包 `ResourceLoader.GetString`，188 条插值串还得改 `string.Format` | 无需改调用点，赋值后由显示层拦截 |
+| Core / AiDiagnostics 上屏文本（~258 条） | 零 UI 依赖约束下要新增注入接口 | 经日志/状态回调到 GUI 显示层统一处理 |
+| 免打包运行时 | 官方要求 MakePri 手工生成 `resources.pri`；本项目 `.pri` 由 SDK 构建链产生，且被 `GUI.csproj:62-67` 补入 publish、`installer/build.ps1:114` 校验、`harvest.wxs:17` 收割，新增 .resw 后整条链需重验 | 译文表内嵌 Core.dll，与 `.pri`/MSI 收割链完全解耦 |
+| 语言覆盖 | `PrimaryLanguageOverride` 在 unpackaged 下要求「语言属于应用显式声明支持的集合」，本项目无 `Package.appxmanifest`，声明方式需实测 | 纯 .NET 二值判定，确定性 |
+| 构建配置 | 必须放开 `GUI.csproj:22 SatelliteResourceLanguages=zh-CN` 与 `:69-87` MUI 裁剪白名单 | 无需改动 |
+| 中文界面回归 | 725 处字面量搬家 + 25+ 处中文断言单测要跟着改 | 中文源码一字不改，现有单测零改动 |
+
+结论：标准方案的成本主要不在翻译，而在「725 处调用点 + 188 条插值串 + 免打包资源链」。采用**非侵入式显示层翻译**：中文原文保留在源码中作为源语言键（gettext 风格），英文界面在文本上屏处统一替换。
+
+### 12.3 架构（FR-12.2）
+
+依赖方向不变 `GUI → Core → AiDiagnostics`；`Localizer` 位于 Core，纯 BCL（`System.Text.Json` / `Regex` / `CultureInfo`），零 UI 依赖。
+
+| 组件 | 位置 | 职责 |
+| ---- | ---- | ---- |
+| `Localizer` | `Core/Localization/Localizer.cs` | 语言判定、译文表加载、三级匹配、失败回退；模板捕获值若整句命中译文表也一并翻译 |
+| `TranslationSession` | `Core/Localization/TranslationSession.cs` | 单窗口翻译会话状态机：首次刷新、防抖、脏标记兜底、重入保护、释放；定时器经接口注入，可在 xUnit 回归 |
+| `FlashState` | `Core/Services/FlashState.cs` | 短时提示的版本归属令牌；清除判断不回读控件显示文本 |
+| 译文表 | `Core/Localization/StringsEnglish.json` | `exact` 596 条 + `templates` 199 条，作为 EmbeddedResource 打进 Core.dll |
+| `UiLocalizer` | `GUI/Helpers/UiLocalizer.cs` | 每个 Window 建立独立会话，遍历该窗口的可视化树 + 打开的 Popup，替换 string 型文本属性；`Loaded`/`LayoutUpdated`（80ms 防抖）/1s 脏标记兜底，随 `Window.Closed` 释放定时器与事件订阅 |
+
+三级匹配：**精确键 → 插值模板**（`^pattern$` 捕获动态片段后填入英文模板，语序可重排）**→ 短短语片段兜底**（覆盖 `"[错误] " + ex.Message` 这类拼接串）。未命中一律回退中文，不抛异常、不阻断启动。纯英文文本与路径（`C:\...`、`//...`）不参与替换。
+
+挂接点：`App.xaml.cs`（初始化）、`MainWindow.xaml.cs`（`Window.Title`、`UiLocalizer.Attach`、托盘 tip）、`AiAnalysisWindow.cs`（独立 AI 窗口的 `Window.Title`、TitleBar 与独立翻译会话）、`TrayIcon.cs`（Win32 原生菜单，不在可视化树）、`BoundedAnsiConsole.cs`（`TextBlock.Inlines` 的 `Run` 不在可视化树，日志在唯一入口翻译）。
+
+> 实测踩坑：译文表文件名**不能**写成 `Strings.en-US.json`——MSBuild 把「`.en-US.`」识别为区域性后缀，会生成 `en-US/` 卫星程序集，主 dll 的 `GetManifestResourceNames()` 里找不到它。故命名为 `StringsEnglish.json`。
+
+### 12.4 明确不翻译的内容（FR-12.3）
+
+| 类别 | 位置 | 理由 |
+| ---- | ---- | ---- |
+| LLM 提示词 | `Core/Ai/ComfyUiDiagnosis.cs`、`AiDiagnostics/AiRequest.cs`（50 条） | 功能性指令，硬编码要求模型用中文作答；翻译会改变模型行为 |
+| 导出 .ps1 脚本 | `Core/Services/Ps1ScriptBuilder.cs` | 用户产物，由单测断言中文内容 |
+| 逻辑哨兵 | `[错误]` / `[已取消]` / `[提示]` 前缀 | `MainWindow.xaml.cs` 的 `OnLogLineAppended` 用 `StartsWith` 判定错误红点。**比较始终用中文原文**（日志缓冲未翻译），英文替换只作用于显示控件属性，因此红点逻辑不失效 |
+| 日志落盘内容、AI 回答正文 | `LogService`、Markdown 回答 | 非界面文案 / 模型生成内容 |
+| 安装器 WiX 文案 | `Product.wxs`、`Bundle.wxs` | 本期不动；产品名已是中英并列。WiX 按 OS 选语言需另起 `.wxl` 构建链 |
+
+### 12.5 覆盖率与验收（FR-12.4）
+
+- `tools/check-i18n.py --strict`：覆盖率门禁，可直接作 CI 检查。扫描源码 `.cs/.xaml`、`Core/Resources/*.json` 的上屏字段，以及 `tools/i18n-runtime-samples.json`。
+  - 完整翻译 = 精确命中、插值模板命中，或片段替换后**不再残留汉字**；片段替换后仍有汉字与完全无译文都判失败。
+  - 同时校验译文值非空且不含汉字、模板正则可编译、占位符不越界；源文件或 JSON 读取失败直接终止，不会因「没读到」误报覆盖。
+  - 模板排序、片段筛选与运行时样例输出需与 `Localizer` 行为一致；运行时样例与 C# 单测共用同一份 JSON。
+- 当前状态（2026-11-26 实测）：`exact 596 / templates 199`（重复 0）；源码 + 数据文件中文文案 **767 条**（其中数据文件 120 条）**100% 完整翻译**；运行时样例 **32/32** 全英文；严格模式退出码 **0**。
+- 回归测试：国际化相关共 **65** 个用例——`LocalizerTests`（53：中文零变化、精确/模板/换行/片段、数据文件分组名、模板捕获值、32 条共享运行时样例）、`FlashStateTests`（5：显示文本被本地化改写后仍可清除、新旧提示取代、目标隔离、并发版本唯一）、`TranslationSessionTests`（7：首刷、防抖、脏标记兜底、重入与异常复位、释放后停止回调、双窗口隔离）。
+- 交付门槛：`dotnet build` 0 警告 0 错误；`dotnet test` 全绿；`python tools/check-i18n.py --strict` 退出码 0。
+  实测：**518** 个测试全部通过（Core 396 + AiDiagnostics 122）。
+- **真机验收（部分完成）**：英文模式下主窗口标题、导航与主页文案已通过启动截图确认；独立 AI 窗口、弹窗、任务输出抽屉、托盘菜单、短时提示自动清除尚未做完整的桌面自动化验收。真实 XAML 控件级自动化需要 Unit Test App（`[UITestMethod]`），当前回归覆盖的是 WinUI 包装层抽出的可执行逻辑。
+
+### 12.6 变更面摘要
+
+| 类型 | 文件 |
+| ---- | ---- |
+| 新增 | `Core/Localization/Localizer.cs`、`TranslationSession.cs`、`StringsEnglish.json`、`Core/Services/FlashState.cs`、`GUI/Helpers/UiLocalizer.cs`、`tools/check-i18n.py`、`tools/i18n-runtime-samples.json`、`test/.../LocalizerTests.cs`、`FlashStateTests.cs`、`TranslationSessionTests.cs` |
+| 修改 | `Core.csproj`（内嵌资源）、`Core/Models/AppConfig.cs`（`Language`）、`App.xaml.cs`、`MainWindow.xaml.cs`、`AiAnalysisWindow.cs`（独立窗口翻译会话）、`TrayIcon.cs`、`BoundedAnsiConsole.cs`、`UiHelpers.cs`（`FlashAsync` 改用版本令牌）、`Core.Test.csproj`（共享运行时样例）、`docs/SRS.md` |
+| 未改 | 任何业务字符串字面量、既有非国际化单测、`GUI.csproj`、`.pri`/MSI 收割链、安装器 |
+
+### 12.7 已知边界
+
+- 中文模式 `UiLocalizer.Attach` 直接返回，零开销、零行为变化。
+- 英文模式下，由 `LayoutUpdated` 触发的动态文案约 80ms 内变英文；Popup 若未触发主根布局，现有 1s 兜底仍依赖脏标记，可能延迟到下一次布局变化，属已知限制。
+- 短时提示用 `FlashState` 版本令牌判断归属，不回读显示文本；显示层把中文替换成英文不影响按时清除。
+- 译文表以中文原文为键：修改中文文案必须同步改键；新增文案运行 `tools/check-i18n.py` 即可发现漏翻。
+- 未命中时回退中文（不崩，但英文界面会中英混排）——覆盖率脚本即为防此而设。
+- 语言只在启动时判定，运行时切换需重启；本期无 UI 开关。

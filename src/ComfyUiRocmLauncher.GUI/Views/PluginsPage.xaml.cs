@@ -1,9 +1,7 @@
-using System.Text;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using CommunityToolkit.WinUI.Controls;
+using ComfyUiRocmLauncher.GUI.Controls;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -19,6 +17,7 @@ public sealed partial class PluginsPage : Page
 {
     private List<PluginService.PluginInfo> _plugins = new();
     private readonly List<Button> _actionButtons = new();
+    private readonly List<Button> _backupButtons = new();
 
     public PluginsPage()
     {
@@ -55,7 +54,13 @@ public sealed partial class PluginsPage : Page
 
     private void Refresh()
     {
-        _plugins = PluginService.Scan(PluginService.CustomNodesDir(Settings)).ToList();
+        try { _plugins = PluginService.Scan(PluginService.CustomNodesDir(Settings)).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _plugins.Clear();
+            PluginOpText.Text = "[错误] 扫描插件失败：" + ex.Message;
+        }
+        _selectedPaths.IntersectWith(_plugins.Select(SelectionKey));
         RebuildRows();
         RebuildBackups();
         ApplyBusyState();
@@ -68,6 +73,7 @@ public sealed partial class PluginsPage : Page
         CheckUpdatesButton.IsEnabled = idle;
         BatchUpdateButton.IsEnabled = idle;
         foreach (var button in _actionButtons) button.IsEnabled = idle;
+        foreach (var button in _backupButtons) button.IsEnabled = idle;
         UpdateBatchBar();
     }
 
@@ -115,6 +121,8 @@ public sealed partial class PluginsPage : Page
     /// <returns>false 表示任务槽被占用、本次根本没跑（调用方据此不要再报「未完成」）。</returns>
     private async Task<bool> RunExclusiveAsync(string label, Func<Task> body)
     {
+        // 确认框等待期间状态可能变化，所有异步写操作在占槽前重新校验。
+        if (!GuardIdle()) return false;
         if (!App.Services.Tasks.TryStart())
         {
             PluginOpText.Text = "[提示] 已有任务在运行，请稍后再试。";
@@ -123,6 +131,7 @@ public sealed partial class PluginsPage : Page
 
         CancelButton.IsEnabled = true;
         ConsoleHintText.Text = label + "进行中…";
+        ApplyBusyState();
         try
         {
             // 不 ConfigureAwait(false)：body 里的 Append 与末尾刷新都要回到 UI 线程碰控件
@@ -131,16 +140,19 @@ public sealed partial class PluginsPage : Page
         catch (OperationCanceledException)
         {
             Append("[已取消] " + label + "（已完成的步骤保持原样，可重新执行）");
+            PluginOpText.Text = "已取消" + label + "，已完成的步骤保持原样。";
         }
         catch (Exception ex)
         {
             Append("[错误] " + ex.Message);
+            PluginOpText.Text = "[错误] " + ex.Message;
         }
         finally
         {
             App.Services.Tasks.Complete();
             CancelButton.IsEnabled = false;
             ConsoleHintText.Text = string.Empty;
+            ApplyBusyState();
         }
         return true;
     }
@@ -158,11 +170,14 @@ public sealed partial class PluginsPage : Page
     private readonly Dictionary<string, CheckBox> _checks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 选择状态按**插件名**记忆：批量禁用/卸载会改变路径（加 .disabled 或整个移走），
-    /// 以路径为键的话刷新一次勾选就全丢了，连做「禁用 → 卸载」得重新勾一遍。
+    /// 选择键只去掉路径末尾的 .disabled，启停后仍可接着卸载；保留目录和 .py 文件的区别，
+    /// 也不把另一个整合包里的同名插件当作已选项。
     /// </summary>
-    private readonly HashSet<string> _selectedNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _selectedPaths = new(StringComparer.OrdinalIgnoreCase);
     private bool _selectionMode;
+
+    private static string SelectionKey(PluginService.PluginInfo plugin) =>
+        plugin.IsDisabled ? plugin.Path[..^".disabled".Length] : plugin.Path;
 
     private void RebuildRows()
     {
@@ -176,6 +191,7 @@ public sealed partial class PluginsPage : Page
         {
             PluginListHost.Children.Add(HintText($"插件目录不存在：{PluginService.CustomNodesDir(Settings)}"));
             PluginCountText.Text = "0 个插件";
+            ApplyBusyState();
             return;
         }
 
@@ -195,49 +211,43 @@ public sealed partial class PluginsPage : Page
             PluginListHost.Children.Add(HintText(query.Length > 0 ? "没有匹配的插件。" : "还没有安装任何插件。"));
 
         foreach (var plugin in shown) PluginListHost.Children.Add(BuildRow(plugin));
-        UpdateBatchBar();
+        ApplyBusyState();
     }
 
-    private SettingsCard BuildRow(PluginService.PluginInfo p)
+    private Border BuildRow(PluginService.PluginInfo p)
     {
-        var nameLine = new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold };
+        var nameLine = new TextBlock { Text = p.Name, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextTrimming = TextTrimming.CharacterEllipsis };
         var repoLine = new TextBlock
         {
             Text = p.RemoteUrl ?? (p.IsDirectory ? "本地插件（无 .git 仓库）" : "单文件插件（.py）"),
-            FontSize = 12,
-            Foreground = ThemeHelper.Brush("TextFillColorSecondaryBrush"),
+            Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
+            TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 420,
-            HorizontalAlignment = HorizontalAlignment.Left,
         };
         if (p.RemoteUrl is not null) ToolTipService.SetToolTip(repoLine, p.RemoteUrl);
 
-        var textColumn = new StackPanel { Children = { nameLine, repoLine }, VerticalAlignment = VerticalAlignment.Center };
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var textColumn = new StackPanel { Children = { nameLine, repoLine } };
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var leading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (_selectionMode)
         {
+            var selectionKey = SelectionKey(p);
             var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center };
             // 勾选状态只记在页面上：自动化名称带上插件名，读屏能听懂勾的是哪一个
             AutomationProperties.SetName(box, $"选择插件 {p.Name}");
-            box.Checked += (_, _) => { _selectedNames.Add(p.Name); UpdateBatchBar(); };
-            box.Unchecked += (_, _) => { _selectedNames.Remove(p.Name); UpdateBatchBar(); };
-            if (_selectedNames.Contains(p.Name)) box.IsChecked = true;
+            box.Checked += (_, _) => { _selectedPaths.Add(selectionKey); UpdateBatchBar(); };
+            box.Unchecked += (_, _) => { _selectedPaths.Remove(selectionKey); UpdateBatchBar(); };
+            if (_selectedPaths.Contains(selectionKey)) box.IsChecked = true;
             _checks[p.Path] = box;
-            header.Children.Add(box);
+            leading.Children.Add(box);
         }
+        leading.Children.Add(new FontIcon { Glyph = p.IsDirectory ? "\uE8B7" : "\uE943" });
+        header.Children.Add(leading);
+        Grid.SetColumn(textColumn, 1);
         header.Children.Add(textColumn);
-
-        var card = new SettingsCard
-        {
-            Header = header,
-            Description = Describe(p),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HeaderIcon = new FontIcon
-            {
-                Glyph = p.IsDirectory ? "\uE8B7" : "\uE943",
-                Foreground = ThemeHelper.Brush(p.IsDisabled ? "TextFillColorSecondaryBrush" : "AccentTextFillColorPrimaryBrush"),
-            },
-        };
+        textColumn.Children.Add(new TextBlock { Text = Describe(p), Style = (Style)Application.Current.Resources["SecondaryTextStyle"] });
 
         var toggle = new Button
         {
@@ -254,7 +264,7 @@ public sealed partial class PluginsPage : Page
         _actionButtons.Add(uninstall);
 
         var hasUpdate = _updates.TryGetValue(p.Path, out var check) && check.HasUpdate;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var actions = new ActionWrapPanel();
         if (p.IsDisabled) actions.Children.Add(Badge("已禁用", "SystemFillColorCautionBrush"));
         if (hasUpdate)
         {
@@ -269,8 +279,12 @@ public sealed partial class PluginsPage : Page
         actions.Children.Add(toggle);
         actions.Children.Add(uninstall);
 
-        card.Content = actions;
-        return card;
+        return new Border
+        {
+            Style = (Style)Application.Current.Resources["GalleryCardStyle"],
+            Padding = (Thickness)Application.Current.Resources["GallerySamplePadding"],
+            Child = new StackPanel { Spacing = 12, Children = { header, actions } },
+        };
     }
 
     private static string Describe(PluginService.PluginInfo p)
@@ -292,11 +306,11 @@ public sealed partial class PluginsPage : Page
 
     private static Border Badge(string text, string colorKey) => new()
     {
-        CornerRadius = new CornerRadius(10),
-        Padding = new Thickness(9, 2, 9, 2),
+        CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+        Padding = new Thickness(6, 2, 6, 2),
         VerticalAlignment = VerticalAlignment.Center,
-        Background = ThemeHelper.Tint(colorKey, 0.22),
-        Child = new TextBlock { Text = text, FontSize = 12, Foreground = ThemeHelper.Brush("TextFillColorPrimaryBrush") },
+        Background = ThemeHelper.Brush("CardBackgroundFillColorSecondaryBrush"),
+        Child = new TextBlock { Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(colorKey) },
     };
 
     private void Toggle_Click(object sender, RoutedEventArgs e)
@@ -327,16 +341,13 @@ public sealed partial class PluginsPage : Page
             "卸载");
         if (!ok) return;
 
-        try
+        var ran = await RunExclusiveAsync("卸载插件", async () =>
         {
-            var dir = PluginService.Uninstall(p, BackupRoot);
+            // 大插件跨盘复制不占 UI 线程；已开始的移动要完整收尾后才释放任务槽。
+            var dir = await Task.Run(() => PluginService.Uninstall(p, BackupRoot), App.Services.Tasks.Token);
             PluginOpText.Text = $"√ 已卸载「{p.Name}」，备份在 {Path.GetFileName(dir)}";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            PluginOpText.Text = "[错误] " + ex.Message;
-        }
-        Refresh();
+        });
+        if (ran) Refresh();
     }
 
     // ---------- 更新检测与批量操作（方案 C） ----------
@@ -406,6 +417,7 @@ public sealed partial class PluginsPage : Page
         {
             foreach (var plugin in targets)
             {
+                App.Services.Tasks.Token.ThrowIfCancellationRequested();
                 var ok = await PluginUpdateService.UpdateAsync(
                     App.Services.Tasks, Settings, plugin, force, reinstallDeps: AutoDepsToggle.IsOn, Append);
                 if (ok) okCount++;
@@ -439,12 +451,20 @@ public sealed partial class PluginsPage : Page
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() switch
+        try
         {
-            ContentDialogResult.Primary => UpdateChoice.FastForward,
-            ContentDialogResult.Secondary => UpdateChoice.Force,
-            _ => UpdateChoice.Cancel,
-        };
+            return await dialog.ShowAsync() switch
+            {
+                ContentDialogResult.Primary => UpdateChoice.FastForward,
+                ContentDialogResult.Secondary => UpdateChoice.Force,
+                _ => UpdateChoice.Cancel,
+            };
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Append("[错误] 无法显示更新确认框：" + ex.Message);
+            return UpdateChoice.Cancel;
+        }
     }
 
     // ---------- 多选与批量启用 / 禁用 / 卸载 ----------
@@ -452,15 +472,13 @@ public sealed partial class PluginsPage : Page
     private void SelectMode_Click(object sender, RoutedEventArgs e)
     {
         _selectionMode = !_selectionMode;
-        if (!_selectionMode) _selectedNames.Clear();
-        SelectModeButton.Content = _selectionMode ? "退出多选" : "多选";
+        if (!_selectionMode) _selectedPaths.Clear();
+        SelectModeButton.Label = _selectionMode ? "退出多选" : "多选";
         RebuildRows();
     }
 
     private List<PluginService.PluginInfo> SelectedPlugins() =>
-        _checks.Where(kv => kv.Value.IsChecked == true)
-            .Select(kv => _plugins.FirstOrDefault(p => p.Path == kv.Key))
-            .OfType<PluginService.PluginInfo>()
+        _plugins.Where(p => _checks.TryGetValue(p.Path, out var check) && check.IsChecked == true)
             .ToList();
 
     private void UpdateBatchBar()
@@ -475,11 +493,11 @@ public sealed partial class PluginsPage : Page
         BatchUninstallButton.IsEnabled = usable;
     }
 
-    private void BatchEnable_Click(object sender, RoutedEventArgs e) => BatchToggle(toDisabled: false);
+    private async void BatchEnable_Click(object sender, RoutedEventArgs e) => await BatchToggleAsync(toDisabled: false);
 
-    private void BatchDisable_Click(object sender, RoutedEventArgs e) => BatchToggle(toDisabled: true);
+    private async void BatchDisable_Click(object sender, RoutedEventArgs e) => await BatchToggleAsync(toDisabled: true);
 
-    private void BatchToggle(bool toDisabled)
+    private async Task BatchToggleAsync(bool toDisabled)
     {
         if (!GuardIdle()) return;
         var targets = SelectedPlugins()
@@ -492,17 +510,28 @@ public sealed partial class PluginsPage : Page
         }
 
         var failed = new List<string>();
-        foreach (var plugin in targets)
+        var changed = 0;
+        var token = CancellationToken.None;
+        var ran = await RunExclusiveAsync(toDisabled ? "批量禁用" : "批量启用", () =>
         {
-            try { PluginService.Toggle(plugin); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            token = App.Services.Tasks.Token;
+            return Task.Run(() =>
             {
-                failed.Add($"{plugin.Name}（{ex.Message}）");
-            }
-        }
-        PluginOpText.Text = failed.Count == 0
-            ? $"√ 已{(toDisabled ? "禁用" : "启用")} {targets.Count} 个插件"
-            : $"√ 已{(toDisabled ? "禁用" : "启用")} {targets.Count - failed.Count} 个，失败 {failed.Count} 个：{string.Join("；", failed)}";
+                foreach (var plugin in targets)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { PluginService.Toggle(plugin); changed++; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        failed.Add($"{plugin.Name}（{ex.Message}）");
+                    }
+                }
+            }, token);
+        });
+        if (!ran) return;
+        PluginOpText.Text = $"已{(toDisabled ? "禁用" : "启用")} {changed} / {targets.Count} 个插件"
+            + (token.IsCancellationRequested ? "（已取消后续步骤）" : string.Empty)
+            + (failed.Count > 0 ? $"，失败 {failed.Count} 个：{string.Join("；", failed)}" : string.Empty);
         Refresh();
     }
 
@@ -521,28 +550,31 @@ public sealed partial class PluginsPage : Page
         if (!ok) return;
 
         var moved = 0;
-        await RunExclusiveAsync("批量卸载", async () =>
+        var backupRoot = BackupRoot;
+        var ran = await RunExclusiveAsync("批量卸载", async () =>
         {
+            var token = App.Services.Tasks.Token;
             foreach (var plugin in targets)
             {
+                token.ThrowIfCancellationRequested();
                 Append($"[卸载] {plugin.Name} …");
                 try
                 {
-                    PluginService.Uninstall(plugin, BackupRoot);
+                    await Task.Run(() => PluginService.Uninstall(plugin, backupRoot), token);
                     moved++;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     Append($"[错误] {plugin.Name}：{ex.Message}");
                 }
-                await Task.CompletedTask;
             }
             Append($"[批量卸载] 完成：移入备份 {moved} / {targets.Count}");
         });
+        if (!ran) return;
         _selectionMode = false;
-        _selectedNames.Clear();
-        SelectModeButton.Content = "多选";
-        PluginOpText.Text = $"√ 批量卸载完成：{moved} / {targets.Count} 已移入备份";
+        _selectedPaths.Clear();
+        SelectModeButton.Label = "多选";
+        PluginOpText.Text = $"已移入备份 {moved} / {targets.Count} 项（详见任务输出）";
         Refresh();
     }
 
@@ -550,45 +582,47 @@ public sealed partial class PluginsPage : Page
 
     private void RebuildBackups()
     {
-        // SettingsExpander 的 Items 只在整批替换时重挂数据源，逐项 Add 不生效（与 ArgsPage 同一坑）
-        var backups = PluginService.ListBackups(BackupRoot);
+        _backupButtons.Clear();
+        BackupItems.Children.Clear();
+        IReadOnlyList<PluginService.BackupInfo> backups;
+        try { backups = PluginService.ListBackups(BackupRoot); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            backups = Array.Empty<PluginService.BackupInfo>();
+            PluginOpText.Text = "[错误] 读取备份失败：" + ex.Message;
+        }
         BackupCountText.Text = backups.Count > 0 ? $"{backups.Count} 项" : "无";
 
-        var items = new List<object>
+        var open = new Button { Content = "打开" };
+        open.Click += (_, _) =>
         {
-            new SettingsCard
-            {
-                Header = "备份目录",
-                Description = BackupRoot,
-                HeaderIcon = new FontIcon { Glyph = "\uE71B" },
-                Content = new Button { Content = "打开", MinWidth = 76, Tag = "open" },
-            },
+            if (!UiHelpers.OpenFolder(BackupRoot)) PluginOpText.Text = $"备份目录还不存在：{BackupRoot}";
         };
-        var open = ((SettingsCard)items[0]).Content as Button;
-        if (open is not null)
-        {
-            open.Click += (_, _) =>
-            {
-                if (!UiHelpers.OpenFolder(BackupRoot)) PluginOpText.Text = $"备份目录还不存在：{BackupRoot}";
-            };
-            _actionButtons.Add(open);
-        }
+        AddBackupRow("备份目录", BackupRoot, open);
 
         foreach (var backup in backups)
         {
             var restore = new Button { Content = "恢复", MinWidth = 76, Tag = backup };
             restore.Click += Restore_Click;
-            _actionButtons.Add(restore);
+            _backupButtons.Add(restore);
 
-            items.Add(new SettingsCard
-            {
-                Header = backup.PluginName,
-                Description = "卸载于 " + backup.UninstalledAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
-                Content = restore,
-            });
+            AddBackupRow(backup.PluginName, "卸载于 " + backup.UninstalledAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), restore);
         }
+    }
 
-        BackupExpander.Items = items;
+    private void AddBackupRow(string title, string detail, Button action)
+    {
+        var row = new Grid { ColumnSpacing = 12 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(new StackPanel { Children =
+        {
+            new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = detail, Style = (Style)Application.Current.Resources["SecondaryTextStyle"] },
+        } });
+        Grid.SetColumn(action, 1);
+        row.Children.Add(action);
+        BackupItems.Children.Add(row);
     }
 
     private async void Restore_Click(object sender, RoutedEventArgs e)
@@ -601,21 +635,18 @@ public sealed partial class PluginsPage : Page
             "恢复");
         if (!ok) return;
 
-        try
+        var customNodesDir = PluginService.CustomNodesDir(Settings);
+        var ran = await RunExclusiveAsync("恢复插件", async () =>
         {
-            PluginService.Restore(backup, PluginService.CustomNodesDir(Settings));
+            await Task.Run(() => PluginService.Restore(backup, customNodesDir), App.Services.Tasks.Token);
             PluginOpText.Text = $"√ 已恢复「{backup.PluginName}」";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            PluginOpText.Text = "[错误] " + ex.Message;
-        }
-        Refresh();
+        });
+        if (ran) Refresh();
     }
 
     private bool GuardIdle()
     {
-        if (App.Services.State == LaunchState.Idle) return true;
+        if (!App.Services.ShutdownToken.IsCancellationRequested && App.Services.State == LaunchState.Idle) return true;
         PluginOpText.Text = "ComfyUI 运行中或环境任务进行时不可操作。";
         return false;
     }

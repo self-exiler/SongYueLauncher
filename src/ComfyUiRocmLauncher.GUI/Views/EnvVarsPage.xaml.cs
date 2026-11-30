@@ -63,8 +63,14 @@ public sealed partial class EnvVarsPage : Page
 
         void Commit()
         {
+            if (App.Services.ShutdownToken.IsCancellationRequested) return;
             var newKey = keyBox.Text.Trim();
             if (string.IsNullOrEmpty(newKey)) return;
+            if (newKey.IndexOfAny(['=', '\0', '\r', '\n']) >= 0)
+            {
+                ShowConflict("已阻止保存：环境变量名不能包含 =、空字符或换行");
+                return;
+            }
 
             // FR-3.3：key 与固定注入层冲突时禁止保存并提示
             if (LaunchEnvBuilder.FixedKeys.Contains(newKey, StringComparer.OrdinalIgnoreCase))
@@ -101,6 +107,7 @@ public sealed partial class EnvVarsPage : Page
         valueBox.TextChanged += (_, _) => Commit();
         delete.Click += (_, _) =>
         {
+            if (App.Services.ShutdownToken.IsCancellationRequested) return;
             Settings.CustomEnvVars.Remove(key);
             App.Services.Save();
             RebuildRows();
@@ -186,6 +193,7 @@ public sealed partial class EnvVarsPage : Page
 
     private void AddRow_Click(object sender, RoutedEventArgs e)
     {
+        if (App.Services.ShutdownToken.IsCancellationRequested) return;
         var key = "NEW_VAR";
         for (var i = 1; Settings.CustomEnvVars.ContainsKey(key); i++) key = "NEW_VAR_" + i;
         Settings.CustomEnvVars[key] = string.Empty;

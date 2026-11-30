@@ -1,3 +1,4 @@
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Services;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
@@ -25,10 +26,16 @@ public sealed class BoundedAnsiConsole(TextBlock target, int maxLines)
     /// <summary>按 ANSI 着色追加一行（含行尾换行）。</summary>
     public void AppendLine(string line)
     {
-        var runs = AnsiParser.Parse(line);
+        // Inlines 里的 Run 不在可视化树中，显示层遍历覆盖不到，日志在这唯一入口翻译。
+        // 先整行翻译（保住被 ANSI 码切开的整句），再对每个着色片段兜底一次。
+        var runs = AnsiParser.Parse(Localizer.T(line));
         foreach (var run in runs)
         {
-            target.Inlines.Add(new Run { Text = run.Text, Foreground = AnsiBrushes.For(run.Color) });
+            target.Inlines.Add(new Run
+            {
+                Text = Localizer.T(run.Text),
+                Foreground = AnsiBrushes.For(run.Color),
+            });
         }
         target.Inlines.Add(new LineBreak());
 

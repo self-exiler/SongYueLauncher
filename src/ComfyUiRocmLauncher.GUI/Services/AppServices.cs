@@ -9,16 +9,19 @@ namespace ComfyUiRocmLauncher.GUI.Services;
 /// GUI 侧的服务容器：持有配置、日志、启动服务与全局状态机（SRS 2.4）。
 /// 页面通过它访问 Core，不直接互相依赖。
 /// </summary>
-public sealed class AppServices
+public sealed class AppServices : IDisposable
 {
     private readonly DispatcherQueueTimer _saveTimer;
+    private readonly CancellationTokenSource _lifetime = new();
     private bool _savePending;
+    private bool _disposed;
 
     public AppServices()
     {
         ConfigService = new ConfigService();
         Settings = ConfigService.Load();
-        Log = new LogService(ConfigService.EnsureLogDirectory());
+        Log = new LogService(ConfigService.LogDirectory);
+        ShutdownToken = _lifetime.Token;
 
         // 单一状态机：启动流程与环境任务都汇报到这里，界面只订阅它（SRS 2.4）
         Machine = new AppStateMachine();
@@ -53,6 +56,9 @@ public sealed class AppServices
 
     public AppConfig Settings { get; }
 
+    /// <summary>窗口最终关闭时取消短时后台检测与 AI 请求，已取消的令牌在 Dispose 后仍可安全读取。</summary>
+    public CancellationToken ShutdownToken { get; }
+
     /// <summary>应用状态机（启动流程 + 环境任务忙碌位的唯一真相）。</summary>
     public AppStateMachine Machine { get; }
 
@@ -65,6 +71,7 @@ public sealed class AppServices
     /// <summary>防抖保存：连续编辑（如文本框逐字符）合并为一次落盘。</summary>
     public void Save()
     {
+        if (_disposed) return;
         _savePending = true;
         _saveTimer.Stop();
         _saveTimer.Start();
@@ -75,10 +82,10 @@ public sealed class AppServices
     {
         _saveTimer.Stop();
         if (!_savePending) return;
-        _savePending = false;
         try
         {
             ConfigService.Save(Settings);
+            _savePending = false; // 写失败仍保留待写位，后续编辑或最终关闭会重试。
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -87,6 +94,7 @@ public sealed class AppServices
     }
 
     private Task<string?>? _gitHeadRefresh;
+    private string? _gitHeadDirectory;
 
     /// <summary>
     /// 当前版本显示（FR-1.3）：.last_update_hash → comfyui_version.py → unknown。
@@ -107,7 +115,23 @@ public sealed class AppServices
     public Task<string?> RefreshVersionFromGitAsync()
     {
         if (!RepoService.IsGitCheckout(Settings.ComfyUiDir)) return Task.FromResult<string?>(null);
-        if (_gitHeadRefresh is { IsCompleted: false }) return _gitHeadRefresh;
-        return _gitHeadRefresh = RepoService.DetectGitHeadAsync(Settings);
+        if (_gitHeadRefresh is { IsCompleted: false } &&
+            string.Equals(_gitHeadDirectory, Settings.ComfyUiDir, StringComparison.OrdinalIgnoreCase)) return _gitHeadRefresh;
+        _gitHeadDirectory = Settings.ComfyUiDir;
+        return _gitHeadRefresh = RepoService.DetectGitHeadAsync(Settings, ShutdownToken);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        FlushSave();
+        _disposed = true;
+        _saveTimer.Stop();
+        _lifetime.Cancel();
+        Tasks.Cancel();
+        Ai.Dispose();
+        Log.EndSession();
+        StateChanged = null;
+        _lifetime.Dispose();
     }
 }

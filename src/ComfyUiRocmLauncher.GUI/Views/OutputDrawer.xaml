@@ -12,15 +12,15 @@
     <Grid x:Name="Host">
         <!-- 轻遮罩：点击关闭。Popup 不用 light dismiss——Popup 关闭后无法再做滑出动画，
              因此由本控件先动画、完成后再由宿主收回 Popup -->
-        <Border x:Name="Scrim" Background="#66000000" Opacity="0" PointerPressed="Scrim_PointerPressed" />
+        <Border x:Name="Scrim" Background="{ThemeResource SmokeFillColorDefaultBrush}" Opacity="0" PointerPressed="Scrim_PointerPressed" />
 
         <Grid x:Name="DrawerPanel" HorizontalAlignment="Right" Width="560">
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="Slide" X="0" />
             </Grid.RenderTransform>
 
-            <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <Border Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
                     BorderThickness="1,1,0,1" CornerRadius="8,0,0,8">
                 <Grid Padding="20,16,20,20" RowSpacing="12">
                     <Grid.RowDefinitions>
@@ -37,10 +37,10 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="任务输出" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                        <TextBlock Text="任务输出" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" VerticalAlignment="Center" />
                         <TextBlock x:Name="TaskHintText" Grid.Column="1" VerticalAlignment="Center"
                                    Style="{StaticResource SecondaryTextStyle}" TextTrimming="CharacterEllipsis" />
-                        <Button x:Name="CloseButton" Grid.Column="2" Click="Close_Click" Padding="8"
+                        <Button x:Name="CloseButton" Grid.Column="2" Click="Close_Click" Style="{StaticResource SubtleButtonStyle}"
                                 ToolTipService.ToolTip="关闭（Esc）" AutomationProperties.Name="关闭任务输出">
                             <FontIcon Glyph="&#xE711;" FontSize="12" />
                         </Button>
@@ -53,7 +53,7 @@
                     </StackPanel>
 
                     <!-- 控制台：保留终端深色底以保证 ANSI 调色板对比度 -->
-                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Background="{StaticResource ConsoleBackgroundBrush}">
+                    <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}" Background="{StaticResource ConsoleBackgroundBrush}">
                         <ScrollViewer x:Name="LogScroll" Padding="12">
                             <TextBlock x:Name="LogText"
                                        FontFamily="{StaticResource MonoFontFamily}"
@@ -64,19 +64,18 @@
                         </ScrollViewer>
                     </Border>
 
-                    <!-- 工具条：窄抽屉时由代码切为纵向（与日志页旧版同一自适应口径） -->
-                    <StackPanel x:Name="ToolbarRow" Grid.Row="3" Spacing="8">
-                        <StackPanel x:Name="AutoScrollPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <TextBlock Text="自动滚动" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="AutoScrollToggle" IsOn="True" OnContent="" OffContent="" MinWidth="0" />
-                        </StackPanel>
-                        <StackPanel x:Name="ActionsPanel" Orientation="Horizontal" Spacing="8">
-                            <Button Content="复制全部" Click="CopyAll_Click" />
-                            <Button Content="清空" Click="Clear_Click" />
-                            <Button Content="日志目录" Click="OpenLogDir_Click" ToolTipService.ToolTip="打开磁盘上的日志目录" />
-                            <Button x:Name="AiAnalyzeButton" Content="AI 智能分析" Click="AiAnalyze_Click" />
-                        </StackPanel>
-                    </StackPanel>
+                    <!-- Native overflow keeps every command accessible at the minimum drawer width. -->
+                    <CommandBar Grid.Row="3" Background="Transparent" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True">
+                        <CommandBar.Content>
+                            <ToggleSwitch x:Name="AutoScrollToggle" IsOn="True" OnContent="自动滚动" OffContent="自动滚动" MinWidth="0" />
+                        </CommandBar.Content>
+                        <AppBarButton x:Name="AiAnalyzeButton" Icon="Find" Label="AI 智能分析" Click="AiAnalyze_Click" />
+                        <AppBarButton Icon="Copy" Label="复制全部" Click="CopyAll_Click" />
+                        <CommandBar.SecondaryCommands>
+                            <AppBarButton Icon="Folder" Label="日志目录" Click="OpenLogDir_Click" />
+                            <AppBarButton Icon="Clear" Label="清空" Click="Clear_Click" />
+                        </CommandBar.SecondaryCommands>
+                    </CommandBar>
                 </Grid>
             </Border>
 

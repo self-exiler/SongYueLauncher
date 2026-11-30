@@ -21,6 +21,8 @@ internal sealed class AiApiSettingsDialog
     private readonly ToggleSwitch _tools = new();
     private readonly TextBox _timeout = new();
     private readonly TextBlock _status = new();
+    private CancellationTokenSource? _testCts;
+    private bool _closed;
 
     public AiApiSettingsDialog(XamlRoot xamlRoot)
     {
@@ -40,11 +42,9 @@ internal sealed class AiApiSettingsDialog
         _tools.Header = "允许联网查证（function calling 工具循环）";
         _timeout.Text = Math.Max(1, cfg.AnswerTimeoutMs / 60_000).ToString();
         _status.Text = "测试连接只读取 /v1/models，不会发送日志或消耗对话额度。";
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.FontSize = 12;
-        _status.Opacity = 0.8;
+        _status.Style = (Style)Application.Current.Resources["SecondaryTextStyle"];
 
-        var panel = new StackPanel { Spacing = 12, Width = 460 };
+        var panel = new StackPanel { Spacing = 16, MaxWidth = (double)Application.Current.Resources["GalleryFieldMaxWidth"] };
         panel.Children.Add(Field("API 地址（BaseUrl）", "通常以 /v1 结尾；客户端会自动补全 /v1 并归一化末尾斜杠", _baseUrl));
         panel.Children.Add(Field("API Key", "用 Windows DPAPI 按当前用户加密后落盘，明文不写配置文件", _apiKey));
         panel.Children.Add(Field("默认模型", "可留空，保存后从模型下拉中选择；模型清单来自 /v1/models", _model));
@@ -66,22 +66,49 @@ internal sealed class AiApiSettingsDialog
         };
         _dialog.PrimaryButtonClick += OnSave;
         _dialog.SecondaryButtonClick += OnTest;
+        _dialog.Closed += (_, _) =>
+        {
+            _closed = true;
+            _testCts?.Cancel();
+        };
     }
 
     /// <summary>本次是否成功保存（调用方据此刷新模型下拉）。</summary>
     public bool Saved { get; private set; }
 
-    public async Task ShowAsync() => await _dialog.ShowAsync();
+    public async Task ShowAsync()
+    {
+        if (_closed || App.Services.ShutdownToken.IsCancellationRequested) return;
+        using var registration = App.Services.ShutdownToken.Register(() => _dialog.DispatcherQueue.TryEnqueue(Close));
+        try { await _dialog.ShowAsync(); }
+        finally
+        {
+            _closed = true;
+            _testCts?.Cancel();
+            _apiKey.Password = string.Empty;
+            _searchKey.Password = string.Empty;
+        }
+    }
+
+    internal void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _testCts?.Cancel();
+        _dialog.Hide();
+    }
 
     private void OnSave(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         args.Cancel = true; // 校验通过后才手动 Hide，避免校验失败时对话框被关掉
+        if (_closed || _testCts is not null) return;
 
         var url = _baseUrl.Text.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
         {
-            SetStatus("请填写合法的 http/https API 地址（例如 https://api.example.com/v1）。", false);
+            SetStatus("请填写不含凭据、查询参数和片段的 http/https API 地址（例如 https://api.example.com/v1）。", false);
             return;
         }
 
@@ -94,66 +121,89 @@ internal sealed class AiApiSettingsDialog
 
         var minutes = int.TryParse(_timeout.Text.Trim(), out var m) && m is >= 1 and <= 120 ? m : 10;
 
-        cfg.BaseUrl = url;
-        if (!string.IsNullOrWhiteSpace(_apiKey.Password))
+        try
         {
-            cfg.ApiKeyCipher = DpapiProtector.Protect(_apiKey.Password);
-        }
-        cfg.Model = _model.Text.Trim();
-        cfg.SearchEndpoint = _searchEndpoint.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(_searchKey.Password))
-        {
-            cfg.SearchApiKeyCipher = DpapiProtector.Protect(_searchKey.Password);
-        }
-        cfg.EnableTools = _tools.IsOn;
-        cfg.AnswerTimeoutMs = minutes * 60_000;
-        App.Services.Save();
+            // 加密全部成功后才修改共享配置，失败或取消不会留下半份新配置。
+            var apiKeyCipher = string.IsNullOrWhiteSpace(_apiKey.Password)
+                ? cfg.ApiKeyCipher : DpapiProtector.Protect(_apiKey.Password);
+            var searchKeyCipher = string.IsNullOrWhiteSpace(_searchKey.Password)
+                ? cfg.SearchApiKeyCipher : DpapiProtector.Protect(_searchKey.Password);
 
-        Saved = true;
-        _dialog.Hide();
+            cfg.BaseUrl = url;
+            cfg.ApiKeyCipher = apiKeyCipher;
+            cfg.Model = _model.Text.Trim();
+            cfg.SearchEndpoint = _searchEndpoint.Text.Trim();
+            cfg.SearchApiKeyCipher = searchKeyCipher;
+            cfg.EnableTools = _tools.IsOn;
+            cfg.AnswerTimeoutMs = minutes * 60_000;
+            App.Services.Save();
+
+            Saved = true;
+            _dialog.Hide();
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidOperationException
+            or ArgumentException or PlatformNotSupportedException)
+        {
+            SetStatus("保存设置失败：" + ex.Message, false);
+        }
     }
 
     private async void OnTest(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
-        var deferral = args.GetDeferral();
+        args.Cancel = true; // 测试不是提交操作，结果必须留在表单上，取消按钮仍可关闭并中止请求。
+        if (_closed || _testCts is not null) return;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(App.Services.ShutdownToken);
+        _testCts = cts;
+        SetTesting(true);
         try
         {
             var cfg = App.Services.Settings.AiApi;
             var key = !string.IsNullOrWhiteSpace(_apiKey.Password)
                 ? _apiKey.Password
                 : DpapiProtector.Unprotect(cfg.ApiKeyCipher);
-            var (ok, message) = await ComfyUiAiService.TestConnectionAsync(_baseUrl.Text.Trim(), key);
+            var (ok, message) = await ComfyUiAiService.TestConnectionAsync(_baseUrl.Text.Trim(), key, cancellationToken: cts.Token);
+            if (_closed || cts.IsCancellationRequested) return;
             SetStatus(message, ok);
             if (ok) App.Services.Log.Append($"[AI诊断] API 连接测试成功：{message}");
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            SetStatus($"测试连接出错：{ex.Message}", false);
+            if (!_closed) SetStatus($"测试连接出错：{ex.Message}", false);
         }
         finally
         {
-            deferral.Complete();
+            if (ReferenceEquals(_testCts, cts)) _testCts = null;
+            if (!_closed) SetTesting(false);
         }
+    }
+
+    private void SetTesting(bool testing)
+    {
+        _dialog.IsPrimaryButtonEnabled = !testing;
+        _dialog.IsSecondaryButtonEnabled = !testing;
+        _baseUrl.IsEnabled = !testing;
+        _apiKey.IsEnabled = !testing;
     }
 
     private void SetStatus(string message, bool ok)
     {
         _status.Text = (ok ? "✓ " : "✗ ") + message;
-        _status.Opacity = 1.0;
         _status.Foreground = ThemeHelper.Brush(ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush");
     }
 
-    private static StackPanel Field(string label, string hint, FrameworkElement input)
+    private static StackPanel Field(string label, string hint, Control input)
     {
+        if (input is TextBox text) text.Header = label;
+        else if (input is PasswordBox password) password.Header = label;
         input.HorizontalAlignment = HorizontalAlignment.Stretch;
         return new StackPanel
         {
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = label },
                 input,
-                new TextBlock { Text = hint, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = hint, Style = (Style)Application.Current.Resources["SecondaryTextStyle"] },
             },
         };
     }

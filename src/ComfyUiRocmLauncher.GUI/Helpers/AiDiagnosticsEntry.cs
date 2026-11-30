@@ -1,7 +1,6 @@
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.GUI.Views;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace ComfyUiRocmLauncher.GUI.Helpers;
 
@@ -15,6 +14,7 @@ public static class AiDiagnosticsEntry
 
     public static async Task OpenAsync(Window owner)
     {
+        if (App.Services.ShutdownToken.IsCancellationRequested) return;
         var xamlRoot = (owner.Content as FrameworkElement)?.XamlRoot;
         if (xamlRoot is null) return;
 
@@ -26,7 +26,7 @@ public static class AiDiagnosticsEntry
         {
             // 入口是 async void 事件处理器的延续，未捕获异常会直接崩溃（沿用 v2.0 审查 A1 的兜底）
             App.Services.Log.Append($"[AI诊断] 打开失败：{ex.Message}");
-            await ShowProblemAsync(xamlRoot, $"准备 AI 智能分析时出错：{ex.Message}");
+            await UiHelpers.ShowErrorAsync(xamlRoot, "AI 智能分析未就绪", $"准备 AI 智能分析时出错：{ex.Message}");
         }
     }
 
@@ -47,15 +47,6 @@ public static class AiDiagnosticsEntry
         _window.Closed += (_, _) => _window = null;
         _window.Activate();
     }
-
-    private static async Task ShowProblemAsync(XamlRoot xamlRoot, string message) =>
-        await new ContentDialog
-        {
-            XamlRoot = xamlRoot,
-            Title = "AI 智能分析未就绪",
-            Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = message },
-            CloseButtonText = "知道了",
-        }.ShowAsync();
 
     private static ErrorLogExtraction CaptureErrors() =>
         ComfyUiAiService.ExtractErrors(App.Services.Log.Snapshot());

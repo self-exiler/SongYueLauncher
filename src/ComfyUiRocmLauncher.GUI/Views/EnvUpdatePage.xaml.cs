@@ -11,21 +11,21 @@ namespace ComfyUiRocmLauncher.GUI.Views;
 /// <summary>环境与更新页（SRS FR-8）：工具链 / ComfyUI 项目 / Python 轮子 三标签 + 共享任务控制台。全局单任务互斥。</summary>
 public sealed partial class EnvUpdatePage : Page
 {
-    private bool _toolsDetected;
     private bool _mirrorsReady;
+    private CancellationTokenSource? _detectCts;
     private IReadOnlyList<ToolStatus> _tools = Array.Empty<ToolStatus>();
 
     public EnvUpdatePage()
     {
         InitializeComponent();
-        // 按钮栏自适应：窄窗口把每张卡里的按钮组改为纵向排列，避免横向溢出
-        EnvRoot.SizeChanged += (_, _) => ApplyButtonBars();
         GithubMirrorBox.ItemsSource = MirrorCatalog.GithubMirrors;
         PypiMirrorBox.ItemsSource = MirrorCatalog.PypiMirrors;
         Loaded += OnLoaded;
         Unloaded += (_, _) =>
         {
             App.Services.StateChanged -= OnStateChanged;
+            _detectCts?.Cancel();
+            _mirrorsReady = false;
             // 离开页面时退回主视图，下次进入不从二级页中间状态续起
             ShowPackages(false);
         };
@@ -33,17 +33,10 @@ public sealed partial class EnvUpdatePage : Page
 
     private AppConfig Settings => App.Services.Settings;
 
-    /// <summary>按钮栏响应式：同一套按钮组在窄窗口转为纵向，保持设置页的留白节奏。</summary>
-    private void ApplyButtonBars()
-    {
-        var narrow = EnvRoot.ActualWidth > 0 && EnvRoot.ActualWidth < 760;
-        foreach (var panel in new[] { RepoButtons, VenvButtons, TorchButtons, PackageButtons })
-            panel.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
-    }
-
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         App.Services.StateChanged += OnStateChanged;
+        _mirrorsReady = false;
         RepoUrlBox.Text = Settings.EnvUpdate.RepoUrl;
 
         // 清单外的历史自定义镜像地址回落首项（直连 / 官方），并把归一化结果写回配置
@@ -65,9 +58,10 @@ public sealed partial class EnvUpdatePage : Page
         WheelListText.Text = string.Join("   ",
             WheelCatalog.Instance.Wheels.Select(w => w.DisplayName + (w.Optional ? "（可选）" : string.Empty)));
 
-        if (!_toolsDetected) { await DetectToolsAsync(); _toolsDetected = true; }
         RefreshStatus();
         ApplyGuards();
+        // 页面复用时也读取最新的手动工具路径，不保留上次检测的过期结论。
+        await DetectToolsAsync();
     }
 
     private void OnStateChanged(LaunchState state) =>
@@ -82,7 +76,7 @@ public sealed partial class EnvUpdatePage : Page
     // ---------- 通用任务执行 ----------
     private async Task RunOpAsync(string label, Func<Task> body)
     {
-        if (App.Services.State != LaunchState.Idle)
+        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle)
         {
             Append("[提示] 当前状态不可发起环境任务（ComfyUI 运行中或已有任务）");
             return;
@@ -95,6 +89,7 @@ public sealed partial class EnvUpdatePage : Page
 
         CancelButton.IsEnabled = true;
         ConsoleHintText.Text = label + " 进行中…";
+        ApplyGuards();
         try
         {
             await body();
@@ -118,12 +113,43 @@ public sealed partial class EnvUpdatePage : Page
     }
 
     // ---------- 标签一：工具链 ----------
-    private async Task DetectToolsAsync()
+    private async Task DetectToolsAsync(CancellationToken cancellationToken = default)
     {
+        if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
+        _detectCts?.Cancel();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, App.Services.ShutdownToken);
+        _detectCts = cts;
         ConsoleHintText.Text = "检测工具链…";
-        _tools = await ToolchainService.DetectAsync();
-        BuildToolList();
-        ConsoleHintText.Text = string.Empty;
+        ApplyGuards();
+        try
+        {
+            var tools = await ToolchainService.DetectAsync(cts.Token, Settings);
+            if (!IsLoaded || cts.IsCancellationRequested || !ReferenceEquals(_detectCts, cts)) return;
+            _tools = tools;
+            BuildToolList();
+            ConsoleHintText.Text = string.Empty;
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded && ReferenceEquals(_detectCts, cts))
+            {
+                Append("[错误] 工具链检测失败：" + ex.Message);
+                ConsoleHintText.Text = "工具链检测失败，可重新检测。";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_detectCts, cts))
+            {
+                _detectCts = null;
+                if (IsLoaded) ApplyGuards();
+            }
+            cts.Dispose();
+        }
     }
 
     private void BuildToolList()
@@ -190,10 +216,9 @@ public sealed partial class EnvUpdatePage : Page
             // winget 机器级安装会自行弹 UAC；完成后回到普通权限。
             // 故意不 ConfigureAwait(false)：后续 BuildToolList 要操作 XAML 控件，
             // 延续落回线程池会抛 RPC_E_WRONG_THREAD，被 RunOpAsync 收走成「安装成功却显示 [错误]」（审查 #6）
-            await App.Services.Tasks.Run(winget, ToolchainService.WingetInstallArgs(id),
-                Environment.CurrentDirectory, Append);
-            _tools = await ToolchainService.DetectAsync();
-            BuildToolList();
+            EnsureCommandSucceeded(await App.Services.Tasks.Run(winget, ToolchainService.WingetInstallArgs(id),
+                Environment.CurrentDirectory, Append), $"winget 安装 {name}");
+            await DetectToolsAsync(App.Services.Tasks.Token);
         });
     }
 
@@ -216,8 +241,10 @@ public sealed partial class EnvUpdatePage : Page
     // ---------- 标签二：ComfyUI 项目 ----------
     private void RepoUrlBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_mirrorsReady) return;
         Settings.EnvUpdate.RepoUrl = RepoUrlBox.Text.Trim();
         App.Services.Save();
+        ApplyGuards();
     }
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
@@ -265,8 +292,17 @@ public sealed partial class EnvUpdatePage : Page
     {
         await RunOpAsync("创建 venv", async () =>
         {
-            if (await VenvService.CreateAsync(App.Services.Tasks, Settings, Append))
-                Append($"解释器已写入配置：{Settings.PythonExe}");
+            var previousPython = Settings.PythonExe;
+            try
+            {
+                if (await VenvService.CreateAsync(App.Services.Tasks, Settings, Append))
+                    Append($"解释器已写入配置：{Settings.PythonExe}");
+            }
+            finally
+            {
+                // 后续构建工具安装即使被取消，也要保存已经成功创建的解释器。
+                if (Settings.PythonExe != previousPython) App.Services.Save();
+            }
         });
     }
 
@@ -280,17 +316,7 @@ public sealed partial class EnvUpdatePage : Page
         var arch = ToolchainService.DetectArch();
         await RunOpAsync("torch 更新", async () =>
         {
-            RollbackButton.IsEnabled = false;
-            try
-            {
-                await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append);
-            }
-            finally
-            {
-                // 启用判定放 finally：更新中途取消（OCE）会跳过 if (!ok)，环境半残且快照在，
-                // 但界面没有任何回滚入口（审查 #16）；快照存在即应可回滚
-                RollbackButton.IsEnabled = File.Exists(WheelService.SnapshotPath(Settings));
-            }
+            await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append);
         });
     }
 
@@ -319,7 +345,7 @@ public sealed partial class EnvUpdatePage : Page
     }
 
     // ---------- 二级页：通用 PyPI 包 ----------
-    // 返回入口在主窗口页头：大标题切换为「环境与更新 › 通用 PyPI 包」面包屑（Win11 设置风格）
+    // 二级页同时支持 Gallery 页头面包屑和标题栏返回。
     private void ShowPackages(bool on)
     {
         PackagesPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
@@ -343,7 +369,7 @@ public sealed partial class EnvUpdatePage : Page
         await RunOpAsync("刷新已装列表", async () =>
         {
             var lines = await WheelService.ListInstalledAsync(App.Services.Tasks, Settings);
-            DispatcherQueue.TryEnqueue(() => ShowPackageTable(lines));
+            ShowPackageTable(lines);
         });
     }
 
@@ -356,6 +382,7 @@ public sealed partial class EnvUpdatePage : Page
     private bool RowOpsAllowed()
     {
         if (App.Services.State != LaunchState.Idle) return false;
+        if (ToolLocator.FindUv(Settings) is null) return false;
         if (!VenvService.VenvExists(Settings.ComfyUiDir))
         {
             PackageListHint.Text = "未创建 .venv，无法执行包操作。";
@@ -392,9 +419,9 @@ public sealed partial class EnvUpdatePage : Page
         var spec = string.IsNullOrWhiteSpace(versionBox.Text) ? row.Name : $"{row.Name}=={versionBox.Text.Trim()}";
         await RunOpAsync($"更新 {row.Name}", async () =>
         {
-            await WheelService.InstallGenericAsync(App.Services.Tasks, Settings, spec, Append);
+            EnsureCommandSucceeded(await WheelService.InstallGenericAsync(App.Services.Tasks, Settings, spec, Append), $"更新 {row.Name}");
             var lines = await WheelService.ListInstalledAsync(App.Services.Tasks, Settings);
-            DispatcherQueue.TryEnqueue(() => ShowPackageTable(lines));
+            ShowPackageTable(lines);
         });
     }
 
@@ -413,9 +440,9 @@ public sealed partial class EnvUpdatePage : Page
 
         await RunOpAsync($"卸载 {row.Name}", async () =>
         {
-            await WheelService.UninstallAsync(App.Services.Tasks, Settings, row.Name, Append);
+            EnsureCommandSucceeded(await WheelService.UninstallAsync(App.Services.Tasks, Settings, row.Name, Append), $"卸载 {row.Name}");
             var lines = await WheelService.ListInstalledAsync(App.Services.Tasks, Settings);
-            DispatcherQueue.TryEnqueue(() => ShowPackageTable(lines));
+            ShowPackageTable(lines);
         });
     }
 
@@ -430,7 +457,7 @@ public sealed partial class EnvUpdatePage : Page
         {
             var line = raw.TrimEnd();
             if (line.Length == 0) continue;
-            if (line.StartsWith("Package", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Regex.IsMatch(line, @"^Package\s+Version\b", RegexOptions.IgnoreCase)) continue;
             if (line.All(c => c == '-' || c == ' ')) continue; // ---- 分隔线
 
             var m = Regex.Match(line, @"^(\S+)\s{2,}(\S.*)$");
@@ -457,7 +484,8 @@ public sealed partial class EnvUpdatePage : Page
     {
         var spec = PackageInputBox.Text.Trim();
         if (spec.Length == 0) return;
-        await RunOpAsync("安装包", () => WheelService.InstallGenericAsync(App.Services.Tasks, Settings, spec, Append));
+        await RunOpAsync("安装包", async () =>
+            EnsureCommandSucceeded(await WheelService.InstallGenericAsync(App.Services.Tasks, Settings, spec, Append), "安装包"));
     }
 
     private async void UninstallPackage_Click(object sender, RoutedEventArgs e)
@@ -472,7 +500,13 @@ public sealed partial class EnvUpdatePage : Page
             "卸载");
         if (!ok) return;
 
-        await RunOpAsync("卸载包", () => WheelService.UninstallAsync(App.Services.Tasks, Settings, pkg, Append));
+        await RunOpAsync("卸载包", async () =>
+            EnsureCommandSucceeded(await WheelService.UninstallAsync(App.Services.Tasks, Settings, pkg, Append), "卸载包"));
+    }
+
+    private static void EnsureCommandSucceeded(int exitCode, string label)
+    {
+        if (exitCode != 0) throw new InvalidOperationException($"{label}失败（退出码 {exitCode}），详见任务输出。");
     }
 
     // ---------- 状态 / 前置校验 ----------
@@ -493,13 +527,15 @@ public sealed partial class EnvUpdatePage : Page
     private void ApplyGuards()
     {
         var idle = App.Services.State == LaunchState.Idle;
-        var hasGit = _tools.Any(t => t.Name == "git" && t.Installed);
-        var hasUv = _tools.Any(t => t.Name == "uv" && t.Installed);
+        var hasGit = ToolLocator.FindGit(Settings) is not null;
+        var hasUv = ToolLocator.FindUv(Settings) is not null;
         var installed = RepoService.IsInstalled(Settings.ComfyUiDir);
         var venv = VenvService.VenvExists(Settings.ComfyUiDir);
         var arch = ToolchainService.DetectArch();
 
-        RedetectButton.IsEnabled = idle;
+        RedetectButton.IsEnabled = idle && _detectCts is null;
+        foreach (var button in ToolList.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>()))
+            button.IsEnabled = idle;
         CloneButton.IsEnabled = idle && hasGit && !installed && !string.IsNullOrWhiteSpace(Settings.EnvUpdate.RepoUrl);
         CheckButton.IsEnabled = idle && hasGit && installed && !string.IsNullOrWhiteSpace(Settings.EnvUpdate.RepoUrl);
         PullButton.IsEnabled = idle && hasGit && installed;
@@ -507,12 +543,13 @@ public sealed partial class EnvUpdatePage : Page
         CreateVenvButton.IsEnabled = idle && hasUv && installed;
         OpenTerminalButton.IsEnabled = venv;
 
-        TorchUpdateButton.IsEnabled = idle && venv && arch.Known && arch.IsAvailable;
-        WheelsButton.IsEnabled = idle && venv;
-        DepsButton.IsEnabled = idle && venv && installed;
-        RefreshListButton.IsEnabled = idle && venv;
-        PkgInstallButton.IsEnabled = idle && venv;
-        PkgUninstallButton.IsEnabled = idle && venv;
+        TorchUpdateButton.IsEnabled = idle && hasUv && venv && arch.Known && arch.IsAvailable;
+        RollbackButton.IsEnabled = idle && hasUv && venv && File.Exists(WheelService.SnapshotPath(Settings));
+        WheelsButton.IsEnabled = idle && hasUv && venv;
+        DepsButton.IsEnabled = idle && hasUv && venv && installed;
+        RefreshListButton.IsEnabled = idle && hasUv && venv;
+        PkgInstallButton.IsEnabled = idle && hasUv && venv;
+        PkgUninstallButton.IsEnabled = idle && hasUv && venv;
 
         if (idle && !venv) ConsoleHintText.Text = "提示：请先创建 .venv";
         else if (idle && !arch.IsAvailable && arch.Known) ConsoleHintText.Text = "当前架构暂无可用 torch 构建";

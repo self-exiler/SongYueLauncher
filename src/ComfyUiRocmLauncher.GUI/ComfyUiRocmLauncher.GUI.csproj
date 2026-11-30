@@ -17,9 +17,8 @@
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- 只保留中文框架资源：WindowsAppSDK 会铺 90+ 个语言文件夹（.mui，框架自身字符串的多语言副本），
-         应用为纯中文界面，其余语言纯冗余（省 ~180 个文件）。注意这不是应用界面语言设置。 -->
-    <SatelliteResourceLanguages>zh-CN</SatelliteResourceLanguages>
+    <!-- 保留中英文框架资源；应用文案的语言由 Localizer 单独决定。 -->
+    <SatelliteResourceLanguages>zh-CN;en-US</SatelliteResourceLanguages>
     <Nullable>enable</Nullable>
     <!-- 发行形态只有一种：免打包（unpackaged）自包含 + MSI。
          不带 MSIX 身份，WindowsAppSDK 运行时随程序输出，因此无需开启系统"开发人员模式"。 -->
@@ -40,7 +39,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
     <!-- AI 分析对话框：Markdown 渲染回答（SRS FR-5.9） -->
@@ -67,8 +65,8 @@
   </Target>
 
   <!-- 裁剪 WindowsAppSDK 铺进输出目录的框架多语言目录（每个只有 2 个 .mui，是 WinUI 框架自身字符串的
-       语言副本；SatelliteResourceLanguages 对这批运行时载荷不生效）。应用为纯中文界面，只保留 zh-CN 与
-       en-us（MRT 回退链需要英文兜底），其余 locale 目录在每次 Build/Publish 末尾删除。
+       语言副本；SatelliteResourceLanguages 对这批运行时载荷不生效）。保留 zh-CN 与 en-us（亦供 MRT 回退），
+       其余 locale 目录在每次 Build/Publish 末尾删除。
        注意：① 过滤必须放在任务级 Condition（%(Filename) 批处理）——ItemGroup Condition 拿不到条目元数据；
        ② publish 的输出目录是 PublishDir 而非 OutDir，两处都要扫（-Full 自包含 MSI 的收割目录就是 PublishDir）；
        ③ 只按「目录名是 locale 形态」匹配，Assets/Views/tools/Microsoft.UI.Xaml 等带点或大写开头的目录不会命中。 -->

@@ -12,7 +12,7 @@ namespace ComfyUiRocmLauncher.GUI.Views;
 /// 全局任务输出抽屉（覆盖式，右侧滑出）：渲染 <see cref="Core.Services.LogService"/> 的单一缓冲，
 /// 环境任务、插件安装、ComfyUI 运行输出都汇到这里，取代原来各自页面里的定高控制台与独立日志页。
 /// </summary>
-public sealed partial class OutputDrawer : UserControl
+public sealed partial class OutputDrawer : UserControl, IDisposable
 {
     private const int MaxRenderedLines = 3000;
 
@@ -27,6 +27,9 @@ public sealed partial class OutputDrawer : UserControl
     private readonly BoundedAnsiConsole _console;
     private bool _open;
     private bool _closing;
+    private bool _disposed;
+    private TaskCompletionSource? _closeCompletion;
+    private Storyboard? _animation;
     private double _hostWidth;
     private bool _resizing;
     private double _resizeStartX;
@@ -39,19 +42,21 @@ public sealed partial class OutputDrawer : UserControl
     {
         InitializeComponent();
         _console = new BoundedAnsiConsole(LogText, MaxRenderedLines);
-        // 开关没有可见标题，补自动化名称；旁边「自动滚动」文本对读屏不构成标签关联
         AutomationProperties.SetName(AutoScrollToggle, "自动滚动");
         RetentionText.Text =
             $"磁盘保护：保留最近 {App.Services.Settings.LogRetainCount} 份，总大小超 {App.Services.Settings.LogRetainTotalMB} MB 从最旧开始删除";
     }
 
     /// <summary>窗口状态变化时同步工具条上的任务状态文字。</summary>
-    public void SetState(LaunchState state) => TaskHintText.Text = LaunchStates.Text(state);
+    public void SetState(LaunchState state)
+    {
+        if (!_disposed) TaskHintText.Text = LaunchStates.Text(state);
+    }
 
     /// <summary>抽屉覆盖 NavigationView 区域：由宿主按窗口尺寸同步，宽度按记忆的比例跟随。</summary>
     public void SetHostSize(double width, double height)
     {
-        if (width <= 0 || height <= 0) return;
+        if (_disposed || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
 
         Host.Width = width;
         Host.Height = height;
@@ -62,20 +67,12 @@ public sealed partial class OutputDrawer : UserControl
         ApplyWidth(width * Math.Clamp(ratio, MinWidthRatio, MaxWidthRatio));
     }
 
-    /// <summary>应用抽屉宽度并同步工具条方向；宽度按宿主尺寸与比例上限收敛。</summary>
+    /// <summary>宽度按宿主尺寸与比例上限收敛；工具栏由 CommandBar 自动溢出。</summary>
     private void ApplyWidth(double width)
     {
         var lower = Math.Min(MinDrawerWidth, _hostWidth);
         var upper = Math.Min(_hostWidth, Math.Max(lower, _hostWidth * MaxWidthRatio));
-        var drawerWidth = Math.Clamp(width, lower, upper);
-
-        DrawerPanel.Width = drawerWidth;
-
-        // 窄抽屉把工具条改为纵向，避免按钮横向溢出
-        var narrow = drawerWidth < 520;
-        ToolbarRow.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
-        AutoScrollPanel.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
-        ActionsPanel.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
+        DrawerPanel.Width = Math.Clamp(width, lower, upper);
     }
 
     // ---------- 左缘拖拽调整宽度 ----------
@@ -132,7 +129,7 @@ public sealed partial class OutputDrawer : UserControl
     /// <summary>宽度以「占宿主宽度的比例」落盘，窗口大小变化或下次启动时按比例还原（FR-5.1）。</summary>
     private void PersistWidthRatio()
     {
-        if (_hostWidth <= 0) return;
+        if (_disposed || _hostWidth <= 0) return;
         App.Services.Settings.TaskDrawerWidthRatio = DrawerPanel.Width / _hostWidth;
         App.Services.Save();
     }
@@ -140,7 +137,7 @@ public sealed partial class OutputDrawer : UserControl
     /// <summary>Popup 已打开时调用：重建缓冲并滑入。重复调用为空操作。</summary>
     public void Open()
     {
-        if (_open) return;
+        if (_disposed || _open) return;
         _open = true;
         _closing = false;
 
@@ -158,20 +155,39 @@ public sealed partial class OutputDrawer : UserControl
     /// <summary>滑出后触发 <see cref="Dismissed"/>，宿主再收回 Popup。未打开时立即完成。</summary>
     public Task CloseAsync()
     {
-        if (!_open || _closing) return Task.FromResult(true);
+        if (_closing) return _closeCompletion!.Task;
+        if (_disposed || !_open) return Task.CompletedTask;
 
         _closing = true;
         Unsubscribe();
 
-        var done = new TaskCompletionSource<bool>();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _closeCompletion = done;
         Animate(toX: DrawerPanel.Width, toScrimOpacity: 0, milliseconds: 160, EasingMode.EaseIn, () =>
         {
             _open = false;
             _closing = false;
-            Dismissed?.Invoke(this, EventArgs.Empty);
-            done.TrySetResult(true);
+            _closeCompletion = null;
+            try { if (!_disposed) Dismissed?.Invoke(this, EventArgs.Empty); }
+            finally { done.TrySetResult(); }
         });
         return done.Task;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _open = false;
+        _closing = false;
+        try { _animation?.Stop(); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+        _animation = null;
+        // 窗口销毁可能不再触发 Storyboard.Completed，等待者仍必须得到收尾通知。
+        _closeCompletion?.TrySetResult();
+        _closeCompletion = null;
+        Dismissed = null;
+        Unsubscribe();
     }
 
     private void Unsubscribe()
@@ -191,6 +207,7 @@ public sealed partial class OutputDrawer : UserControl
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (!_open || _closing) return;
             _console.AppendLine(line);
             if (AutoScrollToggle.IsOn) ScrollToEnd();
         });
@@ -198,6 +215,7 @@ public sealed partial class OutputDrawer : UserControl
 
     private void OnLogCleared() => DispatcherQueue.TryEnqueue(() =>
     {
+        if (!_open || _closing) return;
         _console.Clear();
         CopyStatusText.Text = string.Empty;
     });
@@ -211,22 +229,34 @@ public sealed partial class OutputDrawer : UserControl
         EasingMode ease,
         Action? completed)
     {
+        var fromX = Slide.X;
+        var fromOpacity = Scrim.Opacity;
+        _animation?.Stop();
         var duration = new Duration(TimeSpan.FromMilliseconds(milliseconds));
         var easing = new CubicEase { EasingMode = ease };
 
-        var slide = new DoubleAnimation { To = toX, Duration = duration, EasingFunction = easing };
+        var slide = new DoubleAnimation { From = fromX, To = toX, Duration = duration, EasingFunction = easing };
         Storyboard.SetTarget(slide, Slide);
         Storyboard.SetTargetProperty(slide, "X");
 
-        var fade = new DoubleAnimation { To = toScrimOpacity, Duration = duration, EasingFunction = easing };
+        var fade = new DoubleAnimation { From = fromOpacity, To = toScrimOpacity, Duration = duration, EasingFunction = easing };
         Storyboard.SetTarget(fade, Scrim);
         Storyboard.SetTargetProperty(fade, "Opacity");
 
         var storyboard = new Storyboard();
         storyboard.Children.Add(slide);
         storyboard.Children.Add(fade);
-        if (completed is not null) storyboard.Completed += (_, _) => completed();
-        storyboard.Begin();
+        _animation = storyboard;
+        if (completed is not null) storyboard.Completed += (_, _) =>
+        {
+            if (!_disposed && ReferenceEquals(_animation, storyboard)) completed();
+        };
+        try { storyboard.Begin(); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            App.Services.Log.Append("[启动器] 抽屉动画不可用：" + ex.Message);
+            completed?.Invoke();
+        }
     }
 
     // ---------- 工具条 ----------
@@ -241,10 +271,17 @@ public sealed partial class OutputDrawer : UserControl
 
     private void CopyAll_Click(object sender, RoutedEventArgs e)
     {
-        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        package.SetText(App.Services.Log.SnapshotPlainText());
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-        _ = UiHelpers.FlashAsync(CopyStatusText, "已复制全部日志到剪贴板");
+        try
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(App.Services.Log.SnapshotPlainText());
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+            _ = UiHelpers.FlashAsync(CopyStatusText, "已复制全部日志到剪贴板");
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            _ = UiHelpers.FlashAsync(CopyStatusText, "复制失败：" + ex.Message);
+        }
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e) => App.Services.Log.Clear();
@@ -252,22 +289,23 @@ public sealed partial class OutputDrawer : UserControl
     private void OpenLogDir_Click(object sender, RoutedEventArgs e)
     {
         if (!UiHelpers.OpenFolder(App.Services.Log.LogDirectory))
-            _ = UiHelpers.FlashAsync(CopyStatusText, "日志目录不存在");
+            _ = UiHelpers.FlashAsync(CopyStatusText, "无法打开日志目录");
     }
 
     private async void AiAnalyze_Click(object sender, RoutedEventArgs e)
     {
-        // 先收起抽屉：AI 分析窗口是独立 Window，避免抽屉 Popup 与其抢层级
-        await CloseAsync();
-
+        if (_disposed || App.Services.ShutdownToken.IsCancellationRequested || !AiAnalyzeButton.IsEnabled) return;
         AiAnalyzeButton.IsEnabled = false;
         try
         {
-            await AiDiagnosticsEntry.OpenAsync(App.Window);
+            // 先收起抽屉：AI 分析窗口是独立 Window，避免抽屉 Popup 与其抢层级。
+            await CloseAsync();
+            if (!_disposed && !App.Services.ShutdownToken.IsCancellationRequested)
+                await AiDiagnosticsEntry.OpenAsync(App.Window);
         }
         finally
         {
-            AiAnalyzeButton.IsEnabled = true;
+            if (!_disposed && !App.Services.ShutdownToken.IsCancellationRequested) AiAnalyzeButton.IsEnabled = true;
         }
     }
 }

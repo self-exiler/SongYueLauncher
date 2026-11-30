@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.GUI.Helpers;
 
 namespace ComfyUiRocmLauncher.GUI.Views;
@@ -16,7 +17,10 @@ public sealed class AiAnalysisWindow : Window
 {
     public AiAnalysisWindow(AiAnalysisDialog content, string title)
     {
-        Title = title;
+        // Window.Title 与 TitleBar 都不在窗口的可视化树里，直接写入译文；其余内容交给
+        // 本窗口独立的 UiLocalizer 会话（随 Window.Closed 自动释放）。
+        var localizedTitle = Localizer.T(title);
+        Title = localizedTitle;
         ExtendsContentIntoTitleBar = true;
         SystemBackdrop = new MicaBackdrop();
 
@@ -24,17 +28,19 @@ public sealed class AiAnalysisWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var titleBar = new TitleBar { Title = title };
+        var titleBar = new TitleBar { Title = localizedTitle };
         var appIcon = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
         if (File.Exists(appIcon))
         {
             titleBar.IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(appIcon)) };
         }
         root.Children.Add(titleBar);
+        SetTitleBar(titleBar);
 
         Grid.SetRow(content, 1);
         root.Children.Add(content);
         Content = root;
+        UiLocalizer.Attach(this, root);
 
         AppWindow.Resize(new Windows.Graphics.SizeInt32(980, 720));
         if (File.Exists(appIcon)) AppWindow.SetIcon(appIcon);
@@ -48,14 +54,16 @@ public sealed class AiAnalysisWindow : Window
 
         // 主窗口关闭后独立窗口不会自动退出，进程会悬着；随主窗口一起关（顺带触发 Unloaded 取消分析）。
         App.Window.Closed += OnMainWindowClosed;
-        Closed += OnClosed;
+        Closed += (sender, args) =>
+        {
+            content.CancelPendingRequests();
+            App.Window.Closed -= OnMainWindowClosed;
+        };
 
         CenterOverMainWindow();
     }
 
     private void OnMainWindowClosed(object sender, WindowEventArgs args) => Close();
-
-    private void OnClosed(object sender, WindowEventArgs args) => App.Window.Closed -= OnMainWindowClosed;
 
     private void CenterOverMainWindow()
     {

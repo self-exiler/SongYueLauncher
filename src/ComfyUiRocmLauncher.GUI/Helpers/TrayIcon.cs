@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ComfyUiRocmLauncher.Core.Localization;
 
 namespace ComfyUiRocmLauncher.GUI.Helpers;
 
@@ -68,10 +69,11 @@ internal sealed class TrayIcon : IDisposable
         _proc = WndProc;
 
         _menu = CreatePopupMenu();
-        AppendMenu(_menu, MF_STRING, (IntPtr)MenuShow, "显示主窗口");
-        AppendMenu(_menu, MF_STRING, (IntPtr)MenuOutput, "任务输出");
+        // Win32 原生菜单不在 XAML 可视化树里，必须在这里显式翻译（中文模式原样返回）
+        AppendMenu(_menu, MF_STRING, (IntPtr)MenuShow, Localizer.T("显示主窗口"));
+        AppendMenu(_menu, MF_STRING, (IntPtr)MenuOutput, Localizer.T("任务输出"));
         AppendMenu(_menu, MF_SEPARATOR, IntPtr.Zero, null);
-        AppendMenu(_menu, MF_STRING, (IntPtr)MenuExit, "退出启动器");
+        AppendMenu(_menu, MF_STRING, (IntPtr)MenuExit, Localizer.T("退出启动器"));
 
         var size = GetSystemMetrics(SM_CXSMICON);
         _icon = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, size, size, LR_LOADFROMFILE);

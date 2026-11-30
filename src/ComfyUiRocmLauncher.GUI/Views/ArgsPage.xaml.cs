@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
-using CommunityToolkit.WinUI.Controls;
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -17,17 +17,18 @@ public sealed partial class ArgsPage : Page
     private readonly List<GroupUi> _groups = new();
     private bool _syncing;
     private bool _shellBuilt;
+    private bool _narrowRows;
     /// <summary>搜索同步时抑制手风琴互斥：搜索需要同时展开多个命中分组。</summary>
     private bool _suppressAccordion;
 
     /// <summary>
-    /// 一个参数分组的 UI 引用。分组外壳是 SettingsExpander（自带展开动画 / 悬停 / chevron），
-    /// 行控件由 BuildAllRowsAsync 在页面载入后渐进创建，直接作为 Expander 的 Items。
+    /// 分组用原生 Expander，参数行在页面载入后渐进构建到组内面板。
     /// </summary>
     private sealed class GroupUi(CliArgGroup definition)
     {
         public readonly CliArgGroup Definition = definition;
-        public SettingsExpander Expander = null!;
+        public Expander Expander = null!;
+        public readonly StackPanel Rows = new();
         /// <summary>分组头的右侧计数文本（N 启用 · M 项）。</summary>
         public TextBlock CountText = null!;
         public bool Built;
@@ -37,7 +38,7 @@ public sealed partial class ArgsPage : Page
 
     /// <summary>
     /// 一个参数行的 UI 引用（行网格 / 文本列 / 开关 / 取值控件）。
-    /// 行是 SettingsExpander 内容区里的「平底行」：无卡片边框，靠分隔线区隔（避免卡中卡）。
+    /// 行是 Expander 内容区里的「平底行」：无卡片边框，靠分隔线区隔。
     /// <c>Refresh</c> 是该行「把 Settings 写回控件」的唯一途径：构建控件时一并生成，
     /// 因此不必再靠 <c>Children[0] is ComboBox</c> 反推控件类型。
     /// 行网格与文本列一并缓存：窄窗口需要把这些元素从「左右两列」重排为「上下两行」。
@@ -50,6 +51,20 @@ public sealed partial class ArgsPage : Page
         InitializeComponent();
         // 窄窗口时参数行要重排为上下两行：监听内容区实际宽度，避免 300/220 固定列宽把行挤出可视区
         GroupsHost.SizeChanged += (_, _) => ApplyRowLayout();
+        SizeChanged += (_, e) =>
+        {
+            // 矮窗口让预览跟随分组滚动，否则固定页脚会挤掉整个参数列表。
+            if (e.NewSize.Height < 360 && PreviewCard.Parent == PageGrid)
+            {
+                PageGrid.Children.Remove(PreviewCard);
+                ScrollBody.Children.Add(PreviewCard);
+            }
+            else if (e.NewSize.Height >= 360 && PreviewCard.Parent == ScrollBody)
+            {
+                ScrollBody.Children.Remove(PreviewCard);
+                PageGrid.Children.Add(PreviewCard);
+            }
+        };
         Loaded += async (_, _) =>
         {
             if (_shellBuilt) { SyncControlsFromSettings(); return; } // 复用实例：只就地同步，不重建
@@ -61,7 +76,7 @@ public sealed partial class ArgsPage : Page
 
     private AppConfig Settings => App.Services.Settings;
 
-    /// <summary>轻量构建：只创建分组外壳（SettingsExpander 头部），行控件随后由 BuildAllRowsAsync 渐进生成。</summary>
+    /// <summary>先创建分组外壳，行控件随后渐进生成。</summary>
     private void BuildShell()
     {
         GroupsHost.Children.Clear();
@@ -78,16 +93,22 @@ public sealed partial class ArgsPage : Page
             var info = new GroupUi(group);
             info.CountText = new TextBlock { Style = (Style)Application.Current.Resources["SecondaryTextStyle"] };
 
-            info.Expander = new SettingsExpander
+            var header = new Grid { ColumnSpacing = 12 };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.Children.Add(new TextBlock { Text = group.Title, TextWrapping = TextWrapping.Wrap });
+            Grid.SetColumn(info.CountText, 1);
+            info.CountText.VerticalAlignment = VerticalAlignment.Center;
+            header.Children.Add(info.CountText);
+            info.Expander = new Expander
             {
-                Header = group.Title,
-                Content = info.CountText,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Header = header, Content = info.Rows, Padding = new Thickness(0),
+                Style = (Style)Application.Current.Resources["GalleryExpanderStyle"],
             };
 
             // 用户点开某组时收起其他组（手风琴：任何时刻最多一个分组展开）；
             // 搜索走 SetExpandedRaw 并以 _suppressAccordion 旁路本互斥
-            info.Expander.Expanded += (_, _) =>
+            info.Expander.Expanding += (_, _) =>
             {
                 if (_suppressAccordion) return;
                 foreach (var other in _groups)
@@ -113,13 +134,12 @@ public sealed partial class ArgsPage : Page
 
     /// <summary>
     /// 渐进式创建全部分组行：每组构建后让出 UI 线程，避免一次性创建 110 行卡顿（NFR-1）。
-    /// 行不再「首次展开时懒建」——Expander 内容区折叠时不测量，懒建会撞上 ItemsRepeater
-    /// 对 Items 的一次性物化（详见 EnsureBodyBuilt 注释），展开即空组。
     /// </summary>
     private async Task BuildAllRowsAsync()
     {
         foreach (var group in _groups)
         {
+            if (App.Services.ShutdownToken.IsCancellationRequested) return;
             EnsureBodyBuilt(group);
             await Task.Yield(); // DispatcherQueue 同步上下文保证回到 UI 线程继续
         }
@@ -134,26 +154,18 @@ public sealed partial class ArgsPage : Page
     }
 
     /// <summary>
-    /// 创建该组的行控件（平底行 + 行间分隔线，整批替换进 Expander.Items）。
-    /// 必须「先建好、再整体替换 Items 引用」而不是逐项 Add：SettingsExpander.Items 是普通
-    /// List&lt;object&gt;（无 INotifyCollectionChanged），模板里的 ItemsRepeater 只在 Items
-    /// 属性变更时重挂数据源，对空列表物化之后 Add 的行永远不会出现——启动时 BuildShell 先
-    /// 把自动展开组 IsExpanded=true，BuildAllRowsAsync 逐帧建行若被布局测量抢跑，该组就
-    /// 永久展开为空（表现为"某分组点不开"，且随启用参数所在组漂移：精度 → 设备）。
-    /// 整批替换后两种时序都正确：模板未套用则 OnApplyTemplate 直接拿到满列表；
-    /// 已套用（甚至已物化空列表）则 DP 变更重置 ItemsSource，下次测量重新物化。
+    /// 创建该组的行控件（平底行 + 行间分隔线）。
     /// </summary>
     private void EnsureBodyBuilt(GroupUi group)
     {
         if (group.Built) return;
         group.Built = true;
-        var items = new List<object>(group.Definition.Args.Count * 2);
+        var items = group.Rows.Children;
         for (var i = 0; i < group.Definition.Args.Count; i++)
         {
             if (i > 0) items.Add(new Border { Style = (Style)Application.Current.Resources["CardDividerStyle"] });
             items.Add(BuildRow(group.Definition.Args[i]));
         }
-        group.Expander.Items = items;
     }
 
     /// <summary>组头计数：N 启用 · M 项（计数放右侧 Content，不混进标题文本）。</summary>
@@ -164,8 +176,7 @@ public sealed partial class ArgsPage : Page
             var on = g.ArgNames.Count(n => Settings.Args.IsEnabled(n));
             var text = on > 0 ? $"{on} 启用 · {g.ArgNames.Count} 项" : $"{g.ArgNames.Count} 项";
             g.CountText.Text = text;
-            // Expander 的 Header 是纯标题字符串：自动化名称补上完整语义（含计数）
-            AutomationProperties.SetName(g.Expander, $"{g.Definition.Title}（{text}）");
+            AutomationProperties.SetName(g.Expander, $"{Localizer.T(g.Definition.Title)} · {Localizer.T(text)}");
         }
     }
 
@@ -189,24 +200,19 @@ public sealed partial class ArgsPage : Page
                 var closed = _catalog.EnforceMutex(Settings.Args, arg.Name);
                 foreach (var name in closed)
                 {
-                    if (_rows.TryGetValue(name, out var peer)) peer.Toggle.IsOn = false;
+                    if (!_rows.TryGetValue(name, out var peer)) continue;
+                    peer.Toggle.IsOn = false;
+                    SyncControlState(name);
                 }
             }
             SyncControlState(arg.Name);
         });
 
-        var nameText = new TextBlock { FontFamily = ThemeHelper.Mono };
-        nameText.Inlines.Add(new Run
-        {
-            Text = "--" + arg.Name,
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
-        });
+        var nameText = new TextBlock { FontFamily = ThemeHelper.Mono, Text = "--" + arg.Name, TextWrapping = TextWrapping.Wrap };
         var descText = new TextBlock
         {
             Text = arg.Description + (arg.Mutex.HasValue ? $" · 互斥组 {arg.Mutex}" : string.Empty),
-            FontSize = 12,
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
         };
 
         var textColumn = new StackPanel { Spacing = 2 };
@@ -217,18 +223,18 @@ public sealed partial class ArgsPage : Page
         if (control is not null)
         {
             control.HorizontalAlignment = HorizontalAlignment.Stretch;
-            control.MaxWidth = 460;
+            control.MaxWidth = (double)Application.Current.Resources["GalleryFieldMaxWidth"];
             AutomationProperties.SetName(control, $"--{arg.Name} 取值");
         }
 
         // 设置应用行布局：宽窗口「左侧参数名 + 说明，右侧取值控件与启用开关」；
         // 窄窗口由 ApplyRowLayout 重排为上下两段，不再依赖 300/220 固定列宽。
-        // 行是 Expander 内容区里的平底行（无卡片边框），行内边距与最小行高交给 SettingsRowStyle（16,12 / 48）。
+        // 行是 Expander 内容区里的平底行，复用 Gallery 行间距。
         // Tag 记参数名：搜索过滤时靠它同步「行 + 前置换行分隔线」的可见性。
         var grid = new Grid
         {
             ColumnSpacing = 12,
-            Style = (Style)Application.Current.Resources["SettingsRowStyle"],
+            Style = (Style)Application.Current.Resources["GalleryRowStyle"],
             Tag = arg.Name,
         };
 
@@ -236,8 +242,9 @@ public sealed partial class ArgsPage : Page
         if (control is not null) grid.Children.Add(control);
         grid.Children.Add(toggle);
 
-        _rows[arg.Name] = new RowUi(grid, textColumn, toggle, control, refresh);
-        ApplyRowLayout();
+        var row = new RowUi(grid, textColumn, toggle, control, refresh);
+        _rows[arg.Name] = row;
+        ApplyRowLayout(row, _narrowRows);
         SyncControlState(arg.Name);
         return grid;
     }
@@ -250,6 +257,8 @@ public sealed partial class ArgsPage : Page
     {
         // GroupsHost 位于 ScrollViewer 内，其 ActualWidth 即行可用宽度（已扣除页面边距与滚动条）
         var narrow = GroupsHost.ActualWidth > 0 && GroupsHost.ActualWidth < 640;
+        if (narrow == _narrowRows) return;
+        _narrowRows = narrow;
         foreach (var row in _rows.Values) ApplyRowLayout(row, narrow);
     }
 
@@ -321,8 +330,11 @@ public sealed partial class ArgsPage : Page
     /// </summary>
     private void Commit(Action apply)
     {
-        if (_syncing) return;
-        apply();
+        if (_syncing || App.Services.ShutdownToken.IsCancellationRequested) return;
+        // 互斥联动等程序化赋值不是新的用户操作，只提交和保存一次。
+        _syncing = true;
+        try { apply(); }
+        finally { _syncing = false; }
         App.Services.Save();
         UpdatePreview();
     }
@@ -339,7 +351,7 @@ public sealed partial class ArgsPage : Page
 
     /// <summary>
     /// 真正禁用取值控件：Control 直接置 IsEnabled=false（键盘焦点与自动化状态同步）；
-    /// 组合控件（如「下拉 + 路径框」的 StackPanel）递归禁用其中的控件，容器本身再灰显并停止命中。
+    /// 组合控件递归禁用其中的控件，容器本身再灰显并停止命中。
     /// </summary>
     private static void SetControlEnabled(FrameworkElement? element, bool enabled)
     {
@@ -454,19 +466,12 @@ public sealed partial class ArgsPage : Page
                 var addBtn = new Button { Content = "添加文件…", MinWidth = 96, Margin = new Thickness(0, 4, 0, 0) };
                 addBtn.Click += async (_, _) =>
                 {
-                    var picker = new Windows.Storage.Pickers.FileOpenPicker
-                    {
-                        SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
-                    };
-                    picker.FileTypeFilter.Add(".yaml");
-                    picker.FileTypeFilter.Add(".yml");
-                    WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
-                    var file = await picker.PickSingleFileAsync();
-                    if (file is null) return;
+                    var path = await UiHelpers.PickFileAsync(".yaml", ".yml");
+                    if (path is null || !IsLoaded) return;
                     var lines = box.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                         .Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-                    if (!lines.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
-                        box.Text = string.Join(Environment.NewLine, lines.Append(file.Path));
+                    if (!lines.Contains(path, StringComparer.OrdinalIgnoreCase))
+                        box.Text = string.Join(Environment.NewLine, lines.Append(path));
                 };
 
                 var listStack = new StackPanel();
@@ -487,17 +492,15 @@ public sealed partial class ArgsPage : Page
                 var browse = new Button { Content = "浏览…", MinWidth = 84, VerticalAlignment = VerticalAlignment.Center };
                 browse.Click += async (_, _) =>
                 {
-                    var picker = new Windows.Storage.Pickers.FolderPicker
-                    {
-                        SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder,
-                    };
-                    picker.FileTypeFilter.Add("*");
-                    WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
-                    var folder = await picker.PickSingleFolderAsync();
-                    if (folder is not null) box.Text = folder.Path;
+                    var path = await UiHelpers.PickFolderAsync();
+                    if (path is not null && IsLoaded) box.Text = path;
                 };
 
-                var rowPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                // Star 列约束长路径的测量，不能用横向 StackPanel（会按无限宽度测量文本框）。
+                var rowPanel = new Grid { ColumnSpacing = 8 };
+                rowPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetColumn(browse, 1);
                 rowPanel.Children.Add(box);
                 rowPanel.Children.Add(browse);
 
@@ -591,7 +594,7 @@ public sealed partial class ArgsPage : Page
     /// </summary>
     private static void SyncRowVisibility(GroupUi group, Func<string, bool>? match)
     {
-        var items = group.Expander.Items.OfType<FrameworkElement>().ToList();
+        var items = group.Rows.Children;
         var seenVisible = false;
         for (var i = 0; i < items.Count; i++)
         {
@@ -605,7 +608,7 @@ public sealed partial class ArgsPage : Page
             if (items[i] is Border divider)
             {
                 var nextVisible = i + 1 < items.Count && items[i + 1] is Grid next
-                    && next.Visibility == Visibility.Visible;
+                    && next.Tag is string nextName && (match is null || match(nextName));
                 divider.Visibility = seenVisible && nextVisible ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -627,17 +630,13 @@ public sealed partial class ArgsPage : Page
         _syncing = true;
         try
         {
-            // 先全量熄灭再按配置点亮：模板应用（全量替换）后，「之前启用、新配置里没有」的参数
-            // 不在 Enabled 里——只遍历 Enabled 会漏掉它们，开关残留 ON 而预览没有它，
-            // 用户再碰一下就把被模板禁掉的参数悄悄重新启用（审查 GUI-2）
-            foreach (var row in _rows.Values)
-                if (row.Toggle.IsOn) row.Toggle.IsOn = false; // 事件被抑制，Enabled 稍后整体覆盖
-            foreach (var name in Settings.Args.Enabled)
-                if (_rows.TryGetValue(name, out var row) && !row.Toggle.IsOn)
-                    row.Toggle.IsOn = true;
-
-            // 未展开的组无需处理：展开时按其时的 Settings 创建
-            foreach (var row in _rows.Values) row.Refresh();
+            // 遍历全部已构建行，模板禁掉的参数也要同步开关和取值控件的禁用态。
+            foreach (var (name, row) in _rows)
+            {
+                row.Toggle.IsOn = Settings.Args.IsEnabled(name);
+                row.Refresh();
+                SetControlEnabled(row.Control, row.Toggle.IsOn);
+            }
             ExtraArgsBox.Text = Settings.ExtraArgs;
         }
         finally { _syncing = false; }

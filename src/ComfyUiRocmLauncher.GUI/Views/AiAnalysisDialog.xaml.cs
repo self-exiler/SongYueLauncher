@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using CommunityToolkit.WinUI.Controls;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.GUI.Helpers;
 using Microsoft.UI.Dispatching;
@@ -11,8 +10,7 @@ using Microsoft.UI.Xaml.Media;
 namespace ComfyUiRocmLauncher.GUI.Views;
 
 /// <summary>
-/// AI 智能分析窗口内容（SRS v3.5 FR-5.6~5.13，Windows Settings 风格 v2.1）：
-/// 顶部 SettingsCard 模型卡 + 左「问题日志」分组卡（底部横排发送/重新抓取）+ 右「分析回答」卡（标题行复制）+ 底部状态行。
+/// AI 智能分析窗口内容（SRS FR-5.6~5.13）：模型选择、问题日志、分析回答与状态行。
 /// 左栏为指纹归并后的分组视图（FR-5.11，替代旧可编辑预览框）；发送 / 取消 / 复制 / 重新抓取全部内聚在本控件；
 /// 正文增量进回答区，工具/思考状态只进底部状态栏。由 <see cref="AiAnalysisWindow"/> 承载，关闭走标题栏 X。
 /// </summary>
@@ -24,8 +22,12 @@ public sealed partial class AiAnalysisDialog : UserControl
     private readonly ObservableCollection<AiModelOption> _models = new();
     private readonly DispatcherQueue _queue;
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _modelCts;
+    private AiApiSettingsDialog? _settingsDialog;
+    private bool _closed;
     private bool _answering;
     private bool _streaming;
+    private bool _deltaQueued;
     private string _lastAnswer = string.Empty;
     private readonly System.Text.StringBuilder _answerChunks = new();
     private ErrorLogExtraction _extraction = new([], 0, false);
@@ -36,13 +38,23 @@ public sealed partial class AiAnalysisDialog : UserControl
     public AiAnalysisDialog()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => AnalysisLayout.Padding = ThemeHelper.PagePadding(e.NewSize.Width);
         _client = App.Services.Ai;
         _queue = DispatcherQueue.GetForCurrentThread();
         ModelCombo.ItemsSource = _models;
         AnswerMarkdown.Text = "配置 API 并选择模型后点击「发送分析」。";
-        Loaded += (_, _) => _ = LoadModelsAsync();
-        // 宿主窗口被 X 关闭时取消进行中的分析，别让请求白跑
-        Unloaded += (_, _) => _cts?.Cancel();
+        Loaded += async (_, _) => await LoadModelsAsync();
+        Unloaded += (_, _) => CancelPendingRequests();
+    }
+
+    /// <summary>宿主关闭时一起取消分析、模型列表与连接测试；请求各自在 finally 释放令牌源。</summary>
+    internal void CancelPendingRequests()
+    {
+        if (_closed) return;
+        _closed = true;
+        _cts?.Cancel();
+        _modelCts?.Cancel();
+        _settingsDialog?.Close();
     }
 
     /// <summary>抓取到的错误材料以分组卡片形式填入左栏（FR-5.11）；每卡带「发送」勾选，默认解释器/error 勾选、warning 不勾。</summary>
@@ -90,11 +102,13 @@ public sealed partial class AiAnalysisDialog : UserControl
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
+        if (_closed) return;
         if (_answering)
         {
             _cts?.Cancel();
             return;
         }
+        if (_modelCts is not null || _settingsDialog is not null) return;
 
         if (!App.Services.Settings.AiApi.IsConfigured)
         {
@@ -108,9 +122,6 @@ public sealed partial class AiAnalysisDialog : UserControl
             SetStatus("请先选择一个 AI 模型。", StatusKind.Err);
             return;
         }
-        App.Services.Settings.AiApi.Model = model.Id;
-        App.Services.Save();
-
         if (_extraction.Groups.Count == 0)
         {
             SetStatus("没有可发送的错误材料，请先在日志中制造一次报错或点击「重新抓取」。", StatusKind.Err);
@@ -128,31 +139,41 @@ public sealed partial class AiAnalysisDialog : UserControl
             return;
         }
 
-        SetAnswering(true);
+        App.Services.Settings.AiApi.Model = model.Id;
+        App.Services.Save();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(App.Services.ShutdownToken);
+        lock (_answerChunks)
+        {
+            _cts = cts;
+            _answerChunks.Clear();
+            _deltaQueued = false;
+        }
         SetAnswerText(string.Empty);
         _lastAnswer = string.Empty;
-        _answerChunks.Clear();
         _streaming = false;
+        SetAnswering(true);
         SetStatus($"已提交 {selected.Count} 组给 {model.Id}，正在等待模型回应…", StatusKind.Busy);
 
-        _cts = new CancellationTokenSource();
         try
         {
             // 故意不 ConfigureAwait(false)：WinUI 3 在 UI 线程装了 DispatcherQueueSynchronizationContext，
             // 恢复点回到 UI 线程，后面就能直接改控件。后台线程的回调（OnDelta/OnStatus）仍自己 Enqueue。
-            await RunAnalysisAsync(_extraction with { Groups = selected }, model.Id, _cts.Token);
+            await RunAnalysisAsync(_extraction with { Groups = selected }, model.Id, cts);
         }
         finally
         {
-            var cts = _cts;
-            _cts = null;
-            SetAnswering(false);
-            cts?.Dispose();
+            lock (_answerChunks)
+            {
+                if (ReferenceEquals(_cts, cts)) _cts = null;
+            }
+            if (!_closed) SetAnswering(false);
+            else _answering = false;
         }
     }
 
-    private async Task RunAnalysisAsync(ErrorLogExtraction extraction, string modelId, CancellationToken cancellationToken)
+    private async Task RunAnalysisAsync(ErrorLogExtraction extraction, string modelId, CancellationTokenSource cts)
     {
+        var cancellationToken = cts.Token;
         try
         {
             var answer = await _client.AskAsync(
@@ -160,40 +181,43 @@ public sealed partial class AiAnalysisDialog : UserControl
                 modelId,
                 App.Services.Settings.ComfyUiDir,
                 App.Services.Settings.PythonExe,
-                OnDelta,
-                OnStatus,
+                chunk => OnDelta(chunk, cts),
+                message => OnStatus(message, cts),
                 cancellationToken);
 
+            if (!IsCurrentAnalysis(cts)) return;
             if (cancellationToken.IsCancellationRequested)
             {
                 ShowCancelledWithPartial();
             }
-            else if (answer.Success)
-            {
-                SetAnswerText(answer.Text);
-                _lastAnswer = answer.Text;
-                SetStatus("分析完成，可点击「复制回答」保存。", StatusKind.Ok);
-            }
             else
             {
                 SetAnswerText(answer.Text);
-                SetStatus("分析失败，请检查 API 地址 / Key / 模型配置或更换模型后重试。", StatusKind.Err);
+                _lastAnswer = answer.Text;
+                SetStatus(answer.Success
+                    ? "分析完成，可点击「复制回答」保存。"
+                    : "分析失败，请检查 API 地址 / Key / 模型配置或更换模型后重试。",
+                    answer.Success ? StatusKind.Ok : StatusKind.Err);
             }
         }
         catch (OperationCanceledException)
         {
-            ShowCancelledWithPartial();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException)
-        {
-            SetAnswerText(ex.Message);
-            SetStatus("调用 AI API 出错。", StatusKind.Err);
+            if (IsCurrentAnalysis(cts)) ShowCancelledWithPartial();
         }
         catch (Exception ex)
         {
-            SetAnswerText(ex.Message);
-            SetStatus("调用 AI API 发生未预期错误。", StatusKind.Err);
+            if (!IsCurrentAnalysis(cts)) return;
+            _lastAnswer = PartialAnswer();
+            SetAnswerText(_lastAnswer.Length > 0 ? _lastAnswer + "\n\n" + ex.Message : ex.Message);
+            SetStatus("调用 AI API 出错。", StatusKind.Err);
         }
+    }
+
+    private bool IsCurrentAnalysis(CancellationTokenSource cts) => !_closed && ReferenceEquals(_cts, cts);
+
+    private string PartialAnswer()
+    {
+        lock (_answerChunks) return _answerChunks.ToString();
     }
 
     private void SetAnswerText(string text) => AnswerMarkdown.Text = text;
@@ -201,7 +225,8 @@ public sealed partial class AiAnalysisDialog : UserControl
     /// <summary>取消时保留已流式显示的半截回答，只追加取消标记（tmp#16），不再整段覆盖。</summary>
     private void ShowCancelledWithPartial()
     {
-        var partial = _answerChunks.ToString();
+        var partial = PartialAnswer();
+        _lastAnswer = partial;
         SetAnswerText(partial.Length > 0 ? partial + "\n\n（已取消本次分析）" : "已取消本次分析。");
         SetStatus("已取消。", StatusKind.Err);
     }
@@ -209,41 +234,65 @@ public sealed partial class AiAnalysisDialog : UserControl
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         if (_lastAnswer.Length == 0) return;
-        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        package.SetText(_lastAnswer);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-        SetStatus("已复制回答到剪贴板。", StatusKind.Ok);
+        try
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(_lastAnswer);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+            SetStatus("已复制回答到剪贴板。", StatusKind.Ok);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            SetStatus("复制失败：" + ex.Message, StatusKind.Err);
+        }
     }
 
-    private void OnDelta(string chunk)
+    private void OnDelta(string chunk, CancellationTokenSource cts)
     {
-        _queue.TryEnqueue(() =>
+        // 先在回调线程累计，取消/完成不依赖 UI 队列是否已冲刷；每次最多排一个渲染回调。
+        lock (_answerChunks)
         {
-            if (!_answering) return;
-            _streaming = true;
+            if (!ReferenceEquals(_cts, cts)) return;
             _answerChunks.Append(chunk);
-            var text = _answerChunks.ToString();
+            if (_deltaQueued) return;
+            _deltaQueued = true;
+        }
+        if (_queue.TryEnqueue(() =>
+        {
+            if (!IsCurrentAnalysis(cts) || !_answering) return;
+            string text;
+            lock (_answerChunks)
+            {
+                _deltaQueued = false;
+                text = _answerChunks.ToString();
+            }
+            _streaming = true;
             SetAnswerText(text);
             _lastAnswer = text;
             AnswerScroll.ChangeView(null, double.MaxValue, null);
-        });
+        })) return;
+        lock (_answerChunks)
+        {
+            if (ReferenceEquals(_cts, cts)) _deltaQueued = false;
+        }
     }
 
-    private void OnStatus(string message)
+    private void OnStatus(string message, CancellationTokenSource cts)
     {
         // 进度提示只进底部状态栏——写进回答区会覆盖已流式出现的正文，看起来像永远卡「处理中」
         _queue.TryEnqueue(() =>
         {
-            if (_answering && !_streaming) SetStatus(message, StatusKind.Busy);
+            if (IsCurrentAnalysis(cts) && _answering && !_streaming) SetStatus(message, StatusKind.Busy);
         });
     }
 
     private void SetAnswering(bool answering)
     {
         _answering = answering;
-        ModelCombo.IsEnabled = !answering;
-        ApiSettingsButton.IsEnabled = !answering;
+        ModelCombo.IsEnabled = !answering && _modelCts is null;
+        ApiSettingsButton.IsEnabled = !answering && _settingsDialog is null;
         RecaptureButton.IsEnabled = !answering;
+        SendButton.IsEnabled = answering || (_modelCts is null && _settingsDialog is null);
         SendButtonText.Text = answering ? "取消分析" : "发送分析";
         CopyButton.IsEnabled = !answering && _lastAnswer.Length > 0;
     }
@@ -264,30 +313,50 @@ public sealed partial class AiAnalysisDialog : UserControl
     /// <summary>模型卡按钮改为 API 配置页入口（FR-5.13）；保存成功后自动刷新模型下拉。</summary>
     private async void ApiSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (_answering) return;
+        if (_closed || _answering || _settingsDialog is not null) return;
+        var wasLoading = _modelCts is not null;
+        _modelCts?.Cancel();
         var dialog = new AiApiSettingsDialog(XamlRoot);
-        await dialog.ShowAsync();
-        if (dialog.Saved) await LoadModelsAsync();
+        _settingsDialog = dialog;
+        SetAnswering(false);
+        try { await dialog.ShowAsync(); }
+        catch (Exception ex)
+        {
+            if (!_closed) SetStatus("无法打开 API 设置：" + ex.Message, StatusKind.Err);
+        }
+        finally
+        {
+            if (ReferenceEquals(_settingsDialog, dialog)) _settingsDialog = null;
+            if (!_closed) SetAnswering(false);
+        }
+        if (!_closed && (dialog.Saved || wasLoading)) await LoadModelsAsync();
     }
 
     private async Task LoadModelsAsync()
     {
-        if (_answering) return;
+        if (_closed || _answering) return;
+        _modelCts?.Cancel();
+        _modelCts = null;
         var cfg = App.Services.Settings.AiApi;
         if (!cfg.IsConfigured)
         {
             _models.Clear();
             ModelCombo.PlaceholderText = "尚未配置 API";
             SetStatus("尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。", StatusKind.Err);
+            SetAnswering(false);
             return;
         }
 
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(App.Services.ShutdownToken);
+        _modelCts = cts;
+        _models.Clear();
         ModelCombo.IsEnabled = false;
+        SendButton.IsEnabled = false;
         SetStatus("正在读取 API 模型…", StatusKind.Busy);
         try
         {
-            var models = await _client.ListModelsAsync();
-            _models.Clear();
+            var models = await _client.ListModelsAsync(cts.Token);
+            if (_closed || cts.IsCancellationRequested || !ReferenceEquals(_modelCts, cts)) return;
             foreach (var m in models) _models.Add(m);
             if (_models.Count == 0)
             {
@@ -303,18 +372,22 @@ public sealed partial class AiAnalysisDialog : UserControl
             App.Services.Save();
             SetStatus($"共读取到 {_models.Count} 个模型。", StatusKind.Ok);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Text.Json.JsonException
-            or HttpRequestException or TaskCanceledException)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (Exception ex)
         {
+            if (_closed || !ReferenceEquals(_modelCts, cts)) return;
             _models.Clear();
             ModelCombo.PlaceholderText = "模型读取失败";
-            // 401/404/超时/非 JSON 都要落到状态栏，否则 `_ =` 火后不管会永久停在「正在读取…」（审查 #12d）
-            var reason = ex is TaskCanceledException ? "读取模型超时（API 无响应）" : ex.Message;
+            var reason = ex is OperationCanceledException ? "读取模型超时（API 无响应）" : ex.Message;
             SetStatus($"模型读取失败：{reason}", StatusKind.Err);
         }
         finally
         {
-            ModelCombo.IsEnabled = !_answering;
+            if (ReferenceEquals(_modelCts, cts))
+            {
+                _modelCts = null;
+                if (!_closed) SetAnswering(_answering);
+            }
         }
     }
 
@@ -322,9 +395,8 @@ public sealed partial class AiAnalysisDialog : UserControl
 
     // ---------- 分组卡片（FR-5.11） ----------
 
-    /// <summary>构建一张分组卡（SettingsExpander）：头部为「类别徽章 + 归一化标题」，右侧 Content 为「计数/行号 + 发送勾选」，
-    /// 展开内容为代表块原文。默认勾选策略与提示词分节一致——解释器与 error 是根因材料（勾选），warning 是背景信号（不勾）。</summary>
-    private (SettingsExpander Card, CheckBox Send) BuildGroupCard(ErrorGroupView group)
+    /// <summary>分组可展开查看原文；发送勾选独立于展开状态，始终可操作。</summary>
+    private (Grid Card, CheckBox Send) BuildGroupCard(ErrorGroupView group)
     {
         var (label, brushKey) = group.Kind switch
         {
@@ -336,7 +408,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         var send = new CheckBox
         {
             IsChecked = group.Kind != ErrorGroupKind.Warning,
-            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 0, VerticalAlignment = VerticalAlignment.Top,
         };
         // 复选框只有 ToolTip 时读屏读不到用途与对象，补自动化名称
         AutomationProperties.SetName(send, $"发送分组「{group.Title}」给 AI");
@@ -344,47 +416,24 @@ public sealed partial class AiAnalysisDialog : UserControl
         send.Checked += (_, _) => UpdateSummary();
         send.Unchecked += (_, _) => UpdateSummary();
 
-        // 头部左侧：徽章 + 归一化标题；徽章底色取状态色淡底、文字恒为正文色
-        // （此前固定白字配 caution 黄底在浅色主题下不可读）
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        header.Children.Add(new Border
-        {
-            Background = ThemeHelper.Tint(brushKey, 0.25),
-            CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(6, 1, 6, 2),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = label,
-                // Segoe 可读下限 12：徽章字号不小于正文字阶
-                FontSize = 12,
-                Foreground = ThemeHelper.Brush("TextFillColorPrimaryBrush"),
-            },
-        });
+        var header = new StackPanel { Spacing = 4 };
+        header.Children.Add(new TextBlock { Text = label, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(brushKey) });
         header.Children.Add(new TextBlock
         {
             Text = group.Title,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 300,
             VerticalAlignment = VerticalAlignment.Center,
         });
-
-        // 头部右侧（SettingsExpander.Content）：计数/行号 + 发送勾选——开关类控件在设置卡里恒居右
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        right.Children.Add(new TextBlock
+        header.Children.Add(new TextBlock
         {
             Text = group.Count > 1 ? $"×{group.Count} · 第 {group.FirstLine + 1}~{group.LastLine + 1} 行" : $"第 {group.FirstLine + 1} 行",
             Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
             VerticalAlignment = VerticalAlignment.Center,
         });
-        right.Children.Add(send);
-
-        var body = new Border
+        var expander = new Expander
         {
-            // 显式 Style 让 SettingsExpander 的 ItemContainerStyleSelector 跳过本元素
-            //（其默认项样式 TargetType=SettingsCard，套到 Border 上类型不匹配）
-            Style = (Style)Resources["GroupBodyStyle"],
-            Child = new ScrollViewer
+            Header = header, Style = (Style)Application.Current.Resources["GalleryExpanderStyle"],
+            Content = new ScrollViewer
             {
                 MaxHeight = 220,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -399,15 +448,12 @@ public sealed partial class AiAnalysisDialog : UserControl
             },
         };
 
-        // Items 必须构造时一次性赋值：SettingsExpander.Items 是无通知的 List<object>，
-        // 模板内 ItemsRepeater 只在 Items 属性变更时重挂数据源，事后 Add 不生效（ArgsPage 同款坑）
-        var card = new SettingsExpander
-        {
-            Header = header,
-            Content = right,
-            Items = new List<object> { body },
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
+        var card = new Grid { ColumnSpacing = 8 };
+        card.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(expander, 1);
+        card.Children.Add(send);
+        card.Children.Add(expander);
         return (card, send);
     }
 }

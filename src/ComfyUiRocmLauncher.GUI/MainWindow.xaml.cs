@@ -3,8 +3,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 using Microsoft.UI.Windowing;
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -14,12 +15,13 @@ namespace ComfyUiRocmLauncher.GUI;
 
 public sealed partial class MainWindow : Window
 {
-    /// <summary>页面实例缓存：导航只复用，避免 ArgsPage 每次导航重建 110 组控件（NFR-1）。</summary>
-    private readonly Dictionary<Type, Page> _pageCache = new();
+    private GalleryPageInfo _page = GalleryPageInfo.Home;
 
     public MainWindow()
     {
         InitializeComponent();
+        // Window.Title 不在可视化树里（任务栏/Alt-Tab 显示），单独翻译一次
+        Title = Localizer.T(Title);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
@@ -46,26 +48,29 @@ public sealed partial class MainWindow : Window
         }
 
         RestoreWindowState();
-        // 启动恒为主页（FR-9.3 改版）：不记忆上次页面。构造期给 SelectedItem 赋值不保证触发
-        // SelectionChanged（ItemsRepeater 未就绪），因此高亮与导航都显式做一遍
-        NavView.SelectedItem = NavView.MenuItems[0];
-        NavigateToTag("HomePage");
-        // 除显示模式事件外，尺寸变化也同步一次：最大化/还原这类路径下更稳，保证回到展开态一定重新打开面板
-        NavView.SizeChanged += (_, _) =>
+        foreach (var page in GalleryPageInfo.All)
         {
-            SyncPaneToggleVisibility();
-            if (_drawerOpen) PositionOutputDrawer();
-        };
-        SyncPaneToggleVisibility();
+            if (page == GalleryPageInfo.Features[0])
+                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = Localizer.T("启动器工具") });
+            NavView.MenuItems.Add(new NavigationViewItem
+            {
+                Content = page.Title, Icon = new FontIcon { Glyph = page.Glyph }, Tag = page,
+            });
+        }
+        NavigateTo(GalleryPageInfo.Home);
+        NavView.SizeChanged += (_, _) => { if (_drawerOpen) PositionOutputDrawer(); };
         RefreshHeader();
 
         AppWindow.Closing += OnAppWindowClosing;
+        Closed += OnClosed;
         App.Services.StateChanged += OnAppStateChanged;
         App.Services.Log.LineAppended += OnLogLineAppended;
         OutputDrawer.Dismissed += OnOutputDrawerDismissed;
         RegisterDrawerAccelerators();
         InitTray();
-        _ = RefreshVersionFromGitAsync();
+        // 英文界面：挂上显示层翻译（中文模式为空操作）。放在构造末尾，此时 XAML 树、
+        // 主页实例、输出抽屉都已创建，首次 Refresh 能一次覆盖全部静态文案。
+        UiLocalizer.Attach(this, RootLayout);
     }
 
     /// <summary>Esc 只收抽屉（Ctrl+` 走 RootLayout.KeyDown：反引号不是 VirtualKey 枚举值）。</summary>
@@ -89,13 +94,6 @@ public sealed partial class MainWindow : Window
 
         e.Handled = true;
         ToggleOutputDrawer();
-    }
-
-    /// <summary>标题栏版本徽章读取本地 git HEAD（FR-1.3），外部 pull 后也能显示真实版本。</summary>
-    private async Task RefreshVersionFromGitAsync()
-    {
-        if (await App.Services.RefreshVersionFromGitAsync() is not null)
-            DispatcherQueue.TryEnqueue(RefreshHeader);
     }
 
     // ---------- 窗口尺寸 / 位置记忆（FR-9） ----------
@@ -149,28 +147,34 @@ public sealed partial class MainWindow : Window
         cfg.WindowHeight = size.Height;
     }
 
-    /// <summary>关闭确认状态机：弹窗期间取消关闭，用户选择“结束 Python 并关闭”后放行。</summary>
-    private bool _closeAfterKill;
+    /// <summary>确认与清理期间拦截重入；只有清理成功后才允许最终关闭。</summary>
+    private bool _closing;
+    private bool _allowClose;
+    private bool _closed;
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         // 无论最终是否关闭，先立即落盘窗口状态与待写配置。
         CaptureWindowState();
         App.Services.FlushSave();
-        if (_closeAfterKill) return;
+        if (_allowClose) return;
+        if (_closing) { args.Cancel = true; return; }
 
         var leftovers = FindLeftoverPython();
-        if (leftovers.Length == 0 && App.Services.State == LaunchState.Idle) return;
+        var count = leftovers.Length;
+        foreach (var process in leftovers) process.Dispose(); // 只取数量，不能把句柄留到确认框关闭后。
+        if (count == 0 && App.Services.State == LaunchState.Idle && !App.Services.Tasks.IsBusy) return;
 
+        args.Cancel = true;
         var xamlRoot = (Content as FrameworkElement)?.XamlRoot;
         if (xamlRoot is null)
         {
-            // 拿不到 XamlRoot（理论上不发生）就无法弹窗：按直接关闭处理，不再拦截
+            App.Services.Log.Append("[启动器] 窗口尚未就绪，无法确认结束任务，请稍后重试关闭");
             return;
         }
 
-        args.Cancel = true;
-        _ = ShowCloseWarningAsync(xamlRoot, leftovers);
+        _closing = true;
+        _ = ShowCloseWarningAsync(xamlRoot, count);
     }
 
     /// <summary>
@@ -182,53 +186,81 @@ public sealed partial class MainWindow : Window
         var pythonExe = App.Services.Settings.PythonExe;
         if (string.IsNullOrWhiteSpace(pythonExe)) return [];
 
-        var venvRoot = LaunchEnvBuilder.VenvDirFrom(pythonExe);
-        // venv 布局守卫：解释器不在 <root>\Scripts\python.exe 时两级父目录不是 venv 根
-        // （系统 Python 会推出盘根），按前缀匹配会误杀整个盘符下的 python 进程
-        if (!File.Exists(Path.Combine(venvRoot, "Scripts", "python.exe"))) return [];
-        return ProcessService.FindPythonProcesses(venvRoot);
+        try
+        {
+            var venvRoot = LaunchEnvBuilder.VenvDirFrom(pythonExe);
+            // 系统 Python 的两级父目录可能是盘根，必须验证 venv 布局，不能按盘根前缀误杀。
+            if (!File.Exists(Path.Combine(venvRoot, "Scripts", "python.exe"))) return [];
+            return ProcessService.FindPythonProcesses(venvRoot);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            App.Services.Log.Append($"[启动器] 警告：无法检查 Python 残留进程：{ex.Message}");
+            return [];
+        }
     }
 
-    private async Task ShowCloseWarningAsync(Microsoft.UI.Xaml.XamlRoot xamlRoot, System.Diagnostics.Process[] leftovers)
+    private async Task ShowCloseWarningAsync(Microsoft.UI.Xaml.XamlRoot xamlRoot, int leftoverCount)
     {
-        // BusyEnv 期间 LaunchState == Idle：文案必须区分「ComfyUI 运行中」与「环境任务进行中」
-        var busyEnv = App.Services.State == LaunchState.BusyEnv;
-        var running = App.Services.State is LaunchState.Starting or LaunchState.Running;
-        var message = running
-            ? $"ComfyUI 仍在运行，且检测到 {leftovers.Length} 个 Python 进程。直接关闭启动器无法终止它们。"
-            : busyEnv
-                ? "环境任务（安装/更新）仍在进行，直接关闭会中断任务并可能留下半完成的环境。"
-                : $"启动器未跟踪到运行中的 ComfyUI，但仍检测到 {leftovers.Length} 个由该环境拉起的 Python 进程。";
-
-        var dialog = new ContentDialog
+        try
         {
-            XamlRoot = xamlRoot,
-            Title = "关闭启动器",
-            Content = message,
-            PrimaryButtonText = "结束并关闭",
-            CloseButtonText = "取消关闭",
-            DefaultButton = ContentDialogButton.Close,
-        };
+            var busyEnv = App.Services.Tasks.IsBusy;
+            var running = App.Services.Machine.LaunchState != LaunchState.Idle;
+            var message = running
+                ? $"ComfyUI 正在启动、运行或停止，且检测到 {leftoverCount} 个 Python 进程。关闭前需要结束任务。"
+                : busyEnv
+                    ? "环境任务（安装/更新）仍在进行。结束并关闭将取消任务并等待清理，已完成的修改会保留。"
+                    : $"启动器未跟踪到运行中的 ComfyUI，但仍检测到 {leftoverCount} 个由该环境拉起的 Python 进程。";
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (!await UiHelpers.ConfirmAsync(xamlRoot, "关闭启动器", message, "结束并关闭", "取消关闭")) return;
 
-        _closeAfterKill = true;
-        if (busyEnv)
-        {
-            // 取消环境任务：TaskRunner 的令牌会终止其 uv/git 等子进程树（它们不叫 python，残留扫描扫不到）
-            App.Services.Tasks.Cancel();
-            App.Services.Log.Append("[启动器] 关闭前取消进行中的环境任务");
+            NavView.IsEnabled = false;
+            AppTitleBar.IsEnabled = false;
+            OutputDrawer.IsEnabled = false;
+            _drawerAutoOpenTimer?.Stop();
+            App.Services.Log.Append("[启动器] 关闭前取消任务并等待收尾…");
+            // 弹窗等待时状态可能变化：确认后重新操作当前任务，不使用弹窗前缓存的 running/busyEnv。
+            await Task.WhenAll(App.Services.Tasks.CancelAndWaitAsync(), App.Services.Launch.StopAsync());
+            await ProcessService.KillProcessesAsync(FindLeftoverPython());
+
+            var remaining = FindLeftoverPython();
+            var remainingCount = remaining.Length;
+            foreach (var process in remaining) process.Dispose();
+            if (remainingCount > 0) throw new InvalidOperationException($"仍有 {remainingCount} 个 Python 进程未能结束，请重试或手动结束。");
+
+            App.Services.Log.Append("[启动器] 关闭前任务与 Python 进程已结束");
+            _allowClose = true;
+            Close();
         }
-        if (running)
-            await App.Services.Launch.StopAsync();
-        else if (!busyEnv)
-            await ProcessService.KillProcessesAsync(leftovers);
+        catch (Exception ex)
+        {
+            App.Services.Log.Append($"[错误] 关闭前清理失败：{ex.Message}");
+            await UiHelpers.ShowErrorAsync(xamlRoot, "未能安全关闭", ex.Message + "\n\n启动器将保持打开，可重试停止或关闭。");
+        }
+        finally
+        {
+            _closing = false;
+            if (!_closed)
+            {
+                NavView.IsEnabled = true;
+                AppTitleBar.IsEnabled = true;
+                OutputDrawer.IsEnabled = true;
+            }
+        }
+    }
 
-        // StopAsync 依赖状态机，可能因状态与进程实际状态不一致而空转：兜底再扫一次并强杀
-        await ProcessService.KillProcessesAsync(FindLeftoverPython());
-
-        App.Services.Log.Append("[启动器] 关闭前结束残留 Python 进程");
-        Close();
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        _closed = true;
+        AppWindow.Closing -= OnAppWindowClosing;
+        AppWindow.Changed -= OnAppWindowChanged;
+        App.Services.StateChanged -= OnAppStateChanged;
+        App.Services.Log.LineAppended -= OnLogLineAppended;
+        _drawerAutoOpenTimer?.Stop();
+        OutputDrawer.Dismissed -= OnOutputDrawerDismissed;
+        OutputDrawer.Dispose();
+        _tray?.Dispose();
+        App.Services.Dispose();
     }
 
     // ---------- 系统托盘（最小化收起，FR-9.6） ----------
@@ -238,12 +270,12 @@ public sealed partial class MainWindow : Window
     private void InitTray()
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-        _tray = new TrayIcon(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath, "松月启动器", App.Services.Log.Append);
+        _tray = new TrayIcon(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath,
+            Localizer.T("松月启动器"), App.Services.Log.Append);
         _tray.MinimizeRequested += HideToTray;
         _tray.ShowRequested += RestoreFromTray;
         _tray.OutputRequested += OnTrayOutputRequested;
         _tray.ExitRequested += OnTrayExitRequested;
-        Closed += (_, _) => _tray?.Dispose();
         // 托盘图标常驻：与窗口是否隐藏无关，仅在进程退出时随 Closed 注销
         _tray.Show();
     }
@@ -280,40 +312,75 @@ public sealed partial class MainWindow : Window
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.IsSettingsSelected) return;
-        if (args.SelectedItem is not NavigationViewItem item) return;
-
-        NavigateToTag(item.Tag?.ToString());
+        if (args.SelectedItem is NavigationViewItem { Tag: GalleryPageInfo page }) NavigateTo(page);
     }
 
-    /// <summary>按导航项 Tag 切换页面实例（缓存复用）并同步页头标题；启动与点选共用。</summary>
-    private void NavigateToTag(string? tag)
+    internal void NavigateTo(GalleryPageInfo page)
     {
-        var pageType = tag switch
-        {
-            "EnvUpdatePage" => typeof(EnvUpdatePage),
-            "PluginsPage" => typeof(PluginsPage),
-            "ArgsPage" => typeof(ArgsPage),
-            "EnvVarsPage" => typeof(EnvVarsPage),
-            _ => typeof(HomePage),
-        };
-
-        if (!_pageCache.TryGetValue(pageType, out var page))
-            _pageCache[pageType] = page = (Page)Activator.CreateInstance(pageType)!;
-
-        if (!ReferenceEquals(RootFrame.Content, page))
-        {
-            RootFrame.Content = page;
-            RootFrame.BackStack.Clear();
-        }
-        // 标题取菜单项 Content，不在这里重复一份映射
-        PageTitle.Text = NavView.MenuItems.OfType<NavigationViewItem>()
-            .FirstOrDefault(i => string.Equals(i.Tag?.ToString(), tag, StringComparison.Ordinal))?.Content?.ToString()
-            ?? "主页";
-        HideBreadcrumb();
-
-        RefreshHeader();
+        if (RootFrame.CurrentSourcePageType != page.PageType) RootFrame.Navigate(page.PageType);
     }
+
+    private void RootFrame_Navigated(object sender, NavigationEventArgs e)
+    {
+        _page = GalleryPageInfo.All.First(p => p.PageType == e.SourcePageType);
+        NavView.SelectedItem = NavView.MenuItems.OfType<NavigationViewItem>().First(i => Equals(i.Tag, _page));
+        if (NavView.DisplayMode != NavigationViewDisplayMode.Expanded) NavView.IsPaneOpen = false;
+        PageTitle.Text = _page.Title;
+        HideBreadcrumb();
+        ApplyPageLayout();
+    }
+
+    private void PageLayout_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyPageLayout();
+
+    private void ApplyPageLayout()
+    {
+        var home = _page == GalleryPageInfo.Home;
+        var resources = Application.Current.Resources;
+        PageHeader.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+        PageLayout.Padding = home ? new Thickness(0) : ThemeHelper.PagePadding(PageLayout.ActualWidth);
+        PageColumn.MaxWidth = home ? double.PositiveInfinity : (double)resources["GalleryContentMaxWidth"];
+    }
+
+    private static IEnumerable<GalleryPageInfo> FindPages(string query) => GalleryPageInfo.All.Where(p =>
+        p.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+        p.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+
+    private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 720;
+        AppTitleBar.Title = compact ? string.Empty : Title;
+        PageSearch.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CompactSearchButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        if (!compact && CompactSearchFlyout.IsOpen) CompactSearchFlyout.Hide();
+    }
+
+    private void PageSearch_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
+            sender.ItemsSource = FindPages(sender.Text.Trim()).ToList();
+    }
+
+    private void PageSearch_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var query = args.QueryText.Trim();
+        if (query.Length == 0 || (args.ChosenSuggestion as GalleryPageInfo ?? FindPages(query).FirstOrDefault()) is not { } page) return;
+        NavigateTo(page);
+        sender.Text = string.Empty;
+        sender.IsSuggestionListOpen = false;
+        if (sender == CompactPageSearch) CompactSearchFlyout.Hide();
+    }
+
+    private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (CompactSearchButton.Visibility == Visibility.Visible)
+        {
+            CompactSearchFlyout.ShowAt(CompactSearchButton);
+            args.Handled = true;
+        }
+        else args.Handled = PageSearch.Focus(FocusState.Keyboard);
+    }
+
+    private void CompactSearchFlyout_Opened(object sender, object e) => CompactPageSearch.Focus(FocusState.Keyboard);
 
     private void RefreshHeader()
     {
@@ -321,13 +388,7 @@ public sealed partial class MainWindow : Window
         var text = LaunchStates.Text(state);
         StateTextBlock.Text = text;
 
-        // 状态徽章配色：运行=成功绿 / 启动=提示黄 / 停止=危险红 / 环境任务=强调蓝。
-        // 底色为状态色淡底，文字恒为「主题正文色」——此前用同状态色作前景，黄/绿在浅色下对比度不可控。
-        var key = ThemeHelper.StateAccentKey(state);
-        StateBadge.Background = key is null
-            ? ThemeHelper.Brush("ControlFillColorSecondaryBrush")
-            : ThemeHelper.Tint(key, 0.25);
-        StateTextBlock.Foreground = ThemeHelper.Brush("TextFillColorPrimaryBrush");
+        StateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush");
 
         // 徽章对读屏只是「已停止」这样的裸文本，补上语义前缀
         AutomationProperties.SetName(StateBadge, "运行状态：" + text);
@@ -344,6 +405,7 @@ public sealed partial class MainWindow : Window
 
     private void OnAppStateChanged(LaunchState state) => DispatcherQueue.TryEnqueue(() =>
     {
+        if (_closed) return;
         RefreshHeader();
         ScheduleDrawerAutoOpen(state);
     });
@@ -351,6 +413,7 @@ public sealed partial class MainWindow : Window
     /// <summary>环境任务开始后延迟片刻再弹出：包列表刷新这类亚秒级任务不为它闪一次抽屉。</summary>
     private void ScheduleDrawerAutoOpen(LaunchState state)
     {
+        if (_closing) { _drawerAutoOpenTimer?.Stop(); return; }
         if (state != LaunchState.BusyEnv)
         {
             _drawerAutoOpenTimer?.Stop();
@@ -381,8 +444,12 @@ public sealed partial class MainWindow : Window
         if (!line.StartsWith("[错误]", StringComparison.Ordinal)
             && !line.StartsWith("[已取消]", StringComparison.Ordinal)) return;
 
-        _hasUnseenTaskError = true;
-        if (!_drawerOpen) DispatcherQueue.TryEnqueue(RefreshOutputIndicator);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed) return;
+            _hasUnseenTaskError = true;
+            if (!_drawerOpen) RefreshOutputIndicator();
+        });
     }
 
     private void RefreshOutputIndicator()
@@ -455,60 +522,39 @@ public sealed partial class MainWindow : Window
         OutputDrawer.SetHostSize(NavView.ActualWidth, NavView.ActualHeight);
     }
 
-    // ---------- 页头面包屑（二级页导航，Win11 设置风格） ----------
+    // ---------- 层级导航：先返回二级页，再回退 Frame 历史 ----------
     private Action? _crumbBack;
 
     /// <summary>大标题切换为「父级 › 当前页」面包屑，点父级段执行 onBack；同时显示并启用导航返回按钮。</summary>
     public void ShowBreadcrumb(string parent, string current, Action onBack)
     {
         _crumbBack = onBack;
-        CrumbParent.Content = parent;
-        CrumbCurrent.Text = current;
+        PageBreadcrumb.ItemsSource = new[] { Localizer.T(parent), Localizer.T(current) };
+        PageDescription.Text = Localizer.T("查看已装列表、按包名 / 版本 / whl URL 安装与卸载");
         PageTitle.Visibility = Visibility.Collapsed;
         PageBreadcrumb.Visibility = Visibility.Visible;
-        NavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Visible;
-        // 只设 Visible 不够：IsBackEnabled 默认为 false，返回按钮会是「可见但禁用」
-        NavView.IsBackEnabled = true;
+        AppTitleBar.IsBackButtonVisible = true;
     }
 
     public void HideBreadcrumb()
     {
-        if (PageBreadcrumb.Visibility != Visibility.Visible) return;
         _crumbBack = null;
         PageBreadcrumb.Visibility = Visibility.Collapsed;
         PageTitle.Visibility = Visibility.Visible;
-        NavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
-        NavView.IsBackEnabled = false;
+        PageDescription.Text = _page.Description;
+        AppTitleBar.IsBackButtonVisible = RootFrame.CanGoBack;
     }
 
-    private void CrumbParent_Click(object sender, RoutedEventArgs e) => TryGoBack();
-
-    /// <summary>返回按钮与面包屑共用同一条回退路径（二级页没有真实 Frame 历史）。</summary>
-    private void TryGoBack()
+    private void Breadcrumb_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
     {
-        if (_crumbBack is null) return;
-        var back = _crumbBack;
-        _crumbBack = null;
-        back();
+        if (args.Index == 0) _crumbBack?.Invoke();
     }
 
-    private void NavView_BackRequested(NavigationView sender, NavigationViewBackRequestedEventArgs args) => TryGoBack();
-
-    private void NavView_DisplayModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
-        ApplyDisplayMode(args.DisplayMode);
-
-    /// <summary>启动时先按当前显示模式归位一次，避免窗口本来就窄却拿不到菜单按钮。</summary>
-    private void SyncPaneToggleVisibility() => ApplyDisplayMode(NavView.DisplayMode);
-
-    /// <summary>
-    /// 按显示模式统一处理「菜单按钮可见性 + 面板开合」：
-    /// 折叠态显示菜单按钮；展开态隐藏菜单按钮，并且必须把面板重新打开——
-    /// 否则窄窗口收起过一次后，IsPaneOpen 会保持 false，最大化回到展开态时导航再也恢复不了。
-    /// </summary>
-    private void ApplyDisplayMode(NavigationViewDisplayMode mode)
+    private void TitleBar_BackRequested(TitleBar sender, object args)
     {
-        var expanded = mode == NavigationViewDisplayMode.Expanded;
-        NavView.IsPaneToggleButtonVisible = !expanded;
-        if (expanded) NavView.IsPaneOpen = true;
+        if (_crumbBack is not null) _crumbBack();
+        else if (RootFrame.CanGoBack) RootFrame.GoBack();
     }
+
+    private void TitleBar_PaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;
 }

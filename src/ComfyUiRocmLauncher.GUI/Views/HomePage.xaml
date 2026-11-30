@@ -1,190 +1,159 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<Page
-    x:Class="ComfyUiRocmLauncher.GUI.Views.HomePage"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:settings="using:CommunityToolkit.WinUI.Controls"
-    mc:Ignorable="d">
-
-    <!-- 内容铺满可用宽度（左右只留页面边距）。若将来要加上限，必须用「单星号列 + MaxWidth」实现，
-         切勿把 MaxWidth 直接加在 StackPanel 上：WinUI 对「Stretch + MaxWidth」会居中，会表现为内容偏右。 -->
-    <Grid Padding="{StaticResource SettingsPagePadding}">
-        <ScrollViewer>
-            <StackPanel>
-
-                <!-- ===== 路径设置 ===== -->
-                <TextBlock Text="路径设置" Style="{StaticResource SettingsSectionHeaderFirstStyle}" />
-                <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-                    <settings:SettingsCard Header="ComfyUI 目录" Description="整合包解压目录（需含 main.py）">
-                        <settings:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE8B7;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </settings:SettingsCard.HeaderIcon>
-                        <Grid Width="{StaticResource SettingsCardContentWidth}" ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="ComfyDirBox" PlaceholderText="整合包解压目录（需含 main.py）"
-                                     TextChanged="ComfyDirBox_TextChanged" />
-                            <Button Grid.Column="1" Content="浏览…" MinWidth="96" Click="BrowseComfyDir_Click" />
-                        </Grid>
-                    </settings:SettingsCard>
-
-                    <settings:SettingsCard Header="Python 解释器" Description="留空时默认取 ComfyUI 目录下 .venv 的解释器">
-                        <settings:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE943;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </settings:SettingsCard.HeaderIcon>
-                        <StackPanel Width="{StaticResource SettingsCardContentWidth}" Spacing="8">
-                            <TextBox x:Name="PythonBox"
-                                     PlaceholderText="&lt;ComfyUI目录&gt;\.venv\Scripts\python.exe"
-                                     TextChanged="PythonBox_TextChanged" />
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                                <Button Content="浏览…" MinWidth="96" Click="BrowsePython_Click" />
-                                <Button Content="验证" MinWidth="96" Click="VerifyPython_Click" />
-                            </StackPanel>
-                            <TextBlock x:Name="PythonVerifyText" Style="{StaticResource SecondaryTextStyle}" />
-                        </StackPanel>
-                    </settings:SettingsCard>
-
-                    <settings:SettingsCard Header="uv.exe">
-                        <TextBlock x:Name="UvStatusText" Text="检查中…"
-                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                                   MaxWidth="{StaticResource SettingsCardContentWidth}" HorizontalAlignment="Right" />
-                    </settings:SettingsCard>
-                </StackPanel>
-
-                <!-- ===== 启动控制 ===== -->
-                <TextBlock Text="启动控制" Style="{StaticResource SettingsSectionHeaderStyle}" />
-                <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-                    <settings:SettingsCard Header="运行 ComfyUI"
-                                           Description="启动后可停止；自动打开浏览器请在「启动参数」中启用 --auto-launch">
-                        <settings:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE768;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </settings:SettingsCard.HeaderIcon>
-                        <StackPanel Width="{StaticResource SettingsCardContentWidth}" Orientation="Horizontal"
-                                    HorizontalAlignment="Right" Spacing="8">
-                            <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}"
-                                    MinWidth="104" Click="Start_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE768;" FontSize="14" />
-                                    <TextBlock Text="启动" />
-                                </StackPanel>
+<Page x:Class="ComfyUiRocmLauncher.GUI.Views.HomePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls" xmlns:views="using:ComfyUiRocmLauncher.GUI.Views"
+      NavigationCacheMode="Required">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            <!-- Gallery landing header: product identity, primary action and real navigation tiles. -->
+            <Grid x:Name="HeroContent" Background="{ThemeResource GalleryHeroBrush}" Padding="{StaticResource GalleryPagePadding}"
+                  RowDefinitions="Auto,Auto" RowSpacing="24">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="ComfyUI · AMD ROCm" Style="{StaticResource BodyTextBlockStyle}" />
+                        <TextBlock Text="松月启动器" Style="{StaticResource TitleLargeTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+                        <TextBlock Text="启动、配置并维护本机的 ComfyUI 环境。" Style="{StaticResource GalleryDescriptionStyle}" />
+                        <controls:ActionWrapPanel Margin="0,12,0,0">
+                            <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}" Click="Start_Click" MinWidth="96" AutomationProperties.Name="启动">
+                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE768;" FontSize="14" /><TextBlock Text="启动" /></StackPanel>
                             </Button>
-                            <Button x:Name="StopButton" MinWidth="104" IsEnabled="False" Click="Stop_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE71A;" FontSize="14" />
-                                    <TextBlock Text="停止" />
-                                </StackPanel>
+                            <Button x:Name="StopButton" Click="Stop_Click" IsEnabled="False" AutomationProperties.Name="停止">
+                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE71A;" FontSize="14" /><TextBlock Text="停止" /></StackPanel>
                             </Button>
-                            <Button x:Name="BrowserButton" Content="打开浏览器" MinWidth="116" IsEnabled="False"
-                                    Click="OpenBrowser_Click" />
-                        </StackPanel>
-                    </settings:SettingsCard>
+                            <Button x:Name="BrowserButton" Content="打开浏览器" Click="OpenBrowser_Click" IsEnabled="False"
+                                    ToolTipService.ToolTip="启动后可停止；自动打开浏览器请在「启动参数」中启用 --auto-launch" />
+                        </controls:ActionWrapPanel>
+                    </StackPanel>
+                    <!-- Original moon and ridgeline illustration; decorative only. -->
+                    <Viewbox x:Name="HeroArt" Grid.Column="1" Width="224" IsHitTestVisible="False"
+                             AutomationProperties.AccessibilityView="Raw" Opacity="{ThemeResource GalleryArtworkOpacity}">
+                        <Canvas Width="280" Height="142">
+                            <Ellipse Canvas.Left="174" Canvas.Top="5" Width="68" Height="68" Fill="{ThemeResource GalleryLandscapeBrush}" Opacity="0.16" />
+                            <Ellipse Canvas.Left="188" Canvas.Top="19" Width="40" Height="40" Fill="{ThemeResource GalleryLandscapeBrush}" Opacity="0.65" />
+                            <Path Data="M4,122 L69,66 Q75,60 82,66 L114,91 L166,43 Q172,37 179,43 L273,122 Z"
+                                  Fill="{ThemeResource GalleryLandscapeBrush}" Opacity="0.20" />
+                            <Path Data="M14,129 L101,77 Q107,73 113,77 L150,101 L196,68 Q202,64 209,69 L274,129 Z"
+                                  Fill="{ThemeResource GalleryLandscapeBrush}" Opacity="0.48" />
+                            <Path Data="M34,116 L103,76 L151,101 L201,67 L252,105" StrokeThickness="1.5" Stroke="{ThemeResource GalleryLandscapeBrush}" />
+                            <Ellipse Canvas.Left="99" Canvas.Top="72" Width="8" Height="8" Fill="{ThemeResource GalleryLandscapeBrush}" />
+                            <Ellipse Canvas.Left="147" Canvas.Top="97" Width="8" Height="8" Fill="{ThemeResource GalleryLandscapeBrush}" />
+                            <Ellipse Canvas.Left="197" Canvas.Top="63" Width="8" Height="8" Fill="{ThemeResource GalleryLandscapeBrush}" />
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
+                <Grid x:Name="FeatureTiles" Grid.Row="1" RowSpacing="12" ColumnSpacing="12">
+                    <Grid.Resources>
+                        <DataTemplate x:Key="FeatureTileContent" x:DataType="views:GalleryPageInfo">
+                            <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="24" HorizontalAlignment="Left" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                <FontIcon Glyph="&#xE72A;" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Grid.Row="1" Spacing="4">
+                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind Description}" Style="{StaticResource SecondaryTextStyle}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </Grid.Resources>
+                </Grid>
+            </Grid>
 
-                    <!-- GPU 架构模板（原配置管理页 FR-7，应用为全量替换） -->
-                    <settings:SettingsCard Header="GPU 架构模板"
-                                           Description="应用后整体替换当前的环境变量与启动参数，之后仍可在「启动参数 / 环境变量」页编辑"
-                                           ToolTipService.ToolTip="自定义模板中的目录路径存为占位符，换目录仍可用。">
-                        <settings:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE7AB;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </settings:SettingsCard.HeaderIcon>
-                        <StackPanel Width="{StaticResource SettingsCardContentWidth}" Spacing="8">
-                            <ComboBox x:Name="TemplateCombo"
-                                      DisplayMemberPath="Title" SelectionChanged="TemplateCombo_SelectionChanged" />
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                                <Button x:Name="ApplyButton" Content="应用模板" Style="{StaticResource AccentButtonStyle}"
-                                        Click="Apply_Click" />
-                                <Button x:Name="SaveAsButton" Content="另存为模板" Click="SaveAs_Click" />
-                                <Button x:Name="DeleteButton" Content="删除模板" IsEnabled="False" Click="Delete_Click" />
+            <Grid x:Name="HomeBody" Padding="{StaticResource GalleryPagePadding}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryContentMaxWidth}" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="16">
+                    <SelectorBar AutomationProperties.Name="主页">
+                        <SelectorBarItem x:Name="PathsTab" Text="路径设置" Icon="Folder" IsSelected="True" />
+                        <SelectorBarItem x:Name="LaunchTab" Text="启动控制" Icon="Play" />
+                        <SelectorBarItem x:Name="StatusTab" Text="状态" Icon="View" />
+                        <SelectorBarItem x:Name="FoldersTab" Text="快捷目录" Icon="OpenFile" />
+                    </SelectorBar>
+
+                    <StackPanel Visibility="{x:Bind PathsTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
+                        <controls:GalleryExample x:Name="ComfyPathCard" Header="ComfyUI 目录">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBox x:Name="ComfyDirBox" AutomationProperties.Name="ComfyUI 目录" PlaceholderText="整合包解压目录（需含 main.py）" TextChanged="ComfyDirBox_TextChanged" />
+                                <Button Grid.Column="1" Content="浏览…" Click="BrowseComfyDir_Click" />
+                            </Grid>
+                        </controls:GalleryExample>
+                        <controls:GalleryExample x:Name="PythonPathCard" Header="Python 解释器">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="留空时默认取 ComfyUI 目录下 .venv 的解释器" Style="{StaticResource SecondaryTextStyle}" />
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox x:Name="PythonBox" AutomationProperties.Name="Python 解释器" PlaceholderText="&lt;ComfyUI目录&gt;\.venv\Scripts\python.exe" TextChanged="PythonBox_TextChanged" />
+                                    <Button Grid.Column="1" Content="浏览…" Click="BrowsePython_Click" />
+                                    <Button Grid.Column="2" Content="验证" Click="VerifyPython_Click" />
+                                </Grid>
+                                <TextBlock x:Name="PythonVerifyText" Style="{StaticResource SecondaryTextStyle}" />
                             </StackPanel>
-                            <!-- 只在应用/另存/删除后显示一行反馈，平时为空不占位 -->
-                            <TextBlock x:Name="TemplateStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </settings:SettingsCard>
-
-                    <!-- 导出启动脚本（原配置管理页，脱离启动器直接跑） -->
-                    <settings:SettingsCard Header="导出启动脚本"
-                                           Description="把当前配置导出为可在 Windows PowerShell 直接运行的 .ps1（桌面快捷方式 / 计划任务可用）">
-                        <settings:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE72D;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </settings:SettingsCard.HeaderIcon>
-                        <StackPanel Width="{StaticResource SettingsCardContentWidth}" Spacing="8">
-                            <Button x:Name="ExportPs1Button" Content="导出为 .ps1" HorizontalAlignment="Right" Click="ExportPs1_Click" />
-                            <TextBlock x:Name="ExportStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </settings:SettingsCard>
-                </StackPanel>
-
-                <!-- ===== 状态 ===== -->
-                <TextBlock Text="状态" Style="{StaticResource SettingsSectionHeaderStyle}" />
-                <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-                    <settings:SettingsCard Header="运行状态">
-                        <StackPanel Width="{StaticResource SettingsCardContentWidth}" Orientation="Horizontal"
-                                    HorizontalAlignment="Right" Spacing="8">
-                            <Ellipse x:Name="RunStateDot" Width="8" Height="8"
-                                     Fill="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="RunStateText" Text="已停止" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </settings:SettingsCard>
-                    <settings:SettingsCard Header="当前版本">
-                        <TextBlock x:Name="VersionHashText" Text="unknown"
-                                   FontFamily="{StaticResource MonoFontFamily}" VerticalAlignment="Center"
-                                   MaxWidth="{StaticResource SettingsCardContentWidth}" HorizontalAlignment="Right"
-                                   TextTrimming="CharacterEllipsis" />
-                    </settings:SettingsCard>
-                    <settings:SettingsCard Header="GPU 型号">
-                        <TextBlock x:Name="GpuText" Text="读取中…" VerticalAlignment="Center"
-                                   MaxWidth="{StaticResource SettingsCardContentWidth}" HorizontalAlignment="Right"
-                                   TextTrimming="CharacterEllipsis" />
-                    </settings:SettingsCard>
-                </StackPanel>
-
-                <!-- ===== 快捷目录 ===== -->
-                <TextBlock Text="快捷目录" Style="{StaticResource SettingsSectionHeaderStyle}" />
-                <settings:SettingsCard Header="快捷目录"
-                                       Description="在文件资源管理器中打开常用目录；启用目录外置（base-directory）后自动指向外置数据根下的对应目录；目录不存在时对应按钮自动禁用。">
-                    <!-- 窄窗口放不下五个按钮时由 code-behind 切为纵向排列 -->
-                    <StackPanel x:Name="QuickDirsPanel" Width="{StaticResource SettingsCardContentWidth}"
-                                HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="QdOutput" Content="输出目录" ToolTipService.ToolTip="output"
-                                Click="QuickDir_Click" Tag="output" />
-                        <Button x:Name="QdModels" Content="模型目录" ToolTipService.ToolTip="models"
-                                Click="QuickDir_Click" Tag="models" />
-                        <Button x:Name="QdWorkflow" Content="用户工作流" ToolTipService.ToolTip="user\workflow"
-                                Click="QuickDir_Click" Tag="user\workflow" />
-                        <Button x:Name="QdCustomNodes" Content="自定义节点" ToolTipService.ToolTip="custom_nodes"
-                                Click="QuickDir_Click" Tag="custom_nodes" />
-                        <Button x:Name="QdInput" Content="输入目录" ToolTipService.ToolTip="input"
-                                Click="QuickDir_Click" Tag="input" />
+                        </controls:GalleryExample>
+                        <controls:GalleryExample Header="uv.exe"><TextBlock x:Name="UvStatusText" Text="检查中…" Style="{StaticResource GalleryDescriptionStyle}" /></controls:GalleryExample>
                     </StackPanel>
-                </settings:SettingsCard>
 
-                <!-- FR-1.5：目录外置纯参数化——只维护启动参数 base-directory，不做任何文件系统操作 -->
-                <settings:SettingsCard Header="目录外置（启动参数）"
-                                       Description="选择一个整合包外的数据根目录，写入启动参数 base-directory：ComfyUI 按该目录解析 models / input / output / temp 等子目录，删除或重装整合包不丢数据。本卡只维护参数，不移动、不链接任何文件。">
-                    <settings:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE71B;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                    </settings:SettingsCard.HeaderIcon>
-                    <StackPanel Width="{StaticResource SettingsCardContentWidth}" Spacing="8">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="BaseDirBox" FontFamily="{StaticResource MonoFontFamily}"
-                                     PlaceholderText="外部数据根目录（留空并清除 = 使用整合包目录）"
-                                     TextChanged="BaseDirBox_TextChanged" />
-                            <Button Grid.Column="1" Content="浏览…" MinWidth="84" Click="BrowseBaseDir_Click" />
-                            <Button Grid.Column="2" Content="清除" MinWidth="72" Click="ClearBaseDir_Click" />
+                    <StackPanel Visibility="{x:Bind LaunchTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
+                        <controls:GalleryExample Header="GPU 架构模板">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="应用后整体替换当前的环境变量与启动参数，之后仍可在「启动参数 / 环境变量」页编辑" Style="{StaticResource GalleryDescriptionStyle}" />
+                                <ComboBox x:Name="TemplateCombo" DisplayMemberPath="Title" AutomationProperties.Name="GPU 架构模板" SelectionChanged="TemplateCombo_SelectionChanged"
+                                          ToolTipService.ToolTip="自定义模板中的目录路径存为占位符，换目录仍可用。" />
+                                <controls:ActionWrapPanel>
+                                    <Button x:Name="ApplyButton" Content="应用模板" Style="{StaticResource AccentButtonStyle}" Click="Apply_Click" />
+                                    <Button x:Name="SaveAsButton" Content="另存为模板" Click="SaveAs_Click" />
+                                    <Button x:Name="DeleteButton" Content="删除模板" IsEnabled="False" Click="Delete_Click" />
+                                </controls:ActionWrapPanel>
+                                <TextBlock x:Name="TemplateStatusText" Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
+                        </controls:GalleryExample>
+                        <controls:GalleryExample Header="导出启动脚本">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="把当前配置导出为可在 Windows PowerShell 直接运行的 .ps1（桌面快捷方式 / 计划任务可用）" Style="{StaticResource GalleryDescriptionStyle}" />
+                                <Button x:Name="ExportPs1Button" Content="导出为 .ps1" Click="ExportPs1_Click" />
+                                <TextBlock x:Name="ExportStatusText" Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
+                        </controls:GalleryExample>
+                    </StackPanel>
+
+                    <controls:GalleryExample Header="状态" Visibility="{x:Bind StatusTab.IsSelected, Mode=OneWay}">
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="12">
+                            <TextBlock Text="运行状态" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Ellipse x:Name="RunStateDot" Width="8" Height="8" VerticalAlignment="Center" />
+                                <TextBlock x:Name="RunStateText" Text="已停止" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Text="当前版本" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="VersionHashText" Grid.Row="1" Grid.Column="1" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" />
+                            <TextBlock Grid.Row="2" Text="GPU 型号" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="GpuText" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" />
                         </Grid>
-                        <TextBlock x:Name="BaseDirStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </settings:SettingsCard>
+                    </controls:GalleryExample>
 
-            </StackPanel>
-        </ScrollViewer>
-    </Grid>
+                    <StackPanel Visibility="{x:Bind FoldersTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
+                        <controls:GalleryExample Header="快捷目录">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="在文件资源管理器中打开常用目录；启用目录外置（base-directory）后自动指向外置数据根下的对应目录；目录不存在时对应按钮自动禁用。" Style="{StaticResource GalleryDescriptionStyle}" />
+                                <controls:ActionWrapPanel>
+                                    <Button x:Name="QdOutput" Content="输出目录" Click="QuickDir_Click" Tag="output" />
+                                    <Button x:Name="QdModels" Content="模型目录" Click="QuickDir_Click" Tag="models" />
+                                    <Button x:Name="QdWorkflow" Content="用户工作流" Click="QuickDir_Click" Tag="user\workflow" />
+                                    <Button x:Name="QdCustomNodes" Content="自定义节点" Click="QuickDir_Click" Tag="custom_nodes" />
+                                    <Button x:Name="QdInput" Content="输入目录" Click="QuickDir_Click" Tag="input" />
+                                </controls:ActionWrapPanel>
+                            </StackPanel>
+                        </controls:GalleryExample>
+                        <controls:GalleryExample x:Name="BaseDirCard" Header="目录外置（启动参数）">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="选择一个整合包外的数据根目录，写入启动参数 base-directory：ComfyUI 按该目录解析 models / input / output / temp 等子目录，删除或重装整合包不丢数据。本卡只维护参数，不移动、不链接任何文件。" Style="{StaticResource GalleryDescriptionStyle}" />
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox x:Name="BaseDirBox" AutomationProperties.Name="目录外置（启动参数）" FontFamily="{StaticResource MonoFontFamily}"
+                                             PlaceholderText="外部数据根目录（留空并清除 = 使用整合包目录）" TextChanged="BaseDirBox_TextChanged" />
+                                    <Button Grid.Column="1" Content="浏览…" Click="BrowseBaseDir_Click" />
+                                    <Button Grid.Column="2" Content="清除" Click="ClearBaseDir_Click" />
+                                </Grid>
+                                <TextBlock x:Name="BaseDirStatusText" Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
+                        </controls:GalleryExample>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
 </Page>
