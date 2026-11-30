@@ -177,7 +177,15 @@ public class LaunchServiceTests : IDisposable
         {
             Assert.True(await _launch.StartAsync(config, TimeSpan.FromSeconds(3)));
             Assert.Equal(LaunchState.Running, _machine.State);
-            using var captured = JsonDocument.Parse(await output.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            // TCP 就绪端口由本测试提供；就绪不代表子进程的 .NET 运行时已冷启动并写出首行。
+            string payload;
+            try { payload = await output.Task.WaitAsync(TimeSpan.FromSeconds(20)); }
+            catch (TimeoutException ex)
+            {
+                throw new TimeoutException("Test apphost did not report its launch inputs.\n" +
+                    string.Join(Environment.NewLine, _log.Snapshot()), ex);
+            }
+            using var captured = JsonDocument.Parse(payload);
             var launch = captured.RootElement;
             Assert.Equal(_root, launch.GetProperty("WorkingDirectory").GetString());
             Assert.Equal(expectedArguments, launch.GetProperty("Arguments").EnumerateArray().Select(arg => arg.GetString()));
