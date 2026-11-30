@@ -1,0 +1,1405 @@
+{
+  "exact": {
+    "取消": "Cancel",
+    "卸载": "Uninstall",
+    "[错误] ": "[Error] ",
+    "安装": "Install",
+    "强制覆盖更新": "Force Overwrite Update",
+    "浏览…": "Browse…",
+    "主页": "Home",
+    "搜索页面…": "Search pages…",
+    "启动器工具": "Launcher tools",
+    "启动、配置并维护本机的 ComfyUI 环境。": "Launch, configure, and maintain your local ComfyUI environment.",
+    "检测工具链，安装和更新 Python 依赖。": "Check your tools and manage Python dependencies.",
+    "安装、更新和管理自定义节点。": "Install, update, and manage custom nodes.",
+    "按分组调整参数，预览启动命令。": "Adjust launch options and preview the command.",
+    "查看固定变量，编辑自定义变量。": "Inspect built-in variables and edit your own.",
+    "任务输出": "Task Output",
+    "多选": "Multi-select",
+    "尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。": "AI API is not configured yet: click \"API Settings\" to fill in BaseUrl and API Key.",
+    "已停止": "Stopped",
+    "服务端返回未知错误": "The server returned an unknown error",
+    "未知": "Unknown",
+    "松月启动器": "Songyue Launcher",
+    "AI 智能分析": "AI Smart Analysis",
+    "API 请求失败。": "API request failed.",
+    "[已取消] ": "[Canceled] ",
+    "保存": "Save",
+    "值": "Value",
+    "克隆安装": "Clone Install",
+    "删除": "Delete",
+    "刷新已装列表": "Refresh Installed List",
+    "卸载 PyPI 包": "Uninstall PyPI Package",
+    "卸载所选": "Uninstall Selected",
+    "卸载期间请勿启动 ComfyUI、勿关闭启动器。": "Do not start ComfyUI, and do not close the launcher during uninstall.",
+    "发送分析": "Send for Analysis",
+    "安装专用轮子": "Install Dedicated Wheels",
+    "安装项目依赖": "Install Project Dependencies",
+    "工具参数不是合法 JSON": "Tool arguments are not valid JSON",
+    "已保存，留空表示不修改": "Saved; leave blank to keep unchanged",
+    "应用模板": "Apply Template",
+    "快捷目录": "Quick Directories",
+    "恢复": "Restore",
+    "批量更新": "Batch Update",
+    "拉取更新": "Pull Updates",
+    "整合包解压目录（需含 main.py）": "Extracted Package Directory (must contain main.py)",
+    "更新": "Update",
+    "更新插件": "Update Plugin",
+    "检查更新": "Check for Updates",
+    "检测更新": "Detect Updates",
+    "正在读取 API 模型…": "Reading API models…",
+    "环境与更新": "Environment & Updates",
+    "自动滚动": "Auto-scroll",
+    "通用 PyPI 包": "General PyPI Packages",
+    "      失败，换下一种方式重试…": "      Failed, trying another method…",
+    "      快照中无 torch/rocm 项": "      No torch/rocm entries in the snapshot",
+    "      无快照，无法回滚": "      No snapshot; cannot roll back",
+    "      警告：rocm-sdk init 返回非零（不阻断更新）": "      Warning: rocm-sdk init returned non-zero (does not block the update)",
+    "      警告：未找到 rocm-sdk.exe，跳过 init": "      Warning: rocm-sdk.exe not found, skipping init",
+    "      警告：未能确定 GPU 架构，按 nightly 索引回滚（gfx942 / gfx950 可能不适用）": "      Warning: could not determine GPU architecture, rolling back via the nightly index (gfx942 / gfx950 may not apply)",
+    "      警告：未能确定本地版本，未写入版本号": "      Warning: could not determine the local version; version number not written",
+    " 结束": " Finished",
+    " 进行中…": " In progress…",
+    "&lt;ComfyUI目录&gt;\\.venv\\Scripts\\python.exe": "&lt;ComfyUI Dir&gt;\\.venv\\Scripts\\python.exe",
+    "/v1/models 响应缺少 data 数组。": "/v1/models response is missing the data array.",
+    "0 个插件": "0 plugins",
+    "1. 执行 rocm-sdk init（失败仅警告，不阻断）": "1. Run rocm-sdk init (failure only warns, does not block)",
+    "2. 执行 rocm-sdk path --root 推导 HIP_PATH / ROCM_PATH（失败警告）": "2. Run rocm-sdk path --root to derive HIP_PATH / ROCM_PATH (failure warns)",
+    "3. 确保 TRITON_CACHE_DIR、PYTORCH_TUNABLEOP_CACHE_DIR 指向的目录存在": "3. Ensure the directories pointed to by TRITON_CACHE_DIR, PYTORCH_TUNABLEOP_CACHE_DIR exist",
+    "<未设置 python.exe>": "<python.exe not set>",
+    "AI API 设置": "AI API Settings",
+    "AI 智能分析未就绪": "AI Smart Analysis is not ready",
+    "AI 模型": "AI Model",
+    "API Key 无效或无权限": "API Key is invalid or lacks permission",
+    "API 地址（BaseUrl）": "API Address (BaseUrl)",
+    "API 服务端错误": "API server error",
+    "API 未返回可用模型：请确认该 Key 有模型权限，或点击「API 设置」测试连接。": "API returned no usable models: confirm the Key has model access, or click \"API Settings\" to test the connection.",
+    "API 没有返回可解析的回答内容。请检查模型是否支持当前请求（可在「API 设置」里测试连接或更换模型）。": "API returned no parseable answer. Check whether the model supports this request (you can test the connection or switch models in \"API Settings\").",
+    "API 设置": "API Settings",
+    "API 请求失败": "API request failed",
+    "ComfyUI 目录": "ComfyUI Directory",
+    "ComfyUI 运行中或环境任务进行时不可操作。": "Cannot perform this action while ComfyUI is running or an environment task is in progress.",
+    "ComfyUI 项目": "ComfyUI Project",
+    "ComfyUI-Manager 尚未初始化，下次启动自动接管": "ComfyUI-Manager is not initialized yet; it will be taken over automatically on next launch",
+    "ComfyUI-Manager 数据通道为直连，无需变更": "ComfyUI-Manager data channel is direct; no change needed",
+    "ComfyUI-Manager 数据通道已指向镜像，无需变更": "ComfyUI-Manager data channel already points to the mirror; no change needed",
+    "GPU 型号": "GPU Model",
+    "GPU 架构模板": "GPU Architecture Template",
+    "GPU 架构（自动检测）": "GPU Architecture (auto-detected)",
+    "GitHub 加速镜像": "GitHub Acceleration Mirror",
+    "GitHub 镜像作用于 git clone、GitHub release 轮子，注入 ComfyUI 的 GITHUB_ENDPOINT，并从下次启动起接管 ComfyUI-Manager 的数据通道（channels.list / config.ini）；ComfyUI-Manager 装节点前判定风险等级时仍会直连一次 GitHub。PyPI 镜像仅作用于通用包与项目依赖；AMD 官方源永远直连。镜像清单为固定候选，公共镜像可用性会随时间变化，失效时切换另一项或选「直连」。": "GitHub mirror applies to git clone, GitHub release wheels, injects ComfyUI's GITHUB_ENDPOINT, and takes over the ComfyUI-Manager data channel (channels.list / config.ini) from the next launch; ComfyUI-Manager still connects directly to GitHub once when assessing the risk level before installing nodes. The PyPI mirror applies only to general packages and project dependencies; the AMD official source is always direct. The mirror list is a fixed set of candidates; public mirror availability changes over time, if one fails switch to another or choose \"Direct\".",
+    "PowerShell 脚本": "PowerShell Script",
+    "PyPI 镜像": "PyPI Mirror",
+    "Python 虚拟环境": "Python Virtual Environment",
+    "Python 解释器": "Python Interpreter",
+    "Python 轮子": "Python Wheels",
+    "SearXNG 兼容 JSON 端点；留空时模型只能用 webfetch 抓取已知 URL": "SearXNG-compatible JSON endpoint; leave blank so the model can only use webfetch to fetch known URLs",
+    "[1/3] shallow clone 到临时目录 …": "[1/3] shallow clone to a temp directory …",
+    "[1/6] 生成版本快照 …": "[1/6] generating version snapshot …",
+    "[2/2] 补装构建工具链 setuptools / wheel / mpmath …": "[2/2] installing build toolchain setuptools / wheel / mpmath …",
+    "[2/3] robocopy 覆盖 …": "[2/3] robocopy overwrite …",
+    "[2/6] 解析验证门（uv pip install --dry-run）…": "[2/6] parsing validation gate (uv pip install --dry-run) …",
+    "[3/6] 卸载旧 rocm/torch 系 …": "[3/6] uninstalling old rocm/torch packages …",
+    "[4/6] 安装新 torch[device-arch]（AMD 源直连）…": "[4/6] installing new torch[device-arch] (AMD source direct) …",
+    "[6/6] 验证 import torch …": "[6/6] verifying import torch …",
+    "[依赖] requirements.txt 已变化，重装依赖…": "[Deps] requirements.txt changed, reinstalling dependencies…",
+    "[依赖] requirements.txt 未变化，跳过重装": "[Deps] requirements.txt unchanged, skipping reinstall",
+    "[依赖] 无 requirements.txt / install.py，跳过": "[Deps] no requirements.txt / install.py, skipping",
+    "[启动器] 关闭前取消进行中的环境任务": "[Launcher] canceling in-progress environment tasks before closing",
+    "[启动器] 关闭前结束残留 Python 进程": "[Launcher] ending leftover Python processes before closing",
+    "[启动器] 启动在拉起前已被停止，放弃 spawn": "[Launcher] startup was stopped before spawning; abandoning spawn",
+    "[启动器] 子进程已退出": "[Launcher] child process has exited",
+    "[启动器] 强杀进程树…": "[Launcher] force-killing process tree…",
+    "[启动器] 校验 python.exe / main.py … OK": "[Launcher] validating python.exe / main.py … OK",
+    "[启动器] 等待就绪超时，进程仍在运行，状态置为运行中": "[Launcher] wait-for-ready timed out; process still running, status set to Running",
+    "[启动器] 警告：rocm-sdk init 返回非零（不阻断启动）": "[Launcher] warning: rocm-sdk init returned non-zero (does not block startup)",
+    "[启动器] 警告：rocm-sdk path --root 未取到结果（不阻断启动）": "[Launcher] warning: rocm-sdk path --root returned no result (does not block startup)",
+    "[启动器] 警告：托盘消息钩子安装失败，最小化收起将不可用": "[Launcher] warning: failed to install tray message hook; minimize-to-tray will be unavailable",
+    "[启动器] 进程在启动过程中已退出": "[Launcher] process exited during startup",
+    "[启动器] 进程已退出": "[Launcher] process has exited",
+    "[已取消]": "[Canceled]",
+    "[提示] 已有任务在运行": "[Notice] a task is already running",
+    "[提示] 已有任务在运行，请稍后再试。": "[Notice] a task is already running, please try again later.",
+    "[提示] 当前状态不可发起环境任务（ComfyUI 运行中或已有任务）": "[Notice] current state cannot start an environment task (ComfyUI running or a task already active)",
+    "[策略] git 检出 → git pull --ff-only": "[Policy] git checkout → git pull --ff-only",
+    "[警告] 目录里没有 __init__.py / 顶层 .py / src，可能不是 ComfyUI 插件；已保留，若启动报错请在列表里禁用或卸载": "[Warning] no __init__.py / top-level .py / src in the directory, it may not be a ComfyUI plugin; kept as-is, if startup errors disable or uninstall it from the list",
+    "[错误]": "[Error]",
+    "[错误] .venv 不存在，请先在「环境与更新」页创建 Python 环境": "[Error] .venv does not exist, please create a Python environment on the \"Environment & Updates\" page first",
+    "[错误] ComfyUI 目录不存在，请先在主页「路径设置」中填写": "[Error] ComfyUI directory does not exist, please fill it in on the Home page under \"Path Settings\"",
+    "[错误] venv 未就绪，请先创建 .venv": "[Error] venv is not ready, please create .venv first",
+    "[错误] 三种克隆方式都失败：请检查地址是否存在、网络或 GitHub 镜像设置（「环境与更新」页可切换镜像）": "[Error] all three clone methods failed: check that the address exists, your network, or the GitHub mirror setting (switch mirrors on the \"Environment & Updates\" page)",
+    "[错误] 地址无效：请粘贴 https:// 开头的仓库地址（或 git@host:author/repo.git）": "[Error] invalid address: paste a repository URL starting with https:// (or git@host:author/repo.git)",
+    "[错误] 地址无效：请粘贴 https://github.com/作者/仓库 形式的地址": "[Error] invalid address: paste an address in the form https://github.com/author/repo",
+    "[错误] 尚未创建 .venv，请先创建虚拟环境": "[Error] .venv has not been created yet, please create a virtual environment first",
+    "[错误] 插件自带 install.py，但 Python 解释器不可用": "[Error] plugin ships install.py, but the Python interpreter is unavailable",
+    "[错误] 整合包目录未找到 requirements.txt": "[Error] requirements.txt not found in the extracted package directory",
+    "[错误] 未找到 Windows Terminal（wt.exe），请从 Microsoft Store 安装后重试": "[Error] Windows Terminal (wt.exe) not found, please install it from the Microsoft Store and retry",
+    "[错误] 未找到 git，请先在「环境与更新」页安装（winget install Git.Git）": "[Error] git not found, please install it on the \"Environment & Updates\" page (winget install Git.Git)",
+    "[错误] 未找到 uv，无法安装依赖（依赖清单：requirements.txt）": "[Error] uv not found, cannot install dependencies (dependency list: requirements.txt)",
+    "[错误] 未能确定 GPU 架构": "[Error] could not determine GPU architecture",
+    "[错误] 未设置 ComfyUI 目录（主页）": "[Error] ComfyUI directory not set (Home page)",
+    "[错误] 解析失败——旧环境未改动，可稍后重试或检查网络 / 架构": "[Error] parse failed, old environment unchanged, you can retry later or check network / architecture",
+    "[错误] 需先安装 ComfyUI 项目": "[Error] install the ComfyUI project first",
+    "[错误] 需先设置仓库地址与安装目录": "[Error] set the repository address and install directory first",
+    "\\n\\n（已取消本次分析）": "\\n\\n(Analysis canceled)",
+    "\\n（内容已截断）": "\\n(Content truncated)",
+    "git 仓库": "git repository",
+    "key 与固定注入层冲突时禁止保存并提示。": "Saving is blocked with a hint when a key conflicts with the fixed injection layer.",
+    "legacy 专用源": "legacy dedicated source",
+    "torch 更新": "torch update",
+    "venv 与 Scripts 前置": "venv and Scripts prerequisites",
+    "× 安装未完成，详见任务输出": "× Installation not completed, see Task Output for details",
+    "× 执行失败（退出码 ": "× Execution failed (exit code ",
+    "× 执行失败：": "× Execution failed:",
+    "× 文件不存在": "× File not found",
+    "√ ROCm / PyTorch 更新完成": "√ ROCm / PyTorch update complete",
+    "√ 仓库安装完成": "√ Repository install complete",
+    "√ 代码已就位，但依赖安装失败——节点可能加载不了，见上方输出": "√ Code in place, but dependency install failed, the node may fail to load, see output above",
+    "√ 安装完成（已跳过依赖安装）": "√ Installation complete (dependency install skipped)",
+    "√ 安装完成，重启 ComfyUI 后生效": "√ Installation complete, effective after restarting ComfyUI",
+    "√ 安装流程结束，重启 ComfyUI 后生效": "√ Install flow finished, effective after restarting ComfyUI",
+    "√ 项目覆盖更新完成（提示：可在「环境与更新」页执行「安装项目依赖」同步通用 whl 包）": "√ Project overwrite update complete (tip: run \"Install Project Dependencies\" on the \"Environment & Updates\" page to sync general whl packages)",
+    "「强制覆盖」会 fetch 后 checkout -f，插件目录里的本地改动将被丢弃、不可恢复。\\n\\n": "\"Force Overwrite\" runs fetch then checkout -f; local changes in the plugin directory will be discarded, unrecoverable.\\n\\n",
+    "「更新（快进）」只接受能直接前进的仓库，插件目录被本地改过或分支已分叉时会失败并保留原样；\\n": "\"Update (Fast-forward)\" only accepts repositories that can advance directly; if the plugin directory has local changes or the branch has diverged, it fails and leaves things as-is.\\n",
+    "上游默认仓库已删除，仓库地址需自行指定。安装目录取主页「ComfyUI 目录」。": "The upstream default repository was removed; you must specify the repository address. The install directory comes from the Home page \"ComfyUI Directory\".",
+    "下载镜像源": "Download mirror source",
+    "与固定注入层冲突（需删除或改名后才能保存新值）：": "Conflicts with the fixed injection layer (delete or rename before you can save a new value):",
+    "中科大": "USTC",
+    "仓库与安装": "Repository & Install",
+    "仓库地址（HTTPS git URL）": "Repository Address (HTTPS git URL)",
+    "任务输出（Ctrl+`）": "Task Output (Ctrl+`)",
+    "作者专用轮子": "Author Dedicated Wheels",
+    "例如：我的 RDNA3 调优": "e.g., My RDNA3 Tuning",
+    "依序安装整合包 requirements.txt、manager_requirements.txt、agent_requirements.txt 列出的通用 whl 包（后两个不存在时自动跳过；torch / torchvision / torchaudio 已剔除，由上方「PyTorch for ROCm」单独管理）。初次部署在装完 torch 后执行本步，再装下方专用轮子。": "Install the general whl packages listed in the package's requirements.txt, manager_requirements.txt, and agent_requirements.txt in order (the latter two are skipped if missing; torch / torchvision / torchaudio are excluded and managed separately by \"PyTorch for ROCm\" above). On first deployment, run this step after installing torch, then install the dedicated wheels below.",
+    "停止": "Stop",
+    "停止中": "Stopping",
+    "允许联网查证（function calling 工具循环）": "Allow online verification (function calling tool loop)",
+    "先下载验证再卸载；中断可尽力回滚到快照（原版本可能已下架）。AMD 源直连。": "Download and verify before uninstalling; if interrupted, best-effort rollback to the snapshot (the original version may have been removed). AMD source is direct.",
+    "克隆与安装期间请勿关闭启动器；失败会留下提示，残留目录会被自动清理。": "Do not close the launcher during clone and install; failures leave a hint and leftover directories are cleaned up automatically.",
+    "关闭任务输出": "Close Task Output",
+    "关闭启动器": "Close Launcher",
+    "关闭（Esc）": "Close (Esc)",
+    "分析回答": "Analysis Answer",
+    "分析失败，请检查 API 地址 / Key / 模型配置或更换模型后重试。": "Analysis failed, check the API address / Key / model settings or switch models and retry.",
+    "分析完成，可点击「复制回答」保存。": "Analysis complete, click \"Copy Answer\" to save.",
+    "创建 .venv（Python 3.12）": "Create .venv (Python 3.12)",
+    "创建 venv": "Create venv",
+    "删除模板": "Delete Template",
+    "删除自定义模板": "Delete Custom Template",
+    "刷新": "Refresh",
+    "勾选后该组材料将包含在发送给 AI 的提问中": "Checked groups will be included in the question sent to AI",
+    "包名": "Package Name",
+    "包名、包名==版本 或 whl URL": "Package name, package==version, or whl URL",
+    "华为云": "Huawei Cloud",
+    "单文件插件（.py）": "Single-file plugin (.py)",
+    "卸载于 ": "Uninstalled on ",
+    "卸载包": "Uninstall Package",
+    "卸载备份": "Uninstall Backup",
+    "卸载插件": "Uninstall Plugin",
+    "原样拼接在结构化参数之后（放最后，允许覆盖前者）": "Appended verbatim after the structured arguments (placed last, allowed to override earlier ones)",
+    "取消关闭": "Cancel Close",
+    "取消分析": "Cancel Analysis",
+    "变更包：": "Changed packages:",
+    "另存为模板": "Save as Template",
+    "另存为自定义模板": "Save as Custom Template",
+    "只允许 http/https URL": "Only http/https URLs are allowed",
+    "只克隆代码": "Clone code only",
+    "可更新": "Updatable",
+    "可留空，保存后从模型下拉中选择": "Can be blank; choose from the model dropdown after saving",
+    "可留空，保存后从模型下拉中选择；模型清单来自 /v1/models": "Can be blank; choose from the model dropdown after saving; the model list comes from /v1/models",
+    "可选": "Optional",
+    "可选：SearXNG 兼容 JSON 端点（留空则只提供 webfetch）": "Optional: SearXNG-compatible JSON endpoint (blank means only webfetch is provided)",
+    "可选：日志文件路径": "Optional: log file path",
+    "同上": "Same as above",
+    "同样以 DPAPI 加密落盘": "Also stored encrypted on disk with DPAPI",
+    "名称为空，未保存": "Name is empty, not saved",
+    "含依赖清单": "Contains dependency list",
+    "启动": "Start",
+    "启动中": "Starting",
+    "启动前自动步骤": "Pre-launch automatic steps",
+    "启动参数": "Startup Arguments",
+    "启动后可停止；自动打开浏览器请在「启动参数」中启用 --auto-launch": "Can be stopped after launch; to auto-open the browser enable --auto-launch in \"Startup Arguments\"",
+    "启动失败": "Startup failed",
+    "启动控制": "Startup Control",
+    "启动时执行 rocm-sdk path --root 的输出": "Output of rocm-sdk path --root run at startup",
+    "启用": "Enable",
+    "启用所选": "Enable Selected",
+    "命令预览": "Command Preview",
+    "回滚": "Rollback",
+    "回滚到快照": "Rollback to Snapshot",
+    "回答超时（分钟）": "Answer Timeout (minutes)",
+    "固定注入层（只读）": "Fixed Injection Layer (read-only)",
+    "在文件资源管理器中打开常用目录；启用目录外置（base-directory）后自动指向外置数据根下的对应目录；目录不存在时对应按钮自动禁用。": "Open frequently used directories in File Explorer; when directory externalization (base-directory) is enabled, they automatically point to the corresponding directories under the external data root; buttons are auto-disabled when a directory does not exist.",
+    "在终端中激活环境": "Activate environment in terminal",
+    "备份目录": "Backup Directory",
+    "复制全部": "Copy All",
+    "复制回答": "Copy Answer",
+    "复刻 comfyui-rocm.bat 的启动前流程": "Replicates the pre-launch flow of comfyui-rocm.bat",
+    "外部工具": "External Tools",
+    "外部数据根目录（留空并清除 = 使用整合包目录）": "External data root directory (leave blank and clear = use the extracted package directory)",
+    "外部文件 wheel-catalog.json（编辑后重启生效）": "External wheel-catalog.json file (takes effect after restart following edits)",
+    "安装 / 卸载": "Install / Uninstall",
+    "安装包": "Install Package",
+    "安装插件": "Install Plugin",
+    "安装新插件": "Install New Plugin",
+    "安装最新版或指定版本": "Install latest or a specified version",
+    "完整克隆": "Full Clone",
+    "完整克隆（跳过 SSL 校验）": "Full Clone (skip SSL verification)",
+    "官方 PyPI": "Official PyPI",
+    "导出为 .ps1": "Export as .ps1",
+    "导出启动脚本": "Export Startup Script",
+    "将用远端仓库内容强制覆盖本地文件，本地未提交的修改与新增文件可能被丢弃。确定继续？": "Local files will be forcibly overwritten with the remote repository content; uncommitted local changes and new files may be discarded. Continue?",
+    "尚未配置 AI API，请先点击「API 设置」填写地址与 API Key。": "AI API is not configured yet, please click \"API Settings\" to fill in the address and API Key first.",
+    "尚未配置 API": "API Not Configured",
+    "就绪。": "Ready.",
+    "工具轮次已用尽，正在整理最终回答…": "Tool rounds exhausted, compiling the final answer…",
+    "工具链": "Toolchain",
+    "已关闭自动安装依赖：依赖变化不会自动处理。\\n\\n": "Automatic dependency install turned off: dependency changes will not be handled automatically.\\n\\n",
+    "已删除自定义模板": "Custom template deleted",
+    "已取消": "Canceled",
+    "已取消。": "Canceled.",
+    "已取消本次分析。": "This analysis was canceled.",
+    "已复制全部日志到剪贴板": "Copied all logs to the clipboard",
+    "已复制回答到剪贴板。": "Copied the answer to the clipboard.",
+    "已安装": "Installed",
+    "已安装（版本读取失败）": "Installed (version read failed)",
+    "已禁用": "Disabled",
+    "已装包列表": "Installed Package List",
+    "已选 0 项": "0 selected",
+    "应用 GPU 架构模板": "Apply GPU Architecture Template",
+    "应用后整体替换当前的环境变量与启动参数，之后仍可在「启动参数 / 环境变量」页编辑": "After applying, the current environment variables and startup arguments are replaced entirely; you can still edit them later on the \"Startup Arguments / Environment Variables\" page",
+    "强制覆盖": "Force Overwrite",
+    "当前架构暂无可用 torch 构建": "No torch build available for the current architecture",
+    "当前版本": "Current Version",
+    "恢复插件": "Restore Plugin",
+    "所选插件都已处于启用状态。": "All selected plugins are already enabled.",
+    "所选插件都已处于禁用状态。": "All selected plugins are already disabled.",
+    "打开": "Open",
+    "打开 Windows Terminal，工作目录为 ComfyUI 目录并激活 .venv": "Open Windows Terminal with the working directory set to the ComfyUI directory and .venv activated",
+    "打开插件目录": "Open Plugin Directory",
+    "打开浏览器": "Open Browser",
+    "打开磁盘上的日志目录": "Open the log directory on disk",
+    "批量卸载": "Batch Uninstall",
+    "批量卸载插件": "Batch Uninstall Plugins",
+    "批量更新插件": "Batch Update Plugins",
+    "把当前的环境变量与启动参数保存为可复用的自定义模板。": "Save the current environment variables and startup arguments as a reusable custom template.",
+    "把当前配置导出为可在 Windows PowerShell 直接运行的 .ps1（桌面快捷方式 / 计划任务可用）": "Export the current configuration as a .ps1 you can run directly in Windows PowerShell (usable for desktop shortcuts / scheduled tasks)",
+    "抓取一个公开 http/https 页面并提取纯文本，用于查证官方文档或 Issue。禁止用于访问本机或内网地址。": "Fetch a public http/https page and extract plain text to verify official docs or Issues. Must not be used to access localhost or intranet addresses.",
+    "抓取超时": "Fetch Timeout",
+    "按参数名搜索…": "Search by parameter name…",
+    "提示：请先创建 .venv": "Tip: create .venv first",
+    "插件管理": "Plugin Management",
+    "搜索公开网页，返回前 5 条结果的标题、URL 与摘要。仅在确实拿不准某个报错时使用。": "Search public web pages, returning the top 5 results' title, URL, and snippet. Use only when genuinely unsure about an error.",
+    "搜索关键词（用于查证报错信息或官方文档）": "Search keywords (to verify error messages or official docs)",
+    "搜索插件名 / 仓库地址…": "Search plugin name / repository address…",
+    "搜索端点 Key（可选）": "Search Endpoint Key (optional)",
+    "搜索端点不是合法的 http/https 地址，请在「API 设置」中修正": "The search endpoint is not a valid http/https address, please fix it in \"API Settings\"",
+    "搜索端点返回了非 JSON 响应": "The search endpoint returned a non-JSON response",
+    "搜索端点返回的 JSON 缺少 results 数组": "The JSON returned by the search endpoint is missing the results array",
+    "搜索端点（可选）": "Search Endpoint (optional)",
+    "操作": "Action",
+    "无": "None",
+    "无法读取本地分支": "Cannot read local branch",
+    "日志目录": "Log Directory",
+    "日志目录不存在": "Log directory does not exist",
+    "显示主窗口": "Show Main Window",
+    "暂无可用 PyTorch 构建": "No PyTorch build available",
+    "暂无可用模型": "No models available",
+    "更新 torch": "Update torch",
+    "更新于 ": "Updated on ",
+    "更新后若 requirements.txt 有变化会自动重装依赖（走已设的 PyPI 镜像）。\\n\\n": "If requirements.txt changes after an update, dependencies are reinstalled automatically (using the configured PyPI mirror).\\n\\n",
+    "更新期间请勿启动 ComfyUI、勿关闭启动器。": "Do not start ComfyUI, and do not close the launcher during the update.",
+    "更新（快进）": "Update (Fast-forward)",
+    "未创建 .venv，无法执行包操作。": ".venv has not been created; package operations are unavailable.",
+    "未创建（所有轮子操作前需先创建 .venv）": "Not created (.venv must be created before any wheel operation)",
+    "未勾选任何错误组：请至少勾选一组，或点击「重新抓取」恢复默认勾选。": "No error group selected: select at least one group, or click \"Re-fetch\" to restore the default selection.",
+    "未启用：ComfyUI 使用整合包内的 models / input / output / temp 目录。": "Not enabled: ComfyUI uses the models / input / output / temp directories inside the extracted package.",
+    "未在当前日志缓冲区中识别到 error 级日志、Python 报错或 warning。": "No error-level logs, Python errors, or warnings were identified in the current log buffer.",
+    "未安装": "Not Installed",
+    "未找到 git.exe：请先在「环境与更新 → 工具链」安装 Git，或在配置中指定路径。": "git.exe not found: install Git via \"Environment & Updates → Toolchain\" first, or specify its path in the configuration.",
+    "未找到 uv.exe：请先在「环境与更新 → 工具链」安装 uv，或在配置中指定路径。": "uv.exe not found: install uv via \"Environment & Updates → Toolchain\" first, or specify its path in the configuration.",
+    "未找到，请在环境变量中安装 uv 或稍后手动指定（winget install astral-sh.uv）": "Not found, install uv in environment variables or specify it manually later (winget install astral-sh.uv)",
+    "未检测到 main.py，尚未安装": "main.py not detected, not installed yet",
+    "未能识别 AMD 显卡架构（请确认驱动 / 显卡）": "Could not identify the AMD GPU architecture (check the driver / GPU)",
+    "未获取到已装包（环境未创建或 pip list 无输出）。": "No installed packages obtained (environment not created or pip list returned no output).",
+    "本地插件（无 .git 仓库）": "Local plugin (no .git repository)",
+    "查看已装列表、按包名 / 版本 / whl URL 安装与卸载": "View installed list, install and uninstall by package name / version / whl URL",
+    "检查中…": "Checking…",
+    "检测 PATH 与已知安装路径。安装经 winget（可能弹 UAC）；uv 亦支持用户级安装免 UAC。": "Detect PATH and known install locations. Installation via winget (may prompt UAC); uv also supports user-level install without UAC.",
+    "检测工具链…": "Detecting toolchain…",
+    "模型目录": "Models Directory",
+    "模型读取失败": "Failed to read models",
+    "正在整理查证结果…": "Compiling verification results…",
+    "正在等待模型回应…": "Waiting for the model to respond…",
+    "每行一个文件路径": "One file path per line",
+    "每行一条": "One entry per line",
+    "没有匹配的插件。": "No matching plugins.",
+    "没有可发送的错误材料，请先在日志中制造一次报错或点击「重新抓取」。": "No error material to send; trigger an error in the logs first or click \"Re-fetch\".",
+    "没有可更新的插件——先点「检测更新」。": "No updatable plugins, click \"Detect Updates\" first.",
+    "没有可检测的 git 插件（本地插件与单文件插件不参与更新检测）。": "No detectable git plugins (local plugins and single-file plugins do not participate in update detection).",
+    "浅克隆 --depth 1": "Shallow clone --depth 1",
+    "测试连接": "Test Connection",
+    "测试连接只读取 /v1/models，不会发送日志或消耗对话额度。": "Test connection only reads /v1/models; it does not send logs or consume conversation quota.",
+    "添加变量": "Add Variable",
+    "添加文件…": "Add files…",
+    "清华": "Tsinghua",
+    "清单为空或缺少 wheels": "Catalog is empty or missing wheels",
+    "清空": "Clear",
+    "清除": "Clear",
+    "游离 HEAD（detached），跳过检测": "Detached HEAD (detached), skipping detection",
+    "版本": "Version",
+    "版本号，留空 = 最新": "Version number, leave blank = latest",
+    "状态": "Status",
+    "环境任务中": "Environment task in progress",
+    "环境任务（安装/更新）仍在进行，直接关闭会中断任务并可能留下半完成的环境。": "The environment task (install/update) is still running; closing directly will interrupt it and may leave a half-finished environment.",
+    "环境变量": "Environment Variables",
+    "环境变量值": "Environment Variable Value",
+    "环境变量名": "Environment Variable Name",
+    "用 Windows DPAPI 按当前用户加密后落盘，明文不写配置文件": "Encrypted per current user with Windows DPAPI before being written to disk; plaintext is never written to the config file",
+    "用户工作流": "User Workflow",
+    "留空时默认取 ComfyUI 目录下 .venv 的解释器": "Leave blank to default to the interpreter in .venv under the ComfyUI directory",
+    "目录外置（启动参数）": "Directory Externalization (startup arguments)",
+    "目录路径（可手填或浏览选择）": "Directory path (enter manually or browse to select)",
+    "直连 GitHub": "Direct GitHub",
+    "知道了": "Got it",
+    "确定": "OK",
+    "确认": "Confirm",
+    "禁止访问回环 / 私有 / 链路本地 / 元数据地址": "Do not access loopback / private / link-local / metadata addresses",
+    "禁止访问本机 / 内部主机": "Do not access localhost / internal hosts",
+    "禁用": "Disable",
+    "禁用所选": "Disable Selected",
+    "移入后 ComfyUI 不再加载它们，可在「卸载备份」逐项恢复；跨磁盘的插件会先复制再删源，体积大时会慢一些。\\n\\n": "After moving, ComfyUI will no longer load them; restore them one by one under \"Uninstall Backup\"; plugins on a different disk are copied before the source is deleted, which can be slow for large ones.\\n\\n",
+    "移入后 ComfyUI 不再加载该插件，可在页面底部「卸载备份」一键恢复；": "After moving, ComfyUI will no longer load this plugin; restore it with one click under \"Uninstall Backup\" at the bottom of the page;",
+    "程序内置": "Built-in",
+    "端点路径错误（检查 BaseUrl 是否以 /v1 结尾）": "Wrong endpoint path (check whether BaseUrl ends with /v1)",
+    "粘贴自定义节点的仓库地址（https://github.com/作者/仓库）：git clone 到插件目录，按需要装 requirements.txt 或执行 install.py。": "Paste a custom node repository address (https://github.com/author/repo): git clone into the plugin directory, install requirements.txt or run install.py as needed.",
+    "结束并关闭": "Finish and Close",
+    "缺少搜索关键词 query": "Missing search keyword query",
+    "腾讯云": "Tencent Cloud",
+    "自动安装依赖": "Auto-install dependencies",
+    "自定义层": "Custom Layer",
+    "自定义模板中的目录路径存为占位符，换目录仍可用。": "Directory paths in custom templates are stored as placeholders, so they still work after changing directories.",
+    "自定义节点": "Custom Nodes",
+    "自购 API 的可用模型（来自 /v1/models）": "Available models of your own API (from /v1/models)",
+    "要彻底释放磁盘空间，请在备份列表里自行到资源管理器删除。\\n\\n": "To fully free disk space, delete them from the backup list in File Explorer.\\n\\n",
+    "要抓取的 http 或 https 页面 URL": "The http or https page URL to fetch",
+    "解释器": "Interpreter",
+    "请先选择一个 AI 模型。": "Please select an AI model first.",
+    "请先选择一个模型。": "Please select a model first.",
+    "请填写 API Key。": "Please enter the API Key.",
+    "请填写合法的 http/https API 地址（例如 https://api.example.com/v1）。": "Please enter a valid http/https API address (e.g., https://api.example.com/v1).",
+    "请求过于频繁或额度不足": "Too many requests or quota exceeded",
+    "读取中…": "Reading…",
+    "读取模型超时（API 无响应）": "Reading models timed out (API did not respond)",
+    "调用 AI API 出错。": "Error calling AI API.",
+    "调用 AI API 发生未预期错误。": "Unexpected error calling AI API.",
+    "路径设置": "Path Settings",
+    "输入目录": "Input Directory",
+    "输出目录": "Output Directory",
+    "运行 ComfyUI": "Run ComfyUI",
+    "运行中": "Running",
+    "运行状态": "Run Status",
+    "运行状态：": "Run Status:",
+    "还没有安装任何插件。": "No plugins installed yet.",
+    "进行中…": "In progress…",
+    "退出启动器": "Exit Launcher",
+    "退出多选": "Exit Multi-select",
+    "选择一个整合包外的数据根目录，写入启动参数 base-directory：ComfyUI 按该目录解析 models / input / output / temp 等子目录，删除或重装整合包不丢数据。本卡只维护参数，不移动、不链接任何文件。": "Choose a data root directory outside the extracted package and write the startup argument base-directory: ComfyUI resolves subdirectories like models / input / output / temp under it, so deleting or reinstalling the package will not lose data. This card only maintains the argument; it does not move or link any files.",
+    "通常以 /v1 结尾；客户端会自动补全 /v1 并归一化末尾斜杠": "Usually ends with /v1; the client auto-appends /v1 and normalizes the trailing slash",
+    "配置 API 并选择模型后点击「发送分析」。": "Configure the API and select a model, then click \"Send for Analysis\".",
+    "重新抓取": "Re-fetch",
+    "重新检测": "Re-detect",
+    "问题日志": "Problem Logs",
+    "阿里云": "Alibaba Cloud",
+    "项目通用依赖（requirements / manager / agent 三清单）": "Project General Dependencies (requirements / manager / agent lists)",
+    "额外参数": "Extra Arguments",
+    "验证": "Verify",
+    "验证中…": "Verifying…",
+    "默认 10 分钟；联网查证可能较慢": "Default 10 minutes; online verification may be slow",
+    "默认模型": "Default Model",
+    "（可选）": "(Optional)",
+    "（已完成的步骤保持原样，可重新执行）": "(Completed steps are kept as-is and can be re-run)",
+    "（已按优先级截断）": "(Truncated by priority)",
+    "（已最新）": "(Up to date)",
+    "（无响应内容）": "(No response content)",
+    "（有更新）": "(Update available)",
+    "；相对路径按 ComfyUI 目录解析": "; relative paths are resolved against the ComfyUI directory",
+    "；警告：该目录位于整合包内，删除整合包时数据仍会丢失": "; warning: this directory is inside the extracted package, data will still be lost if the package is deleted",
+    "；路径格式无效，ComfyUI 可能启动失败": "; invalid path format, ComfyUI may fail to start",
+    "\n（内容已截断）": "\n(Content truncated)",
+    "网络": "Network",
+    "监听地址，逗号分隔多地址；启用但不填值时监听所有 IPv4/IPv6": "Listen address, comma-separated for multiple addresses; enabled with no value listens on all IPv4/IPv6",
+    "监听端口": "Listen port",
+    "TLS 私钥文件路径（需配合 tls-certfile）": "TLS private key file path (use with tls-certfile)",
+    "TLS 证书文件路径（需配合 tls-keyfile）": "TLS certificate file path (use with tls-keyfile)",
+    "开启 CORS；启用但不填值时允许所有来源（*）": "Enable CORS; enabled with no value allows all origins (*)",
+    "上传大小上限（MB）": "Maximum upload size (MB)",
+    "目录": "Directories",
+    "覆盖 models/custom_nodes/input/output/temp/user 的基目录": "Base directory overriding models/custom_nodes/input/output/temp/user",
+    "加载 extra_model_paths.yaml，可指定多个（每行一个，每个路径单独传递一次该参数）": "Load extra_model_paths.yaml; multiple paths allowed (one per line, each passed as a separate argument)",
+    "覆盖输出目录（优先于 base-directory）": "Override the output directory (takes priority over base-directory)",
+    "覆盖临时目录（优先于 base-directory）": "Override the temp directory (takes priority over base-directory)",
+    "覆盖输入目录（优先于 base-directory）": "Override the input directory (takes priority over base-directory)",
+    "覆盖 user 目录（须为已存在的绝对路径）": "Override the user directory (must be an existing absolute path)",
+    "覆盖 models 目录（须为已存在的绝对路径）": "Override the models directory (must be an existing absolute path)",
+    "设备与后端": "Device & Backend",
+    "可见设备 id 列表（如 0 或 0,1），或 all 保持全部可见": "Visible device id list (e.g. 0 or 0,1), or all to keep all visible",
+    "默认设备 id，其余设备保持可见": "Default device id; other devices stay visible",
+    "启用 cudaMallocAsync（torch 2.0+ 默认启用）": "Enable cudaMallocAsync (default on with torch 2.0+)",
+    "禁用 cudaMallocAsync": "Disable cudaMallocAsync",
+    "使用 torch-directml（本项目不用，仅枚举）": "Use torch-directml (not used by this launcher, listed for completeness)",
+    "oneAPI 设备选择（本项目不用，仅枚举）": "oneAPI device selection (not used by this launcher, listed for completeness)",
+    "声称设备支持 fp8 计算": "Claim the device supports fp8 compute",
+    "启用 comfy-kitchen Triton 后端（默认启动时禁用）": "Enable the comfy-kitchen Triton backend (disabled by default at startup)",
+    "强制禁用 comfy-kitchen Triton 后端（覆盖 enable-triton-backend）": "Force-disable the comfy-kitchen Triton backend (overrides enable-triton-backend)",
+    "精度": "Precision",
+    "强制全局 fp32": "Force global fp32",
+    "强制全局 fp16（同时隐含 fp16-unet）": "Force global fp16 (also implies fp16-unet)",
+    "UNet 以 fp32 运行": "Run UNet in fp32",
+    "UNet 以 fp64 运行": "Run UNet in fp64",
+    "UNet 以 bf16 运行": "Run UNet in bf16",
+    "UNet 以 fp16 运行": "Run UNet in fp16",
+    "UNet 权重存为 fp8_e4m3fn": "Store UNet weights as fp8_e4m3fn",
+    "UNet 权重存为 fp8_e5m2": "Store UNet weights as fp8_e5m2",
+    "UNet 权重存为 fp8_e8m0fnu": "Store UNet weights as fp8_e8m0fnu",
+    "VAE 以 fp16 运行（可能黑图）": "Run VAE in fp16 (may produce black images)",
+    "VAE 以 fp32 全精度运行": "Run VAE in full fp32 precision",
+    "VAE 以 bf16 运行": "Run VAE in bf16",
+    "VAE 在 CPU 上运行": "Run VAE on CPU",
+    "文本编码器权重存为 fp8（e4m3fn）": "Store text encoder weights as fp8 (e4m3fn)",
+    "文本编码器权重存为 fp8（e5m2）": "Store text encoder weights as fp8 (e5m2)",
+    "文本编码器权重存为 fp16": "Store text encoder weights as fp16",
+    "文本编码器权重存为 fp32": "Store text encoder weights as fp32",
+    "文本编码器权重存为 bf16": "Store text encoder weights as bf16",
+    "实验性：节点间中间张量用 fp16": "Experimental: use fp16 for intermediate tensors between nodes",
+    "推理时强制 channels_last 格式": "Force channels_last format during inference",
+    "缓存与内存": "Cache & Memory",
+    "RAM 压力缓存（默认模式）。第 1 个值为活跃缓存阈值 GB，可选第 2 个值为非活跃/固定阈值；不填值用自动默认": "RAM pressure cache (default mode). First value is the active cache threshold in GB; optional second value is the inactive/pinned threshold; leave empty for automatic defaults",
+    "旧式（激进）缓存": "Legacy (aggressive) cache",
+    "LRU 缓存 N 条节点结果（占更多 RAM/VRAM）": "LRU-cache N node results (uses more RAM/VRAM)",
+    "不缓存，每次执行全部节点（省内存）": "No caching; execute all nodes every run (saves memory)",
+    "高内存模式（隐含 cache-classic）": "High-memory mode (implies cache-classic)",
+    "为系统/其他软件保留的显存 GB": "VRAM in GB to reserve for the system and other apps",
+    "DynamicVRAM 额外保持的空闲显存 GB": "Extra free VRAM in GB kept by DynamicVRAM",
+    "DynamicVRAM 用 CUDA 代替 NVML 测显存压力": "DynamicVRAM uses CUDA instead of NVML to measure VRAM pressure",
+    "激进 offload 到内存，不在显存保留模型": "Aggressively offload to system memory; do not keep models in VRAM",
+    "禁用 pinned memory": "Disable pinned memory",
+    "显存模式": "VRAM Mode",
+    "全部（含文本编码器）存 GPU 运行": "Keep everything (including the text encoder) on GPU",
+    "模型用后不卸载到 CPU，常驻显存": "Do not unload models to CPU after use; keep them resident in VRAM",
+    "低显存模式（动态显存启用时无效）": "Low VRAM mode (no effect when dynamic VRAM is enabled)",
+    "比 lowvram 更极限": "More extreme than lowvram",
+    "全部用 CPU（很慢）": "Run everything on CPU (very slow)",
+    "启用动态显存（在默认未启用的系统上）": "Enable dynamic VRAM (on systems where it is off by default)",
+    "禁用动态显存，改用估算式模型加载": "Disable dynamic VRAM and use estimated model loading",
+    "异步权重卸载，可选值为卸载流数量（默认 2）": "Asynchronous weight offload; optional value is the number of offload streams (default 2)",
+    "禁用异步权重卸载": "Disable asynchronous weight offload",
+    "强制磁盘后备动态加载（NVME 快盘可更快）": "Force disk-backed dynamic loading (faster on NVMe drives)",
+    "禁用磁盘后备动态加载（覆盖 fast-disk）": "Disable disk-backed dynamic loading (overrides fast-disk)",
+    "注意力": "Attention",
+    "split 交叉注意力优化（xformers 生效时被忽略）": "Split cross-attention optimization (ignored when xformers is active)",
+    "sub-quadratic 交叉注意力（RDNA1/2 模板用）": "Sub-quadratic cross-attention (used by RDNA1/2 templates)",
+    "PyTorch 2.0 交叉注意力": "PyTorch 2.0 cross-attention",
+    "Comfy Kitchen 注意力（RDNA4 模板用）": "Comfy Kitchen attention (used by RDNA4 templates)",
+    "禁用 xformers": "Disable xformers",
+    "强制注意力 upcast（若能修复黑图请反馈上游）": "Force attention upcast (report upstream if this fixes black images)",
+    "禁用全部注意力 upcast（调试用）": "Disable all attention upcast (for debugging)",
+    "Manager 与节点": "Manager & Nodes",
+    "启用 ComfyUI-Manager": "Enable ComfyUI-Manager",
+    "仅禁用 Manager 的 UI 与端点（后台任务仍运行）": "Disable only the Manager UI and endpoints (background tasks still run)",
+    "启用 Manager 旧版 UI（隐含 enable-manager）": "Enable the legacy Manager UI (implies enable-manager)",
+    "禁用全部自定义节点": "Disable all custom nodes",
+    "白名单节点目录名（多个空格分隔），配合 disable-all-custom-nodes 使用": "Whitelisted node directory names (space-separated); use with disable-all-custom-nodes",
+    "禁用付费 API 节点（前端保持联网）": "Disable paid API nodes (front end stays online)",
+    "前端断网（CSP 限制），同时禁用付费节点": "Take the front end offline (CSP restriction) and disable paid nodes",
+    "offline 的废弃别名（bat 在用，隐含 offline）": "Deprecated alias for offline (used by the .bat file; implies offline)",
+    "性能与编译": "Performance & Compilation",
+    "禁用 CUDA graphs": "Disable CUDA graphs",
+    "禁用 Comfy 模型编译器（隐含 disable-cuda-graphs）": "Disable the Comfy model compiler (implies disable-cuda-graphs)",
+    "编译器 graph break 时直接失败": "Fail immediately on compiler graph breaks",
+    "强制非阻塞张量操作（部分非 N 卡更快，可能影响工作流）": "Force non-blocking tensor operations (faster on some non-NVIDIA GPUs; may affect workflows)",
+    "实验性优化（可能崩）。启用但全不选 = 全开；勾选部分 = 只开所选": "Experimental optimizations (may crash). Enabled with nothing selected = enable all; selecting items enables only those",
+    "使用更慢的确定性算法（不保证图片完全可复现）": "Use slower deterministic algorithms (does not guarantee fully reproducible images)",
+    "Ctrl-C 时 dump 栈，用于排查卡死": "Dump the stack on Ctrl-C to diagnose hangs",
+    "加载 ckpt/pt 文件时使用 mmap": "Use mmap when loading ckpt/pt files",
+    "加载 safetensors 时禁用 mmap": "Disable mmap when loading safetensors",
+    "日志与其他": "Logging & Misc",
+    "日志级别；可不带值（=DEBUG），或 LEVEL，或 LEVEL FILE 输出到文件，可重复多次": "Log level; may be used without a value (=DEBUG), as LEVEL, or as LEVEL FILE to write to a file; may be repeated",
+    "常规输出走 stdout（默认走 stderr）": "Send normal output to stdout (defaults to stderr)",
+    "不打印服务输出": "Do not print server output",
+    "CI 快速测试": "CI quick test",
+    "独立版便利行为（隐含 auto-launch）": "Standalone convenience behavior (implies auto-launch)",
+    "自动打开浏览器（启动器不代开，此为唯一入口）": "Open the browser automatically (the launcher never opens it; this is the only entry point)",
+    "禁止自动打开浏览器": "Prevent the browser from opening automatically",
+    "文件中不保存 prompt 元数据": "Do not save prompt metadata in files",
+    "启用多用户独立存储": "Enable per-user isolated storage",
+    "前端版本，格式 repoOwner/repoName@version（latest 或版本号）": "Front-end version, format repoOwner/repoName@version (latest or a version number)",
+    "本地前端目录（须已存在，优先于 front-end-version）": "Local front-end directory (must exist; takes priority over front-end-version)",
+    "压缩响应体": "Compress response bodies",
+    "数据库 URL（如 sqlite:///:memory:）": "Database URL (e.g. sqlite:///:memory:)",
+    "启用资产系统（API 路由、数据库同步、后台扫描）": "Enable the asset system (API routes, database sync, background scan)",
+    "扫描资产时计算 blake3 哈希（有启动成本）": "Compute blake3 hashes when scanning assets (adds startup cost)",
+    "服务器特性开关，每行一个 KEY 或 KEY=VALUE，可多次": "Server feature flags, one KEY or KEY=VALUE per line; may be repeated",
+    "打印已知特性开关 JSON 并退出": "Print known feature flags as JSON and exit",
+    "文件哈希算法（重名/内容比对）": "File hash algorithm (for duplicate-name/content comparison)",
+    "采样器节点预览方式": "Sampler node preview method",
+    "采样预览最大尺寸": "Maximum sampler preview size",
+    "Triton Windows (钉死版本)": "Triton Windows (pinned version)",
+    "FlashAttention（可选，aiter triton 后端）": "FlashAttention (optional, aiter triton backend)",
+    "AMD AIter（可选，flash-attn 后端依赖）": "AMD AIter (optional, dependency of the flash-attn backend)",
+    "AI BaseUrl 必须是无凭据、查询参数和片段的 http/https 地址。": "AI BaseUrl must be an http/https URL without credentials, query parameters, or a fragment.",
+    "当前请求未允许联网工具，已拒绝模型返回的工具调用。": "Online tools are not allowed for this request; rejected a tool call returned by the model.",
+    "API 返回了不完整的工具调用。": "The API returned an incomplete tool call.",
+    "工具轮次已用尽，已拒绝收尾轮返回的工具调用。": "Tool rounds are exhausted; rejected a tool call returned by the final round.",
+    "\\n…[截断]…\\n": "\\n…[truncated]…\\n",
+    "API 返回了非法工具调用索引。": "The API returned an invalid tool call index.",
+    "API 工具调用索引超出限制。": "The API tool call index exceeds the limit.",
+    "API 工具调用 ID 过长。": "The API tool call ID is too long.",
+    "API 工具名称或参数过长。": "The API tool name or arguments are too long.",
+    "进程输出回调失败。": "A process output callback failed.",
+    "输出超过捕获限制，结果不完整。": "Output exceeded the capture limit; the result is incomplete.",
+    "重定向缺少目标地址": "Redirect is missing a target address",
+    "重定向次数过多": "Too many redirects",
+    "不允许 URL 携带用户名或密码": "URLs with a username or password are not allowed",
+    "DNS 解析包含非公网地址，已拒绝访问。": "DNS resolution contains a non-public address; access denied.",
+    "无法连接公网地址。": "Unable to connect to a public address.",
+    "搜索关键词过长": "Search keyword is too long",
+    "含文件链接的插件不能跨卷移动；请在同一卷备份或手动处理链接。": "A plugin containing file links cannot be moved across volumes; back it up on the same volume or handle the links manually.",
+    "处理进程输出失败。": "Failed to handle process output.",
+    "Windows Terminal 未能创建进程。": "Windows Terminal could not create the process.",
+    "未能安全关闭": "Failed to shut down safely",
+    "复制失败：": "Copy failed: ",
+    "请填写不含凭据、查询参数和片段的 http/https API 地址（例如 https://api.example.com/v1）。": "Enter an http/https API URL without credentials, query parameters, or a fragment (e.g. https://api.example.com/v1).",
+    "路径格式无效": "Invalid path format",
+    "，已完成的步骤保持原样。": "; completed steps were left unchanged.",
+    "API 响应帧过大，已停止接收。": "API response frame too large; stopped receiving.",
+    "API 响应帧过大，已停止解析。": "API response frame too large; stopped parsing.",
+    "API 回答过长，已停止接收。": "API answer too long; stopped receiving.",
+    "操作已取消。": "Operation canceled.",
+    "操作超时。": "Operation timed out.",
+    "原配置读取或备份失败，已阻止覆盖保存。请检查 config.json 的权限或占用后重新启动。": "The original configuration could not be read or backed up; overwriting on save is blocked. Check the permissions or locks on config.json and restart.",
+    "安装期间出现同名禁用插件，未覆盖它。": "A disabled plugin with the same name appeared during installation; it was not overwritten.",
+    "备份容器不能是目录链接，请先检查其内容。": "A backup container cannot be a directory link; check its contents first.",
+    "含目录链接的插件不能跨卷移动；请在同一卷备份或手动处理链接。": "A plugin containing directory links cannot be moved across volumes; back it up on the same volume or handle the links manually.",
+    "已有进程在运行或收尾，不能重复启动。": "A process is already running or finishing; cannot start again.",
+    "进程未能结束或输出仍在收尾，请稍后重试停止。": "The process could not be terminated or its output is still being flushed; retry stopping later.",
+    "未找到 uv.exe：请在「环境与更新 → 工具链」安装 uv，或检查配置中的手动路径。": "uv.exe not found: install uv under \"Environment & Updates → Toolchain\", or check the manual path in the configuration.",
+    "未找到 git.exe：请在「环境与更新 → 工具链」安装 Git，或检查配置中的手动路径。": "git.exe not found: install Git under \"Environment & Updates → Toolchain\", or check the manual path in the configuration.",
+    "环境任务（安装/更新）仍在进行。结束并关闭将取消任务并等待清理，已完成的修改会保留。": "An environment task (install/update) is still running. Ending and closing will cancel the task and wait for cleanup; completed changes are preserved.",
+    "\\n\\n启动器将保持打开，可重试停止或关闭。": "\\n\\nThe launcher will stay open so you can retry stopping or closing.",
+    "无法打开 API 设置：": "Could not open API settings: ",
+    "保存设置失败：": "Failed to save settings: ",
+    "工具链检测失败，可重新检测。": "Toolchain detection failed; you can detect again.",
+    "已阻止保存：环境变量名不能包含 =、空字符或换行": "Saving blocked: an environment variable name cannot contain =, a null character, or a line break",
+    "停止失败": "Stop failed",
+    "无法打开模板保存对话框：": "Could not open the template save dialog: ",
+    "无法打开日志目录": "Could not open the log directory",
+    "批量禁用": "Batch disable",
+    "批量启用": "Batch enable",
+    "（已取消后续步骤）": "(later steps canceled)",
+    "未找到 git": "git not found",
+    "依赖：自动安装（requirements.txt 或 install.py，走已设的 PyPI 镜像）": "Dependencies: install automatically (requirements.txt or install.py via the configured PyPI mirror)",
+    "依赖：跳过，只克隆代码": "Dependencies: skip, clone code only",
+    "自动安装（requirements.txt 或 install.py，走已设的 PyPI 镜像）": "install automatically (requirements.txt or install.py via the configured PyPI mirror)",
+    "跳过，只克隆代码": "skip, clone code only",
+    "GitHub 镜像：直连": "GitHub mirror: direct"
+  },
+  "templates": [
+    {
+      "pattern": "      警告：写入版本失败：(.+?)",
+      "value": "      Warning: failed to write version: {0}"
+    },
+    {
+      "pattern": "删除环境变量 (.+?)",
+      "value": "Delete environment variable {0}"
+    },
+    {
+      "pattern": "无法启动进程：(.+?)",
+      "value": "Cannot start process: {0}"
+    },
+    {
+      "pattern": "未找到内嵌资源 (.+?)",
+      "value": "Embedded resource not found: {0}"
+    },
+    {
+      "pattern": "未知模板 (.+?)",
+      "value": "Unknown template {0}"
+    },
+    {
+      "pattern": "      \\[回滚失败\\] 原始 nightly 版本可能已下架（退出码 (.+?)），建议重新执行 torch 更新以安装最新构建",
+      "value": "      [Rollback failed] The original nightly version may have been removed (exit code {0}); rerun the torch update to install the latest build"
+    },
+    {
+      "pattern": "      \\[回滚失败\\] 快照版本在 v2-staging 索引中已不可用（退出码 (.+?)），建议重新执行 torch 更新以安装最新构建",
+      "value": "      [Rollback failed] The snapshot version is no longer available in the v2-staging index (exit code {0}); rerun the torch update to install the latest build"
+    },
+    {
+      "pattern": "      \\[警告\\] (.+?) 安装失败（退出码 (.+?)）",
+      "value": "      [Warning] {0} failed to install (exit code {1})"
+    },
+    {
+      "pattern": "      \\[警告\\] (.+?)：查询 GitHub release 失败（(.+?)）",
+      "value": "      [Warning] {0}: failed to query GitHub release ({1})"
+    },
+    {
+      "pattern": "      \\[跳过\\] (.+?)：(.+?) 最新 release 未找到可用 \\.whl",
+      "value": "      [Skip] {0}: no usable .whl found in the latest release of {1}"
+    },
+    {
+      "pattern": "      \\[跳过\\] (.+?)：上游仓库 (.+?) 无可用 release（可能已下架），已跳过",
+      "value": "      [Skip] {0}: upstream repository {1} has no usable release (may have been removed), skipped"
+    },
+    {
+      "pattern": "      \\[跳过\\] (.+?)：当前架构（\\{arch\\.Arch \\?\\? ",
+      "value": "      [Skip] {0}: no available build for the current architecture "
+    },
+    {
+      "pattern": "      pull 失败（退出码 (.+?)），可尝试「强制覆盖更新」",
+      "value": "      pull failed (exit code {0}), you can try \"Force Overwrite Update\""
+    },
+    {
+      "pattern": "      robocopy 失败（退出码 (.+?)），未写入版本号",
+      "value": "      robocopy failed (exit code {0}), version number not written"
+    },
+    {
+      "pattern": "      robocopy 成功（退出码 (.+?)）",
+      "value": "      robocopy succeeded (exit code {0})"
+    },
+    {
+      "pattern": "      (.+?) 跳过（可选组件失败）",
+      "value": "      {0} skipped (optional component failed)"
+    },
+    {
+      "pattern": "      (.+?)：检测失败 — (.+?)",
+      "value": "      {0}: detection failed - {1}"
+    },
+    {
+      "pattern": "      尝试按快照装回（索引 (.+?)）…",
+      "value": "      Trying to restore from snapshot (index {0})…"
+    },
+    {
+      "pattern": "      无法执行：(.+?)",
+      "value": "      Cannot execute: {0}"
+    },
+    {
+      "pattern": "      警告：快照写入失败：(.+?)",
+      "value": "      Warning: failed to write snapshot: {0}"
+    },
+    {
+      "pattern": "      远端 (.+?)",
+      "value": "      Remote {0}"
+    },
+    {
+      "pattern": "      远端版本查询失败（退出码 (.+?)）——镜像不通 / 仓库私有 / 网络中断",
+      "value": "      Remote version query failed (exit code {0}) - mirror unreachable / private repository / network interrupted"
+    },
+    {
+      "pattern": "      退出码 (.+?)",
+      "value": "      Exit code {0}"
+    },
+    {
+      "pattern": " · 互斥组 (.+?)",
+      "value": " · Mutex group {0}"
+    },
+    {
+      "pattern": " 等 (.+?) 个",
+      "value": " and {0} more"
+    },
+    {
+      "pattern": "--(.+?) 取值",
+      "value": "--{0} value"
+    },
+    {
+      "pattern": "--(.+?) 日志文件路径",
+      "value": "--{0} log file path"
+    },
+    {
+      "pattern": "/v1/models 返回了非 JSON 响应：(.+?)",
+      "value": "/v1/models returned a non-JSON response: {0}"
+    },
+    {
+      "pattern": "ComfyUI 仍在运行，且检测到 (.+?) 个 Python 进程。直接关闭启动器无法终止它们。",
+      "value": "ComfyUI is still running, and {0} Python processes were detected. Closing the launcher directly cannot terminate them."
+    },
+    {
+      "pattern": "ComfyUI-Manager 数据通道已指向镜像 (.+?)（(.+?) 个文件）",
+      "value": "ComfyUI-Manager data channel now points to mirror {0} ({1} files)"
+    },
+    {
+      "pattern": "ComfyUI-Manager 数据通道已还原为直连（(.+?) 个文件）",
+      "value": "ComfyUI-Manager data channel restored to direct ({0} files)"
+    },
+    {
+      "pattern": "DPAPI 加密失败（Win32 (.+?)）。",
+      "value": "DPAPI encryption failed (Win32 {0})."
+    },
+    {
+      "pattern": "\\[AI诊断\\] API 连接测试成功：(.+?)",
+      "value": "[AI Diagnosis] API connection test succeeded: {0}"
+    },
+    {
+      "pattern": "\\[AI诊断\\] 打开失败：(.+?)",
+      "value": "[AI Diagnosis] failed to open: {0}"
+    },
+    {
+      "pattern": "\\[i\\] 走 GitHub 镜像：(.+?)",
+      "value": "[i] Using GitHub mirror: {0}"
+    },
+    {
+      "pattern": "\\[i\\] 还原 origin 为真实地址：(.+?)",
+      "value": "[i] Restoring origin to the real address: {0}"
+    },
+    {
+      "pattern": "\\[依赖\\] python install\\.py …（(.+?)）",
+      "value": "[Deps] python install.py … ({0})"
+    },
+    {
+      "pattern": "\\[依赖\\] uv pip install -r requirements\\.txt …（(.+?)）",
+      "value": "[Deps] uv pip install -r requirements.txt … ({0})"
+    },
+    {
+      "pattern": "\\[卸载\\] (.+?) …",
+      "value": "[Uninstall] {0} …"
+    },
+    {
+      "pattern": "\\[启动器\\] spawn: (.+?) (.+?)",
+      "value": "[Launcher] spawn: {0} {1}"
+    },
+    {
+      "pattern": "\\[启动器\\] (.+?)",
+      "value": "[Launcher] {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 会话日志：(.+?)",
+      "value": "[Launcher] session log: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 已创建缓存目录：(.+?)",
+      "value": "[Launcher] created cache directory: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 托盘图标注册失败：(.+?)",
+      "value": "[Launcher] failed to register tray icon: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 托盘消息处理失败：(.+?)",
+      "value": "[Launcher] failed to handle tray message: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：AI 分析窗口定位失败：(.+?)",
+      "value": "[Launcher] warning: failed to locate AI analysis window: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：(.+?)",
+      "value": "[Launcher] warning: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：恢复窗口位置失败：(.+?)",
+      "value": "[Launcher] warning: failed to restore window position: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：未找到 (.+?)，跳过 rocm-sdk init 与 HIP_PATH 推导",
+      "value": "[Launcher] warning: {0} not found, skipping rocm-sdk init and HIP_PATH derivation"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：未找到托盘图标 (.+?)，回退为系统默认图标",
+      "value": "[Launcher] warning: tray icon {0} not found, falling back to the system default icon"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：未找到窗口图标 (.+?)，将回退为 exe 内嵌图标",
+      "value": "[Launcher] warning: window icon {0} not found, falling back to the exe embedded icon"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：自定义环境变量 (.+?) 与固定注入层冲突，已忽略",
+      "value": "[Launcher] warning: custom environment variable {0} conflicts with the fixed injection layer, ignored"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：设置窗口图标失败：(.+?)",
+      "value": "[Launcher] warning: failed to set window icon: {0}"
+    },
+    {
+      "pattern": "\\[启动器\\] 警告：配置写入失败：(.+?)",
+      "value": "[Launcher] warning: failed to write configuration: {0}"
+    },
+    {
+      "pattern": "\\[引导\\] winget 不可用：(.+?) 请手动安装（uv 可用 PowerShell 用户级脚本免 UAC，git 见官网）",
+      "value": "[Bootstrap] winget unavailable: install {0} manually (uv can use a user-level PowerShell script without UAC, see the official site for git)"
+    },
+    {
+      "pattern": "\\[批量卸载\\] 完成：移入备份 (.+?) / (.+?)",
+      "value": "[Batch Uninstall] complete: {0} / {1} moved to backup"
+    },
+    {
+      "pattern": "\\[检测\\] git ls-remote 询问 (.+?) 个插件的远端最新提交（只问不下载，4 路并发）…",
+      "value": "[Detect] git ls-remote querying the latest remote commit for {0} plugins (query only, no download, 4-way concurrency)…"
+    },
+    {
+      "pattern": "\\[检测\\] 完成：(.+?) 个可更新",
+      "value": "[Detect] complete: {0} updatable"
+    },
+    {
+      "pattern": "\\[警告\\] 构建工具链安装失败（退出码 (.+?)），venv 已创建；解释器已写入配置，可稍后重试",
+      "value": "[Warning] build toolchain install failed (exit code {0}); venv created, interpreter written to config, you can retry later"
+    },
+    {
+      "pattern": "\\[跳过\\] 「(.+?)」处于游离 HEAD，先切回分支再更新",
+      "value": "[Skip] \"{0}\" is at a detached HEAD, switch back to a branch before updating"
+    },
+    {
+      "pattern": "\\[跳过\\] 「(.+?)」没有远端地址（本地仓库），无法更新",
+      "value": "[Skip] \"{0}\" has no remote address (local repository), cannot update"
+    },
+    {
+      "pattern": "\\[错误\\] clone 失败（退出码 (.+?)），中止覆盖",
+      "value": "[Error] clone failed (exit code {0}), aborting overwrite"
+    },
+    {
+      "pattern": "\\[错误\\] clone 失败（退出码 (.+?)）",
+      "value": "[Error] clone failed (exit code {0})"
+    },
+    {
+      "pattern": "\\[错误\\] import torch 验证失败（退出码 (.+?)），快照已保留，可点击「回滚」恢复更新前版本",
+      "value": "[Error] import torch verification failed (exit code {0}); snapshot retained, click \"Rollback\" to restore the pre-update version"
+    },
+    {
+      "pattern": "\\[错误\\] install\\.py 执行失败（退出码 (.+?)）",
+      "value": "[Error] install.py failed (exit code {0})"
+    },
+    {
+      "pattern": "\\[错误\\] (.+?)",
+      "value": "[Error] {0}"
+    },
+    {
+      "pattern": "\\[错误\\] (.+?) 安装失败（退出码 (.+?)）",
+      "value": "[Error] {0} failed to install (exit code {1})"
+    },
+    {
+      "pattern": "\\[错误\\] (.+?)：(.+?)",
+      "value": "[Error] {0}: {1}"
+    },
+    {
+      "pattern": "\\[错误\\] 「(.+?)」fetch 失败（退出码 (.+?)）",
+      "value": "[Error] \"{0}\" fetch failed (exit code {1})"
+    },
+    {
+      "pattern": "\\[错误\\] 「(.+?)」不是可更新的 git 插件",
+      "value": "[Error] \"{0}\" is not an updatable git plugin"
+    },
+    {
+      "pattern": "\\[错误\\] 「(.+?)」强制覆盖失败（退出码 (.+?)）",
+      "value": "[Error] \"{0}\" force overwrite failed (exit code {1})"
+    },
+    {
+      "pattern": "\\[错误\\] 「(.+?)」快进失败（插件目录被本地改过，或分支已分叉）。确认要丢弃本地改动，用「强制覆盖」。",
+      "value": "[Error] \"{0}\" fast-forward failed (plugin directory has local changes, or the branch has diverged). To discard local changes, use \"Force Overwrite\"."
+    },
+    {
+      "pattern": "\\[错误\\] 依赖安装失败（退出码 (.+?)）",
+      "value": "[Error] dependency install failed (exit code {0})"
+    },
+    {
+      "pattern": "\\[错误\\] 创建 venv 失败（退出码 (.+?)）",
+      "value": "[Error] failed to create venv (exit code {0})"
+    },
+    {
+      "pattern": "\\[错误\\] 启动 Windows Terminal 失败：(.+?)",
+      "value": "[Error] failed to start Windows Terminal: {0}"
+    },
+    {
+      "pattern": "\\[错误\\] 安装失败（退出码 (.+?)），尝试尽力回滚 …",
+      "value": "[Error] install failed (exit code {0}), attempting best-effort rollback …"
+    },
+    {
+      "pattern": "\\[错误\\] 插件目录已存在：(.+?)\\\\n       如需重装，请先在插件列表里卸载（或禁用后由「卸载备份」清理）",
+      "value": "[Error] Plugin directory already exists: {0}\\n        To reinstall, uninstall it from the plugin list first (or disable it and let \"Uninstall Backup\" clean it up)"
+    },
+    {
+      "pattern": "\\[错误\\] 未找到激活脚本：(.+?)",
+      "value": "[Error] activation script not found: {0}"
+    },
+    {
+      "pattern": "arch (.+?) 暂无可用 PyTorch 构建",
+      "value": "No PyTorch build available for arch {0}"
+    },
+    {
+      "pattern": "ls-remote 退出码 (.+?)",
+      "value": "ls-remote exit code {0}"
+    },
+    {
+      "pattern": "(.+?)；已勾选 (.+?)/(.+?) 组",
+      "value": "{0}; {1}/{2} groups selected"
+    },
+    {
+      "pattern": "(.+?) 项",
+      "value": "{0} items"
+    },
+    {
+      "pattern": "(.+?) · (.+?) 可更新",
+      "value": "{0} · {1} updatable"
+    },
+    {
+      "pattern": "(.+?) 反序列化失败",
+      "value": "{0} deserialization failed"
+    },
+    {
+      "pattern": "(.+?)\\\\n\\\\n已收到的部分内容：\\\\n(.+?)",
+      "value": "{0}\\n\\nPartial content received:\\n{1}"
+    },
+    {
+      "pattern": "(.+?): (.+?) -> 已移除",
+      "value": "{0}: {1} -> removed"
+    },
+    {
+      "pattern": "(.+?): 未安装 -> (.+?)",
+      "value": "{0}: not installed -> {1}"
+    },
+    {
+      "pattern": "(.+?) 启用 · (.+?) 项",
+      "value": "{0} enabled · {1} items"
+    },
+    {
+      "pattern": "(.+?)操作(.+?)。",
+      "value": "{0} operation {1}."
+    },
+    {
+      "pattern": "(.+?) ⚠ 外部清单解析失败已回落内置：(.+?)",
+      "value": "{0} ⚠ external catalog parsing failed, fell back to built-in: {1}"
+    },
+    {
+      "pattern": "(.+?) 行未能解析出版本列，已原样显示在包名列。",
+      "value": "{0} lines could not be parsed for a version column; shown as-is in the package name column."
+    },
+    {
+      "pattern": "\\}）无可用构建，已跳过",
+      "value": ") no available build, skipped"
+    },
+    {
+      "pattern": "×(.+?) · 第 (.+?)~(.+?) 行",
+      "value": "×{0} · lines {1}~{2}"
+    },
+    {
+      "pattern": "…\\[截断 (.+?) 行\\]",
+      "value": "…[truncated {0} lines]"
+    },
+    {
+      "pattern": "√ venv 就绪：(.+?)",
+      "value": "√ venv ready: {0}"
+    },
+    {
+      "pattern": "√ 「(.+?)」已更新：(.+?) → (.+?)",
+      "value": "√ \"{0}\" updated: {1} → {2}"
+    },
+    {
+      "pattern": "√ 已卸载「(.+?)」，备份在 (.+?)",
+      "value": "√ Uninstalled \"{0}\", backup at {1}"
+    },
+    {
+      "pattern": "√ 已恢复「(.+?)」",
+      "value": "√ Restored \"{0}\""
+    },
+    {
+      "pattern": "√ 批量卸载完成：(.+?) / (.+?) 已移入备份",
+      "value": "√ Batch uninstall complete: {0} / {1} moved to backup"
+    },
+    {
+      "pattern": "上次检测 (.+?)",
+      "value": "Last checked {0}"
+    },
+    {
+      "pattern": "从 (.+?) 行日志缓冲区中未识别到错误材料。",
+      "value": "No error material identified in the {0}-line log buffer."
+    },
+    {
+      "pattern": "共 (.+?) 项参数（来源 ComfyUI cli_args\\.py 快照）",
+      "value": "{0} parameters in total (source: ComfyUI cli_args.py snapshot)"
+    },
+    {
+      "pattern": "共 (.+?) 个插件（(.+?) 已禁用）",
+      "value": "{0} plugins ({1} disabled)"
+    },
+    {
+      "pattern": "共 (.+?) 个包",
+      "value": "{0} packages in total"
+    },
+    {
+      "pattern": "共读取到 (.+?) 个模型。",
+      "value": "{0} models read."
+    },
+    {
+      "pattern": "准备 AI 智能分析时出错：(.+?)",
+      "value": "Error preparing AI Smart Analysis: {0}"
+    },
+    {
+      "pattern": "分析超时（限时 (.+?) 分钟）。",
+      "value": "Analysis timed out (limit {0} minutes)."
+    },
+    {
+      "pattern": "卸载 (.+?)",
+      "value": "Uninstall {0}"
+    },
+    {
+      "pattern": "发送分组「(.+?)」给 AI",
+      "value": "Send group \"{0}\" to AI"
+    },
+    {
+      "pattern": "启动器未跟踪到运行中的 ComfyUI，但仍检测到 (.+?) 个由该环境拉起的 Python 进程。",
+      "value": "The launcher is not tracking a running ComfyUI, but still detected {0} Python processes started by this environment."
+    },
+    {
+      "pattern": "启用参数 --(.+?)",
+      "value": "Enable argument --{0}"
+    },
+    {
+      "pattern": "命中 (.+?) / (.+?) 个插件",
+      "value": "Matched {0} / {1} plugins"
+    },
+    {
+      "pattern": "备份「(.+?)」是空目录，没有可恢复的内容。",
+      "value": "Backup \"{0}\" is an empty directory with nothing to restore."
+    },
+    {
+      "pattern": "备份目录还不存在：(.+?)",
+      "value": "Backup directory does not exist yet: {0}"
+    },
+    {
+      "pattern": "安装 (.+?)",
+      "value": "Install {0}"
+    },
+    {
+      "pattern": "安装项目通用依赖：(.+?)（已过滤 torch 系）…",
+      "value": "Installing project general dependencies: {0} (torch family filtered out)…"
+    },
+    {
+      "pattern": "定位 ComfyUI-Manager 目录失败：(.+?)",
+      "value": "Failed to locate ComfyUI-Manager directory: {0}"
+    },
+    {
+      "pattern": "导出失败：(.+?)",
+      "value": "Export failed: {0}"
+    },
+    {
+      "pattern": "将从当前 \\.venv 卸载「(.+?)」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+      "value": "\"{0}\" will be uninstalled from the current .venv. Components depending on it may stop working, and uninstall cannot be undone."
+    },
+    {
+      "pattern": "将从当前 \\.venv 卸载「(.+?) (.+?)」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+      "value": "\"{0} {1}\" will be uninstalled from the current .venv. Components depending on it may stop working, and uninstall cannot be undone."
+    },
+    {
+      "pattern": "将把 (.+?) 个插件整体移入卸载备份目录：\\\\n(.+?)\\\\n\\\\n",
+      "value": "Move {0} plugins entirely into the uninstall backup directory:\\n{1}\\n\\n"
+    },
+    {
+      "pattern": "将把「(.+?)」从备份移回插件目录。若同名插件已存在，会以 _restored 后缀落回，不覆盖现有目录。",
+      "value": "\"{0}\" will be moved from backup back to the plugin directory. If a plugin with the same name already exists, it is placed with a _restored suffix without overwriting the existing directory."
+    },
+    {
+      "pattern": "将把「(.+?)」整体移入卸载备份目录：\\\\n(.+?)\\\\n\\\\n",
+      "value": "Move \"{0}\" entirely into the uninstall backup directory:\\n{1}\\n\\n"
+    },
+    {
+      "pattern": "将把仓库克隆到：\\\\n(.+?)\\\\n\\\\n",
+      "value": "Clone the repository to:\\n{0}\\n\\n"
+    },
+    {
+      "pattern": "将更新：(.+?)\\\\n\\\\n",
+      "value": "Will update: {0}\\n\\n"
+    },
+    {
+      "pattern": "将用「(.+?)」整体替换当前的环境变量与启动参数。替换后仍可在「启动参数 / 环境变量」页继续微调，但现有取值会被覆盖。",
+      "value": "The current environment variables and startup arguments will be entirely replaced with \"{0}\". You can still fine-tune them on the \"Startup Arguments / Environment Variables\" page afterward, but existing values will be overwritten."
+    },
+    {
+      "pattern": "工具调用失败：(.+?)",
+      "value": "Tool call failed: {0}"
+    },
+    {
+      "pattern": "已保存自定义模板「(.+?)」",
+      "value": "Custom template \"{0}\" saved"
+    },
+    {
+      "pattern": "已启用：模型/输入/输出/临时目录按 (.+?) 解析（其下 models、output 等子目录）(.+?)",
+      "value": "Enabled: model/input/output/temp directories resolved under {0} (subdirectories like models, output){1}"
+    },
+    {
+      "pattern": "已复制到 (.+?)，但原目录删不掉（可能被占用）：(.+?)。两处内容都在，请手动清理其中一处。",
+      "value": "Copied to {0}, but the original directory could not be deleted (may be in use): {1}. Both copies remain; please clean up one of them manually."
+    },
+    {
+      "pattern": "已存在同名启用项 (.+?)，请先处理重复目录。",
+      "value": "An enabled item with the same name {0} already exists; handle the duplicate directory first."
+    },
+    {
+      "pattern": "已存在同名禁用项 (.+?)\\.disabled，请先删除或恢复该备份目录。",
+      "value": "A disabled item with the same name {0}.disabled already exists; delete or restore that backup directory first."
+    },
+    {
+      "pattern": "已安装于 (.+?)（本地版本 (.+?)）",
+      "value": "Installed at {0} (local version {1})"
+    },
+    {
+      "pattern": "已导出：(.+?)（右键「使用 PowerShell 运行」即可启动）",
+      "value": "Exported: {0} (right-click \"Run with PowerShell\" to launch)"
+    },
+    {
+      "pattern": "已就绪：(.+?)",
+      "value": "Ready: {0}"
+    },
+    {
+      "pattern": "已应用「(.+?)」：环境变量与启动参数已整体替换",
+      "value": "Applied \"{0}\": environment variables and startup arguments have been entirely replaced"
+    },
+    {
+      "pattern": "已提交 (.+?) 组给 (.+?)，正在等待模型回应…",
+      "value": "Submitted {0} groups to {1}, waiting for the model to respond…"
+    },
+    {
+      "pattern": "已自动发现 (.+?)",
+      "value": "Auto-discovered {0}"
+    },
+    {
+      "pattern": "已选 (.+?) 项",
+      "value": "{0} selected"
+    },
+    {
+      "pattern": "已阻止保存：(.+?) 与另一条自定义变量重名",
+      "value": "Save blocked: {0} duplicates another custom variable"
+    },
+    {
+      "pattern": "已阻止保存：(.+?) 属于固定注入层，由启动器统一管理",
+      "value": "Save blocked: {0} belongs to the fixed injection layer and is managed by the launcher"
+    },
+    {
+      "pattern": "抓取失败：HTTP (.+?)",
+      "value": "Fetch failed: HTTP {0}"
+    },
+    {
+      "pattern": "插件目录不存在：(.+?)",
+      "value": "Plugin directory does not exist: {0}"
+    },
+    {
+      "pattern": "搜索失败：HTTP (.+?)",
+      "value": "Search failed: HTTP {0}"
+    },
+    {
+      "pattern": "改写 (.+?) 失败：(.+?)",
+      "value": "Failed to rewrite {0}: {1}"
+    },
+    {
+      "pattern": "更新 (.+?)",
+      "value": "Update {0}"
+    },
+    {
+      "pattern": "未找到 Python 解释器：(.+?)",
+      "value": "Python interpreter not found: {0}"
+    },
+    {
+      "pattern": "未找到 main\\.py：(.+?)",
+      "value": "main.py not found: {0}"
+    },
+    {
+      "pattern": "未知工具 (.+?)；请直接依据现有信息作答。",
+      "value": "Unknown tool {0}; answer directly based on the available information."
+    },
+    {
+      "pattern": "本地 (.+?) · 远端 (.+?)",
+      "value": "Local {0} · Remote {1}"
+    },
+    {
+      "pattern": "本地 (.+?) · 远端版本未知（检查失败）",
+      "value": "Local {0} · Remote version unknown (check failed)"
+    },
+    {
+      "pattern": "模型读取失败：(.+?)",
+      "value": "Failed to read models: {0}"
+    },
+    {
+      "pattern": "正在调用 (.+?) 查证资料…",
+      "value": "Calling {0} to verify information…"
+    },
+    {
+      "pattern": "测试连接出错：(.+?)",
+      "value": "Error testing connection: {0}"
+    },
+    {
+      "pattern": "留空 = 无值传递（const (.+?)）",
+      "value": "Blank = no value passed (const {0})"
+    },
+    {
+      "pattern": "确定删除「(.+?)」？该操作不影响已应用的环境变量与参数。",
+      "value": "Delete \"{0}\"? This does not affect the applied environment variables and arguments."
+    },
+    {
+      "pattern": "磁盘保护：保留最近 (.+?) 份，总大小超 (.+?) MB 从最旧开始删除",
+      "value": "Disk protection: keep the most recent {0} logs; when total size exceeds {1} MB, delete starting from the oldest"
+    },
+    {
+      "pattern": "第 (.+?) 行",
+      "value": "Line {0}"
+    },
+    {
+      "pattern": "解释器已写入配置：(.+?)",
+      "value": "Interpreter written to config: {0}"
+    },
+    {
+      "pattern": "解释器报错 (.+?) 组 · error (.+?) 组 · warning (.+?) 组",
+      "value": "Interpreter errors {0} groups · error {1} groups · warning {2} groups"
+    },
+    {
+      "pattern": "读取模型超时（限时 (.+?) 秒）。",
+      "value": "Reading models timed out (limit {0} seconds)."
+    },
+    {
+      "pattern": "超时（限时 (.+?)s）",
+      "value": "Timed out (limit {0}s)"
+    },
+    {
+      "pattern": "轮子清单 v(.+?)（(.+?)）· 来源：(.+?)",
+      "value": "Wheel catalog v{0} ({1}) · Source: {2}"
+    },
+    {
+      "pattern": "远端没有分支 (.+?)",
+      "value": "Remote has no branch {0}"
+    },
+    {
+      "pattern": "连接成功，共 (.+?) 个可用模型。",
+      "value": "Connected successfully, {0} models available."
+    },
+    {
+      "pattern": "选择插件 (.+?)",
+      "value": "Select plugin {0}"
+    },
+    {
+      "pattern": "通道接管中断：(.+?)",
+      "value": "Channel takeover interrupted: {0}"
+    },
+    {
+      "pattern": "部分分组因长度预算被丢弃（(.+?) 组）；超长 Traceback 已截断保留，同类重复已归并计数。",
+      "value": "Some groups were dropped due to the length budget ({0} groups); overly long Tracebacks were truncated and kept, and duplicate entries of the same type were merged and counted."
+    },
+    {
+      "pattern": "，(.+?) 个询问失败（网络或镜像不支持 info/refs）",
+      "value": ", {0} queries failed (network or mirror does not support info/refs)"
+    },
+    {
+      "pattern": "，共 (.+?) 行(.+?)",
+      "value": ", {0} lines in total{1}"
+    },
+    {
+      "pattern": "√ 「(.+?)」已启用",
+      "value": "√ Enabled \"{0}\""
+    },
+    {
+      "pattern": "√ 「(.+?)」已禁用",
+      "value": "√ Disabled \"{0}\""
+    },
+    {
+      "pattern": "√ 已禁用 (.+?) 个插件",
+      "value": "√ Disabled {0} plugins"
+    },
+    {
+      "pattern": "√ 已启用 (.+?) 个插件",
+      "value": "√ Enabled {0} plugins"
+    },
+    {
+      "pattern": "√ 已禁用 (.+?) 个，失败 (.+?) 个：(.+?)",
+      "value": "√ Disabled {0} plugins, {1} failed: {2}"
+    },
+    {
+      "pattern": "√ 已启用 (.+?) 个，失败 (.+?) 个：(.+?)",
+      "value": "√ Enabled {0} plugins, {1} failed: {2}"
+    },
+    {
+      "pattern": "完成：成功 (.+?) / (.+?)",
+      "value": "Complete: {0} succeeded / {1}"
+    },
+    {
+      "pattern": "GitHub 镜像：(.+?)",
+      "value": "GitHub mirror: {0}"
+    },
+    {
+      "pattern": "依赖：(.+?)",
+      "value": "Dependencies: {0}"
+    },
+    {
+      "pattern": "分析超时（限时 (.+?) 秒，包含联网查证）。",
+      "value": "Analysis timed out (limit {0} s, including online verification)."
+    },
+    {
+      "pattern": "\\[警告\\] origin 还原失败（退出码 (.+?)）",
+      "value": "[Warning] failed to restore origin (exit code {0})"
+    },
+    {
+      "pattern": "备份「(.+?)」必须恰好包含一个插件；请先检查备份内容。",
+      "value": "Backup \"{0}\" must contain exactly one plugin; check the backup contents first."
+    },
+    {
+      "pattern": "移动目标已被占用，未覆盖：(.+?)",
+      "value": "Move target is already in use; not overwritten: {0}"
+    },
+    {
+      "pattern": "复制期间移动目标被占用，未覆盖：(.+?)",
+      "value": "Move target became occupied during the copy; not overwritten: {0}"
+    },
+    {
+      "pattern": "uv (.+?) 失败（退出码 (.+?)）：(.+?)",
+      "value": "uv {0} failed (exit code {1}): {2}"
+    },
+    {
+      "pattern": "仍有 (.+?) 个 Python 进程未能结束，请重试或手动结束。",
+      "value": "{0} Python processes could not be terminated; retry or end them manually."
+    },
+    {
+      "pattern": "手动路径无效：(.+?)",
+      "value": "Invalid manual path: {0}"
+    },
+    {
+      "pattern": "操作超时（限时 (.+?)s）。",
+      "value": "Operation timed out (limit {0} s)."
+    },
+    {
+      "pattern": "已完整备份到 (.+?)，但原目录未能删净（可能被占用）：(.+?)。请保留备份并手动检查原目录。",
+      "value": "Fully backed up to {0}, but the original directory could not be completely deleted (it may be in use): {1}. Keep the backup and check the original directory manually."
+    },
+    {
+      "pattern": "ComfyUI 正在启动、运行或停止，且检测到 (.+?) 个 Python 进程。关闭前需要结束任务。",
+      "value": "ComfyUI is starting, running, or stopping, and {0} Python processes were detected. The tasks must be ended before closing."
+    },
+    {
+      "pattern": "winget 安装 (.+?)",
+      "value": "winget install {0}"
+    },
+    {
+      "pattern": "(.+?)失败（退出码 (.+?)），详见任务输出。",
+      "value": "{0} failed (exit code {1}); see task output."
+    },
+    {
+      "pattern": "已移入备份 (.+?) / (.+?) 项（详见任务输出）",
+      "value": "{0} / {1} items moved to backup (see task output)"
+    },
+    {
+      "pattern": "winget 安装 (.+?)失败（退出码 (.+?)），详见任务输出。",
+      "value": "winget install {0} failed (exit code {1}); see task output."
+    },
+    {
+      "pattern": "更新 (.+?)失败（退出码 (.+?)），详见任务输出。",
+      "value": "Update {0} failed (exit code {1}); see task output."
+    },
+    {
+      "pattern": "卸载 (.+?)失败（退出码 (.+?)），详见任务输出。",
+      "value": "Uninstall {0} failed (exit code {1}); see task output."
+    },
+    {
+      "pattern": "安装包失败（退出码 (.+?)），详见任务输出。",
+      "value": "Package install failed (exit code {0}); see task output."
+    },
+    {
+      "pattern": "卸载包失败（退出码 (.+?)），详见任务输出。",
+      "value": "Package uninstall failed (exit code {0}); see task output."
+    },
+    {
+      "pattern": "GitHub 镜像：(.+?)（在「环境与更新」页设置）",
+      "value": "GitHub mirror: {0} (configured on the \"Environment & Updates\" page)"
+    }
+  ]
+}
