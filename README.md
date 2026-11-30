@@ -72,25 +72,26 @@ dotnet run --project src/ComfyUiRocmLauncher.GUI/ComfyUiRocmLauncher.GUI.csproj
 dotnet test test/ComfyUiRocmLauncher.Core.Test/ComfyUiRocmLauncher.Core.Test.csproj -c Debug
 ```
 
-打安装包（MSI，唯一构建入口，本地与云端共用）：
+构建 Windows x64 安装包（本地与云端共用脚本，默认使用 GUI 项目版本）：
 
 ```powershell
-.\installer\build.ps1 -Version 1.1.1
-# → installer\output\SongYueLauncher-windows-x64-1.1.1.msi
+.\installer\build.ps1
+# → installer\output\SongYueLauncher-windows-x64-1.2.0.exe
+# → installer\output\SongYueLauncher-windows-x64-1.2.0.msi
 ```
 
-依赖 [WiX Toolset v4](https://wixtoolset.org/) 命令行：`dotnet tool install --global wix --version 4.0.5`。
+依赖 [WiX Toolset v5](https://wixtoolset.org/) 命令行：`dotnet tool install --global wix --version 5.0.2`。
 文件名版本可带非数字后缀，MSI 的 ProductVersion 只取数字段（Windows Installer 限制）。
 
 ## 发布流程
 
-推送 `v*` 标签即触发 GitHub Actions 云端编译并自动创建 Release 附上 MSI；
+推送 `v*` 标签即触发 GitHub Actions 云端编译，并在 [GitHub Releases](https://github.com/self-exiler/SongYueLauncher/releases/latest) 发布 EXE 安装引导程序和 MSI；
 手动运行 `Release` 工作流（填版本号）只出包、不建 Release，用于验证管线。
 
 ```bash
 git push origin main
-git tag v1.1.1
-git push origin v1.1.1
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 MSI 未做代码签名，安装前需自行信任（或右键「以管理员身份运行」）；如需企业分发应替换为签名环节。

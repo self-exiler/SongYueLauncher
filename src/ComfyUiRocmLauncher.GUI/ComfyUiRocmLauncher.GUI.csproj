@@ -5,6 +5,7 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>ComfyUiRocmLauncher.GUI</RootNamespace>
     <AssemblyName>ComfyUiRocmLauncher.GUI</AssemblyName>
+    <Version>1.2.0</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>

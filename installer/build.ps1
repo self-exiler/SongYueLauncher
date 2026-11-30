@@ -1,12 +1,12 @@
 ﻿<#
     松月启动器唯一构建入口：本地与 GitHub Actions 云端共用本脚本。
 
-    .\installer\build.ps1 -Version 1.1.1
-      → installer\output\SongYueLauncher-windows-x64-1.1.1.exe   （默认：瘦身 Bundle）
-      → installer\output\SongYueLauncher-windows-x64-1.1.1.msi   （-Full：旧版自包含 MSI）
+    .\installer\build.ps1 -Version 1.2.0
+      → installer\output\SongYueLauncher-windows-x64-1.2.0.exe   （默认：含应用 MSI 的安装引导程序）
+      → installer\output\SongYueLauncher-windows-x64-1.2.0.msi   （默认：应用 MSI；-Full：自包含 MSI）
 
     参数：
-      -Version      版本号，可带非数字后缀（1.1.1）。文件名用完整串，
+      -Version      默认使用 GUI 项目版本，可带非数字后缀。文件名用完整串，
                     MSI 的 ProductVersion 只取前面的数字段（Windows Installer 限制）。
       -SkipPublish  复用已有 installer\publish 产物，只重打安装包（加速调试）。
       -Full         构建旧版「自包含」MSI（.NET 与 Windows App SDK 运行时全部内嵌，包体 ~110MB）。
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '1.1.1',
+    [string]$Version,
     [switch]$SkipPublish,
     [switch]$Full
 )
@@ -31,6 +31,9 @@ $ErrorActionPreference = 'Stop'
 $installerDir = $PSScriptRoot
 $repoRoot = Split-Path -Parent $installerDir
 $project = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\ComfyUiRocmLauncher.GUI.csproj'
+if (-not $PSBoundParameters.ContainsKey('Version')) {
+    $Version = ([xml](Get-Content -LiteralPath $project -Raw -Encoding UTF8)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+}
 $icon = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\Assets\AppIcon.ico'
 $publishDir = Join-Path $installerDir 'publish'
 $outputDir = Join-Path $installerDir 'output'
@@ -97,10 +100,10 @@ if ($SkipPublish) {
 else {
     if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
     if ($Full) {
-        dotnet publish $project -c Release --self-contained true -o $publishDir --nologo -v minimal
+        dotnet publish $project -c Release --self-contained true "-p:Version=$msiVersion" -o $publishDir --nologo -v minimal
     }
     else {
-        dotnet publish $project -c Release --self-contained false -p:WindowsAppSDKSelfContained=false -o $publishDir --nologo -v minimal
+        dotnet publish $project -c Release --self-contained false -p:WindowsAppSDKSelfContained=false "-p:Version=$msiVersion" -o $publishDir --nologo -v minimal
     }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（退出码 $LASTEXITCODE）" }
     if (-not (Test-Path (Join-Path $publishDir 'ComfyUiRocmLauncher.GUI.exe'))) {
