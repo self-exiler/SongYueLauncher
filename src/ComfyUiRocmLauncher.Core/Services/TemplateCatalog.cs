@@ -85,25 +85,22 @@ public sealed class TemplateCatalog
         return ExpandEnvVars(tpl.Id, comfyDir, venvDir);
     }
 
-    /// <summary>
-    /// 全量替换语义（FR-7.2）：把模板的环境变量与启动参数整体写入 config，
-    /// 覆盖并清除既有自定义项（模板应用后仍可在各页自由编辑）。
-    /// </summary>
-    public void ApplyTo(GpuTemplate tpl, AppConfig config)
+    /// <summary>预览和实际应用共用解析结果，不修改模板或当前配置。</summary>
+    public (Dictionary<string, string> Env, StructuredArgs Args) Preview(GpuTemplate tpl, AppConfig config)
     {
         var env = ResolveEnv(tpl, config);
+        var args = tpl.ArgsSnapshot?.Clone() ?? new StructuredArgs();
+        if (!tpl.IsCustom) ApplyArgs(tpl.Id, args);
+        return (env, args);
+    }
+
+    /// <summary>全量替换自定义环境变量与结构化启动参数；额外参数不属于模板。</summary>
+    public void ApplyTo(GpuTemplate tpl, AppConfig config)
+    {
+        var (env, args) = Preview(tpl, config);
         config.CustomEnvVars.Clear();
         foreach (var kv in env) config.CustomEnvVars[kv.Key] = kv.Value;
-
-        if (tpl.ArgsSnapshot is { } snapshot)
-        {
-            config.Args.CopyFrom(snapshot);
-        }
-        else
-        {
-            config.Args.Clear();
-            if (!tpl.IsCustom) ApplyArgs(tpl.Id, config.Args);
-        }
+        config.Args.CopyFrom(args);
     }
 
     /// <summary>把当前配置捕获为自定义模板（FR-7.3）：环境变量反写占位符 + 参数深拷贝。</summary>
@@ -138,7 +135,8 @@ public sealed class TemplateCatalog
         var slug = new string(title.Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray());
         if (slug.Length == 0) slug = "custom";
         var id = slug;
-        for (var i = 2; config.CustomTemplates.Any(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)); i++)
+        var used = Instance.AllTemplates(config).Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var i = 2; used.Contains(id); i++)
             id = slug + "_" + i;
         return id;
     }

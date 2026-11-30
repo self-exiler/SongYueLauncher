@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -122,10 +123,7 @@ public sealed partial class HomePage : Page
         StartButton.IsEnabled = state == LaunchState.Idle;
         StopButton.IsEnabled = !_stopPending && state is LaunchState.Starting or LaunchState.Running or LaunchState.Stopping;
         BrowserButton.IsEnabled = state == LaunchState.Running;
-        ApplyButton.IsEnabled = state == LaunchState.Idle;
-        SaveAsButton.IsEnabled = state == LaunchState.Idle;
-        DeleteButton.IsEnabled = state == LaunchState.Idle && SelectedTemplate?.IsCustom == true;
-        TemplateCombo.IsEnabled = state == LaunchState.Idle;
+        RefreshTemplateActions();
         ComfyPathCard.IsEnabled = state == LaunchState.Idle;
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
         BaseDirCard.IsEnabled = state == LaunchState.Idle;
@@ -171,6 +169,7 @@ public sealed partial class HomePage : Page
         App.Services.Save();
         RefreshQuickDirs();
         RefreshBaseDirCard();
+        if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
     }
 
     private void PythonBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -178,6 +177,7 @@ public sealed partial class HomePage : Page
         if (_syncing) return;
         Settings.PythonExe = PythonBox.Text.Trim();
         App.Services.Save();
+        if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
     }
 
     private async void BrowseComfyDir_Click(object sender, RoutedEventArgs e)
@@ -364,21 +364,56 @@ public sealed partial class HomePage : Page
 
     private GpuTemplate? SelectedTemplate => TemplateCombo.SelectedItem as GpuTemplate;
 
-    private void RefreshTemplates(string? keepId = null)
+    private string? _detectedTemplateId;
+
+    private void RefreshTemplates(GpuTemplate? select = null)
     {
         var list = Catalog.AllTemplates(Settings);
-        var keep = keepId ?? SelectedTemplate?.Id;
-        // 默认预选：按检测到的显卡架构映射模板（ArchInfo.TemplateId），识别不到退回 rdna3
-        var fallback = ToolchainService.DetectArch().TemplateId ?? "rdna3";
+        var keep = select ?? SelectedTemplate;
+        _detectedTemplateId = ToolchainService.DetectArch().TemplateId;
         TemplateCombo.ItemsSource = list;
-        TemplateCombo.SelectedItem =
-            list.FirstOrDefault(t => string.Equals(t.Id, keep, StringComparison.OrdinalIgnoreCase))
-            ?? list.FirstOrDefault(t => string.Equals(t.Id, fallback, StringComparison.OrdinalIgnoreCase))
-            ?? list.FirstOrDefault();
+        TemplateCombo.SelectedItem = keep is not null && list.Contains(keep) ? keep
+            : Catalog.BuiltinTemplates.FirstOrDefault(t => t.Id == _detectedTemplateId);
+        RefreshTemplateActions();
     }
 
-    private void TemplateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        DeleteButton.IsEnabled = App.Services.State == LaunchState.Idle && SelectedTemplate?.IsCustom == true;
+    private void RefreshTemplateActions()
+    {
+        var idle = App.Services.State == LaunchState.Idle;
+        var tpl = SelectedTemplate;
+        TemplateCombo.IsEnabled = SaveAsButton.IsEnabled = idle;
+        ApplyButton.IsEnabled = idle && tpl is not null;
+        DeleteButton.Visibility = tpl?.IsCustom == true ? Visibility.Visible : Visibility.Collapsed;
+        DeleteButton.IsEnabled = idle && tpl?.IsCustom == true;
+        TemplatePreview.Visibility = tpl is null ? Visibility.Collapsed : Visibility.Visible;
+        TemplatePreview.Header = Localizer.T(tpl?.IsCustom == true ? "预览自定义模板" :
+            tpl is not null && tpl.Id == _detectedTemplateId ? "预览内置模板（匹配本机 GPU）" : "预览内置模板");
+    }
+
+    private void TemplateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RefreshTemplateActions();
+        SetTemplateStatus(string.Empty);
+        if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
+    }
+
+    private void TemplatePreview_Expanding(Expander sender, ExpanderExpandingEventArgs args) => PopulateTemplatePreview();
+
+    private void PopulateTemplatePreview()
+    {
+        if (SelectedTemplate is not { } tpl) return;
+        var (env, args) = Catalog.Preview(tpl, Settings);
+        var tokens = ArgsPreviewFormatter.Format(args, CliArgsCatalog.Instance, null);
+        PreviewArgs.Text = tokens.Count == 0 ? Localizer.T("无") : string.Join(' ', tokens.Select(t => t.Text));
+        PreviewEnv.Text = env.Count == 0 ? Localizer.T("无") : string.Join(Environment.NewLine,
+            env.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => $"{kv.Key}={kv.Value}"));
+    }
+
+    private void SetTemplateStatus(string message)
+    {
+        TemplateStatusText.Text = Localizer.T(message);
+        TemplateStatusText.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private async void Apply_Click(object sender, RoutedEventArgs e)
     {
@@ -389,28 +424,26 @@ public sealed partial class HomePage : Page
         var ok = await UiHelpers.ConfirmAsync(
             XamlRoot,
             "应用 GPU 架构模板",
-            $"将用「{tpl.Title}」整体替换当前的环境变量与启动参数。替换后仍可在「启动参数 / 环境变量」页继续微调，但现有取值会被覆盖。",
+            $"将用「{tpl.Title}」替换全部自定义环境变量和结构化启动参数。手填的额外参数会保留。",
             "应用模板");
         if (ok) ApplyTemplate(tpl);
     }
 
     private void ApplyTemplate(GpuTemplate tpl)
     {
-        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
-
+        if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
         Catalog.ApplyTo(tpl, Settings);
         App.Services.Save();
-        RefreshTemplates(tpl.Id);
         RefreshBaseDirCard();
         RefreshQuickDirs();
-        TemplateStatusText.Text = $"已应用「{tpl.Title}」：环境变量与启动参数已整体替换";
+        SetTemplateStatus($"已应用「{tpl.Title}」：环境变量与启动参数已整体替换");
     }
 
     private async void SaveAs_Click(object sender, RoutedEventArgs e)
     {
         if (App.Services.State != LaunchState.Idle) return;
 
-        var nameBox = new TextBox { PlaceholderText = "例如：我的 RDNA3 调优" };
+        var nameBox = new TextBox { Header = "模板名称", PlaceholderText = "例如：我的 RDNA3 调优" };
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -429,31 +462,27 @@ public sealed partial class HomePage : Page
                 },
             },
             PrimaryButtonText = "保存",
+            IsPrimaryButtonEnabled = false,
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
         };
-
+        nameBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text);
         try { if (await dialog.ShowAsync() != ContentDialogResult.Primary) return; }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
             if (IsLoaded && !App.Services.ShutdownToken.IsCancellationRequested)
-                TemplateStatusText.Text = "无法打开模板保存对话框：" + ex.Message;
+                SetTemplateStatus("无法打开模板保存对话框：" + ex.Message);
             return;
         }
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
 
         var title = nameBox.Text.Trim();
-        if (string.IsNullOrEmpty(title))
-        {
-            TemplateStatusText.Text = "名称为空，未保存";
-            return;
-        }
-
         var id = TemplateCatalog.CaptureId(title, Settings);
-        Settings.CustomTemplates.Add(Catalog.CaptureAsTemplate(Settings, title, id));
+        var template = Catalog.CaptureAsTemplate(Settings, title, id);
+        Settings.CustomTemplates.Add(template);
         App.Services.Save();
-        RefreshTemplates(id);
-        TemplateStatusText.Text = $"已保存自定义模板「{title}」";
+        RefreshTemplates(template);
+        SetTemplateStatus($"已保存自定义模板「{title}」");
     }
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
@@ -465,12 +494,11 @@ public sealed partial class HomePage : Page
     {
         if (!await UiHelpers.ConfirmAsync(XamlRoot, "删除自定义模板",
             $"确定删除「{tpl.Title}」？该操作不影响已应用的环境变量与参数。", "删除")) return;
-        if (App.Services.State != LaunchState.Idle) return;
-
-        Settings.CustomTemplates.RemoveAll(t => string.Equals(t.Id, tpl.Id, StringComparison.OrdinalIgnoreCase));
+        if (!IsLoaded || App.Services.State != LaunchState.Idle || App.Services.ShutdownToken.IsCancellationRequested) return;
+        Settings.CustomTemplates.Remove(tpl);
         App.Services.Save();
         RefreshTemplates();
-        TemplateStatusText.Text = "已删除自定义模板";
+        SetTemplateStatus("已删除自定义模板");
     }
 
     // ---------- 导出启动脚本 ----------

@@ -132,6 +132,26 @@ public class CatalogAndTemplateTests
     }
 
     [Fact]
+    public void Preview_ResolvesTheSameValuesAsApplyWithoutReplacingCurrentSettings()
+    {
+        var config = NewConfig();
+        config.CustomEnvVars["KEEP"] = "old";
+        config.Args.Enable("port", true);
+        config.ExtraArgs = "--port 9000";
+        var catalog = TemplateCatalog.Instance;
+        var template = catalog.BuiltinTemplates.First(t => t.Id == "rdna3");
+        var (env, args) = catalog.Preview(template, config);
+
+        Assert.Equal("old", Assert.Single(config.CustomEnvVars).Value);
+        Assert.Equal("port", Assert.Single(config.Args.Enabled));
+        catalog.ApplyTo(template, config);
+        Assert.Equal(env, config.CustomEnvVars);
+        Assert.True(args.Enabled.SetEquals(config.Args.Enabled));
+        Assert.Equal(args.Values, config.Args.Values);
+        Assert.Equal("--port 9000", config.ExtraArgs);
+    }
+
+    [Fact]
     public void CaptureAsTemplate_WritesPlaceholdersIntoSnapshot()
     {
         var config = NewConfig();
@@ -192,6 +212,7 @@ public class CatalogAndTemplateTests
         config.CustomTemplates.Add(new GpuTemplate { Id = "My-Tpl", Title = "My Tpl" });
 
         Assert.Equal("My-Tpl_2", TemplateCatalog.CaptureId("My Tpl", config));
+        Assert.Equal("RDNA3_2", TemplateCatalog.CaptureId("RDNA3", config));
     }
 
     [Fact]

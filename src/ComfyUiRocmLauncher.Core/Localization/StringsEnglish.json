@@ -204,7 +204,14 @@
     "取消关闭": "Cancel Close",
     "取消分析": "Cancel Analysis",
     "变更包：": "Changed packages:",
-    "另存为模板": "Save as Template",
+    "将当前配置存为模板…": "Save current settings as a template…",
+    "删除所选模板…": "Delete selected template…",
+    "选择 GPU 模板": "Choose a GPU template",
+    "应用模板…": "Apply template…",
+    "模板名称": "Template name",
+    "预览自定义模板": "Preview custom template",
+    "预览内置模板": "Preview built-in template",
+    "预览内置模板（匹配本机 GPU）": "Preview built-in template (matches your GPU)",
     "另存为自定义模板": "Save as Custom Template",
     "只允许 http/https URL": "Only http/https URLs are allowed",
     "只克隆代码": "Clone code only",
@@ -271,7 +278,7 @@
     "已装包列表": "Installed Package List",
     "已选 0 项": "0 selected",
     "应用 GPU 架构模板": "Apply GPU Architecture Template",
-    "应用后整体替换当前的环境变量与启动参数，之后仍可在「启动参数 / 环境变量」页编辑": "After applying, the current environment variables and startup arguments are replaced entirely; you can still edit them later on the \"Startup Arguments / Environment Variables\" page",
+    "选择模板可预览内容，确认应用后才会替换当前配置。": "Choose a template to preview it. Your settings change only when you confirm.",
     "强制覆盖": "Force Overwrite",
     "当前架构暂无可用 torch 构建": "No torch build available for the current architecture",
     "当前版本": "Current Version",
@@ -1110,8 +1117,8 @@
       "value": "Will update: {0}\\n\\n"
     },
     {
-      "pattern": "将用「(.+?)」整体替换当前的环境变量与启动参数。替换后仍可在「启动参数 / 环境变量」页继续微调，但现有取值会被覆盖。",
-      "value": "The current environment variables and startup arguments will be entirely replaced with \"{0}\". You can still fine-tune them on the \"Startup Arguments / Environment Variables\" page afterward, but existing values will be overwritten."
+      "pattern": "将用「(.+?)」替换全部自定义环境变量和结构化启动参数。手填的额外参数会保留。",
+      "value": "Replace all custom environment variables and structured startup arguments with those from \"{0}\"? Manually entered extra arguments will be kept."
     },
     {
       "pattern": "工具调用失败：(.+?)",
