@@ -191,6 +191,48 @@ public class CatalogAndTemplateTests
     }
 
     [Fact]
+    public void UpdateCustomTemplate_ReplacesOnlySelectedSnapshotAndKeepsItPortable()
+    {
+        var catalog = TemplateCatalog.Instance;
+        var config = NewConfig();
+        config.CustomEnvVars["OLD"] = "1";
+        config.Args.Enable("use-ck-attention", true);
+        var first = catalog.CaptureAsTemplate(config, "Daily", "daily");
+        var selected = catalog.CaptureAsTemplate(config, "Daily", "daily_2");
+        config.CustomTemplates.AddRange([first, selected]);
+
+        config.CustomEnvVars.Clear();
+        config.CustomEnvVars["CACHE"] = Path.Combine(config.ComfyUiDir, "cache");
+        config.Args.Clear();
+        config.Args.Enable("port", true);
+        config.Args.SetValue("port", "9000");
+        Assert.True(catalog.TryUpdateCustomTemplate(config, selected));
+
+        config.ComfyUiDir = @"E:\Moved";
+        config.Args.SetValue("port", "8080");
+        var (env, args) = catalog.Preview(selected, config);
+        Assert.Equal(Path.Combine(config.ComfyUiDir, "cache"), Assert.Single(env).Value);
+        Assert.Equal("port", Assert.Single(args.Enabled));
+        Assert.Equal("9000", args.Value("port"));
+        Assert.Equal("OLD", Assert.Single(catalog.Preview(first, config).Env).Key);
+        Assert.Collection(config.CustomTemplates, t => Assert.Same(first, t), t => Assert.Same(selected, t));
+        Assert.Equal(("daily_2", "Daily"), (selected.Id, selected.Title));
+    }
+
+    [Fact]
+    public void UpdateCustomTemplate_RejectsBuiltInAndRemovedTemplates()
+    {
+        var catalog = TemplateCatalog.Instance;
+        var config = NewConfig();
+        var removed = catalog.CaptureAsTemplate(config, "Daily", "daily");
+        config.CustomEnvVars["NEW"] = "1";
+
+        Assert.False(catalog.TryUpdateCustomTemplate(config, catalog.BuiltinTemplates[0]));
+        Assert.False(catalog.TryUpdateCustomTemplate(config, removed));
+        Assert.Empty(removed.EnvSnapshot!);
+    }
+
+    [Fact]
     public void CaptureArgs_IsDeepCopy()
     {
         var config = NewConfig();

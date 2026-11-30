@@ -383,8 +383,8 @@ public sealed partial class HomePage : Page
         var tpl = SelectedTemplate;
         TemplateCombo.IsEnabled = SaveAsButton.IsEnabled = idle;
         ApplyButton.IsEnabled = idle && tpl is not null;
-        DeleteButton.Visibility = tpl?.IsCustom == true ? Visibility.Visible : Visibility.Collapsed;
-        DeleteButton.IsEnabled = idle && tpl?.IsCustom == true;
+        UpdateTemplateButton.Visibility = DeleteButton.Visibility = tpl?.IsCustom == true ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTemplateButton.IsEnabled = DeleteButton.IsEnabled = idle && tpl?.IsCustom == true;
         TemplatePreview.Visibility = tpl is null ? Visibility.Collapsed : Visibility.Visible;
         TemplatePreview.Header = Localizer.T(tpl?.IsCustom == true ? "预览自定义模板" :
             tpl is not null && tpl.Id == _detectedTemplateId ? "预览内置模板（匹配本机 GPU）" : "预览内置模板");
@@ -483,6 +483,19 @@ public sealed partial class HomePage : Page
         App.Services.Save();
         RefreshTemplates(template);
         SetTemplateStatus($"已保存自定义模板「{title}」");
+    }
+
+    private async void UpdateTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Services.State != LaunchState.Idle || SelectedTemplate is not { IsCustom: true } tpl) return;
+        if (!await UiHelpers.ConfirmAsync(XamlRoot, "更新模板",
+            $"用当前的自定义环境变量和结构化启动参数覆盖模板「{tpl.Title}」？", "更新")) return;
+        if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle
+            || SelectedTemplate != tpl || !Catalog.TryUpdateCustomTemplate(Settings, tpl)) return;
+
+        App.Services.Save();
+        if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
+        SetTemplateStatus($"已更新自定义模板「{tpl.Title}」");
     }
 
     private async void Delete_Click(object sender, RoutedEventArgs e)

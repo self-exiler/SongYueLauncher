@@ -104,13 +104,26 @@ public sealed class TemplateCatalog
     }
 
     /// <summary>把当前配置捕获为自定义模板（FR-7.3）：环境变量反写占位符 + 参数深拷贝。</summary>
-    public GpuTemplate CaptureAsTemplate(AppConfig config, string title, string id) => new()
+    public GpuTemplate CaptureAsTemplate(AppConfig config, string title, string id)
     {
-        Id = id,
-        Title = title,
-        EnvSnapshot = CaptureEnvSnapshot(config),
-        ArgsSnapshot = config.Args.Clone(),
-    };
+        var template = new GpuTemplate { Id = id, Title = title };
+        CaptureSettings(config, template);
+        return template;
+    }
+
+    /// <summary>原位更新所选自定义模板；同名模板、内置模板和当前配置不受影响。</summary>
+    public bool TryUpdateCustomTemplate(AppConfig config, GpuTemplate template)
+    {
+        if (!template.IsCustom || !config.CustomTemplates.Contains(template)) return false;
+        CaptureSettings(config, template);
+        return true;
+    }
+
+    private void CaptureSettings(AppConfig config, GpuTemplate template)
+    {
+        template.EnvSnapshot = CaptureEnvSnapshot(config);
+        template.ArgsSnapshot = config.Args.Clone();
+    }
 
     /// <summary>把 CustomEnvVars 中的 ComfyUI / venv 绝对路径反写为 {comfyUiDir}/{venvDir} 占位符。</summary>
     public Dictionary<string, string> CaptureEnvSnapshot(AppConfig config)

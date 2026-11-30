@@ -97,6 +97,8 @@
                                     <ComboBox x:Name="TemplateCombo" DisplayMemberPath="Title" MaxWidth="320" PlaceholderText="选择 GPU 模板"
                                               AutomationProperties.Name="GPU 架构模板" SelectionChanged="TemplateCombo_SelectionChanged" />
                                     <Button x:Name="ApplyButton" Content="应用模板…" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="Apply_Click" />
+                                    <Button x:Name="UpdateTemplateButton" Content="更新模板…" Visibility="Collapsed" Click="UpdateTemplate_Click"
+                                            ToolTipService.ToolTip="将当前配置写回所选模板" />
                                     <Button x:Name="DeleteButton" Content="删除所选模板…" Visibility="Collapsed" Click="Delete_Click" />
                                 </controls:ActionWrapPanel>
                                 <Expander x:Name="TemplatePreview" Visibility="Collapsed" Style="{StaticResource GalleryExpanderStyle}" Expanding="TemplatePreview_Expanding">

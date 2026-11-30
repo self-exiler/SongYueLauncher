@@ -205,6 +205,9 @@
     "取消分析": "Cancel Analysis",
     "变更包：": "Changed packages:",
     "将当前配置存为模板…": "Save current settings as a template…",
+    "更新模板…": "Update template…",
+    "更新模板": "Update template",
+    "将当前配置写回所选模板": "Save current settings to the selected template",
     "删除所选模板…": "Delete selected template…",
     "选择 GPU 模板": "Choose a GPU template",
     "应用模板…": "Apply template…",
@@ -1127,6 +1130,14 @@
     {
       "pattern": "已保存自定义模板「(.+?)」",
       "value": "Custom template \"{0}\" saved"
+    },
+    {
+      "pattern": "用当前的自定义环境变量和结构化启动参数覆盖模板「(.+?)」？",
+      "value": "Overwrite the template \"{0}\" with your current custom environment variables and structured startup arguments?"
+    },
+    {
+      "pattern": "已更新自定义模板「(.+?)」",
+      "value": "Custom template \"{0}\" updated"
     },
     {
       "pattern": "已启用：模型/输入/输出/临时目录按 (.+?) 解析（其下 models、output 等子目录）(.+?)",
