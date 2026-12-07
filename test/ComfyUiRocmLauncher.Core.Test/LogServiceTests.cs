@@ -7,6 +7,55 @@ public class LogServiceTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "crl-log-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public void ReadTailPagesThroughRecentHistoryAndResetsAfterFallingBehind()
+    {
+        var log = new LogService(_root, capacity: 4);
+        for (var i = 1; i <= 5; i++) log.Append(i.ToString());
+
+        var first = log.ReadTail(0, historyLimit: 3, batchSize: 2);
+        Assert.True(first.Reset);
+        Assert.True(first.HasMore);
+        Assert.Equal(["3", "4"], first.Lines);
+
+        log.Append("6");
+        var second = log.ReadTail(first.NextPosition, historyLimit: 3, batchSize: 2);
+        Assert.False(second.Reset);
+        Assert.False(second.HasMore);
+        Assert.Equal(["5", "6"], second.Lines);
+
+        for (var i = 7; i <= 12; i++) log.Append(i.ToString());
+        var latest = log.ReadTail(second.NextPosition, historyLimit: 3, batchSize: 3);
+        Assert.True(latest.Reset);
+        Assert.False(latest.HasMore);
+        Assert.Equal(["10", "11", "12"], latest.Lines);
+        Assert.Equal(["9", "10", "11", "12"], log.Snapshot());
+    }
+
+    [Fact]
+    public void ReadTailDistinguishesClearFromNoNewOutput()
+    {
+        var log = new LogService(_root);
+        log.Append("before");
+        var initial = log.ReadTail(0, 3, 2);
+
+        var unchanged = log.ReadTail(initial.NextPosition, 3, 2);
+        Assert.Empty(unchanged.Lines);
+        Assert.False(unchanged.Reset);
+
+        log.Clear();
+        var cleared = log.ReadTail(initial.NextPosition, 3, 2);
+        Assert.Empty(cleared.Lines);
+        Assert.True(cleared.Reset);
+        Assert.False(cleared.HasMore);
+
+        log.Append("after");
+        var resumed = log.ReadTail(initial.NextPosition, 3, 2);
+        Assert.True(resumed.Reset);
+        Assert.Equal(["after"], resumed.Lines);
+        Assert.False(log.ReadTail(cleared.NextPosition, 3, 2).Reset);
+    }
+
+    [Fact]
     public void RapidSessionsNeverOverwriteEarlierLogs()
     {
         var log = new LogService(_root);

@@ -14,6 +14,8 @@ public sealed partial class HomePage : Page
     private bool _syncing;
     private bool _stopPending;
     private bool _verifying;
+    private CancellationTokenSource? _quickDirsRefresh;
+    private Task<string>? _versionRequest;
 
     public HomePage()
     {
@@ -33,6 +35,7 @@ public sealed partial class HomePage : Page
             HeroContent.Padding = HomeBody.Padding = ThemeHelper.PagePadding(e.NewSize.Width);
             HeroArt.Visibility = ThemeHelper.IsCompact(e.NewSize.Width) ? Visibility.Collapsed : Visibility.Visible;
         };
+        HomeTabs.SelectionChanged += (_, _) => RefreshSelectedTab();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -73,48 +76,100 @@ public sealed partial class HomePage : Page
         }
         finally { _syncing = false; }
 
-        var uv = ToolLocator.FindUv(Settings);
-        // 「uv.exe」标签由卡片 Header 承担，这里只写状态本身
-        UvStatusText.Text = uv is not null
-            ? $"{(string.IsNullOrWhiteSpace(Settings.UvExe) ? "已自动发现" : "已手动指定")} {uv}"
-            : !string.IsNullOrWhiteSpace(Settings.UvExe) ? $"手动路径无效：{Settings.UvExe}"
-                : "未找到，请在环境变量中安装 uv 或稍后手动指定（winget install astral-sh.uv）";
-
-        // 行标签已在 XAML 中给出，代码只赋值
-        GpuText.Text = GpuInfoService.GetAmdGpuName();
-        VersionHashText.Text = App.Services.CurrentVersionHash();
-        _ = RefreshVersionFromGitAsync();
-
         App.Services.StateChanged += OnStateChanged;
         RefreshState();
-        // 每次进入页面都按其时配置重同步：base-directory 可能在启动参数页被改动，快捷目录要跟着换目标
-        RefreshQuickDirs();
-        RefreshBaseDirCard();
-        RefreshTemplates();
+        RefreshSelectedTab();
     }
 
-    /// <summary>git 检出每次读取本地 HEAD（FR-1.3），外部 pull 后也能刷新显示。</summary>
-    private async Task RefreshVersionFromGitAsync()
+    private void RefreshSelectedTab()
     {
-        var directory = Settings.ComfyUiDir;
+        if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
+        var tab = HomeTabs.SelectedItem ?? PathsTab;
+        if (tab == PathsTab) _ = RefreshUvAsync();
+        else if (tab == LaunchTab)
+        {
+            if (TemplateCombo.ItemsSource is null) RefreshTemplates();
+            _ = RefreshGpuAsync();
+        }
+        else if (tab == StatusTab)
+        {
+            _ = RefreshVersionAsync();
+            _ = RefreshGpuAsync();
+        }
+        else if (tab == FoldersTab)
+        {
+            // base-directory 也可在启动参数页编辑；每次进入重新解析生效目录。
+            RefreshBaseDirCard();
+            _ = RefreshQuickDirsAsync();
+        }
+    }
+
+    private async Task RefreshUvAsync()
+    {
+        var path = Settings.UvExe;
+        var token = App.Services.ShutdownToken;
         try
         {
-            var version = await App.Services.RefreshVersionFromGitAsync();
-            if (version is not null) DispatcherQueue.TryEnqueue(() =>
-            {
-                if (IsLoaded && string.Equals(directory, Settings.ComfyUiDir, StringComparison.OrdinalIgnoreCase))
-                    VersionHashText.Text = version;
-            });
+            var uv = await Task.Run(() => ToolLocator.FindUv(new AppConfig { UvExe = path }), token);
+            if (!IsLoaded || token.IsCancellationRequested || path != Settings.UvExe) return;
+
+            var manual = !string.IsNullOrWhiteSpace(path);
+            UvStatusText.Text = Localizer.T(uv is not null
+                ? $"{(manual ? "已手动指定" : "已自动发现")} {uv}"
+                : manual ? $"手动路径无效：{path}"
+                    : "未找到，请在环境变量中安装 uv 或稍后手动指定（winget install astral-sh.uv）");
         }
-        catch (OperationCanceledException) when (App.Services.ShutdownToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshGpuAsync()
+    {
+        var token = App.Services.ShutdownToken;
+        try
+        {
+            var (name, arch) = await App.Services.DetectGpuAsync();
+            if (!IsLoaded || token.IsCancellationRequested) return;
+
+            GpuText.Text = Localizer.T(name);
+            _detectedTemplateId = arch.TemplateId;
+            // 等待检测时用户仍可手动选择；只在尚无选择时套用检测结果。
+            if (HomeTabs.SelectedItem == LaunchTab && SelectedTemplate is null)
+                TemplateCombo.SelectedItem = Catalog.BuiltinTemplates.FirstOrDefault(t => t.Id == _detectedTemplateId);
+            RefreshTemplateActions();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshVersionAsync()
+    {
+        var directory = Settings.ComfyUiDir;
+        var gitExe = Settings.GitExe;
+        var token = App.Services.ShutdownToken;
+        VersionHashText.Text = Localizer.T("检查中…");
+        try
+        {
+            var request = _versionRequest = App.Services.RefreshVersionAsync(directory, gitExe);
+            var version = await request;
+            if (ReferenceEquals(_versionRequest, request) && IsLoaded && !token.IsCancellationRequested &&
+                directory == Settings.ComfyUiDir && gitExe == Settings.GitExe)
+                VersionHashText.Text = version;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         App.Services.StateChanged -= OnStateChanged;
+        _quickDirsRefresh?.Cancel();
+        _versionRequest = null;
     }
 
-    private void OnStateChanged(LaunchState state) => DispatcherQueue.TryEnqueue(() => { if (IsLoaded) RefreshState(); });
+    private void OnStateChanged(LaunchState state) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
+        RefreshState();
+        if (state == LaunchState.Idle && HomeTabs.SelectedItem == StatusTab) _ = RefreshVersionAsync();
+    });
 
     private void RefreshState()
     {
@@ -127,28 +182,56 @@ public sealed partial class HomePage : Page
         ComfyPathCard.IsEnabled = state == LaunchState.Idle;
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
         BaseDirCard.IsEnabled = state == LaunchState.Idle;
-        VersionHashText.Text = App.Services.CurrentVersionHash();
-
         // 状态点配色：强调状态取状态色，空闲用次级前景（disabled 刷子语义上是「控件禁用」）
         RunStateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush");
     }
 
     /// <summary>FR-1.4：快捷目录按生效路径解析（base-directory / 各 *-directory 参数改写后指向外置数据根）；目录不存在时对应按钮禁用。</summary>
-    private void RefreshQuickDirs()
+    private async Task RefreshQuickDirsAsync()
     {
-        foreach (var button in new[] { QdOutput, QdModels, QdWorkflow, QdCustomNodes, QdInput })
+        _quickDirsRefresh?.Cancel();
+        using var refresh = CancellationTokenSource.CreateLinkedTokenSource(App.Services.ShutdownToken);
+        _quickDirsRefresh = refresh;
+        var token = refresh.Token;
+        var buttons = new[] { QdOutput, QdModels, QdWorkflow, QdCustomNodes, QdInput };
+        var paths = new string?[buttons.Length];
+        try
         {
-            try
+            for (var i = 0; i < buttons.Length; i++)
             {
-                var target = ComfyDirResolver.Resolve(Settings, (string)button.Tag);
-                button.IsEnabled = Directory.Exists(target);
-                ToolTipService.SetToolTip(button, target);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
-            {
+                var button = buttons[i];
                 button.IsEnabled = false;
-                ToolTipService.SetToolTip(button, "路径格式无效");
+                try
+                {
+                    paths[i] = ComfyDirResolver.Resolve(Settings, (string)button.Tag);
+                    ToolTipService.SetToolTip(button, paths[i]);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                {
+                    ToolTipService.SetToolTip(button, Localizer.T("路径格式无效"));
+                }
             }
+
+            // 合并连续编辑，避免逐键探测网盘或其他慢目录。
+            await Task.Delay(150, token);
+            var exists = await Task.Run(() =>
+            {
+                var results = new bool[paths.Length];
+                for (var i = 0; i < paths.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    results[i] = Directory.Exists(paths[i]);
+                }
+                return results;
+            }, token);
+
+            if (!IsLoaded || token.IsCancellationRequested) return;
+            for (var i = 0; i < buttons.Length; i++) buttons[i].IsEnabled = exists[i];
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_quickDirsRefresh, refresh)) _quickDirsRefresh = null;
         }
     }
 
@@ -167,8 +250,6 @@ public sealed partial class HomePage : Page
             finally { _syncing = false; }
         }
         App.Services.Save();
-        RefreshQuickDirs();
-        RefreshBaseDirCard();
         if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
     }
 
@@ -299,7 +380,7 @@ public sealed partial class HomePage : Page
         }
         App.Services.Save();
         RefreshBaseDirCard(syncText: false);
-        RefreshQuickDirs();
+        _ = RefreshQuickDirsAsync();
     }
 
     private async void BrowseBaseDir_Click(object sender, RoutedEventArgs e)
@@ -314,7 +395,7 @@ public sealed partial class HomePage : Page
         Settings.Args.SetValue(BaseDirArg, string.Empty);
         App.Services.Save();
         RefreshBaseDirCard();
-        RefreshQuickDirs();
+        _ = RefreshQuickDirsAsync();
     }
 
     /// <summary>回显 base-directory 参数状态与生效推导；只读参数，不做任何文件系统操作。</summary>
@@ -370,7 +451,6 @@ public sealed partial class HomePage : Page
     {
         var list = Catalog.AllTemplates(Settings);
         var keep = select ?? SelectedTemplate;
-        _detectedTemplateId = ToolchainService.DetectArch().TemplateId;
         TemplateCombo.ItemsSource = list;
         TemplateCombo.SelectedItem = keep is not null && list.Contains(keep) ? keep
             : Catalog.BuiltinTemplates.FirstOrDefault(t => t.Id == _detectedTemplateId);
@@ -434,8 +514,6 @@ public sealed partial class HomePage : Page
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
         Catalog.ApplyTo(tpl, Settings);
         App.Services.Save();
-        RefreshBaseDirCard();
-        RefreshQuickDirs();
         SetTemplateStatus($"已应用「{tpl.Title}」：环境变量与启动参数已整体替换");
     }
 

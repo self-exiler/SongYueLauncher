@@ -15,6 +15,7 @@ public sealed class AppServices : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private bool _savePending;
     private bool _disposed;
+    private ComfyUiAiService? _ai;
 
     public AppServices()
     {
@@ -32,10 +33,6 @@ public sealed class AppServices : IDisposable
         Tasks = new TaskRunner();
         Tasks.BusyChanged += Machine.ReportEnvBusy;
 
-        // AI 智能分析：直连自购 OpenAI 兼容 API（SRS v3.5 FR-5.6）。
-        // 每次调用都从 Settings 取最新配置并解密 API Key，配置保存后无需重启即可生效。
-        Ai = new ComfyUiAiService(() => AiApiOptionsFactory.From(Settings));
-
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _saveTimer.Interval = TimeSpan.FromMilliseconds(400);
         _saveTimer.IsRepeating = false;
@@ -51,8 +48,8 @@ public sealed class AppServices : IDisposable
     /// <summary>环境任务调度器（全局单任务互斥，供环境与更新页使用）。</summary>
     public TaskRunner Tasks { get; }
 
-    /// <summary>AI 智能分析门面（SRS v3.5 FR-5.6~5.13）。</summary>
-    public ComfyUiAiService Ai { get; }
+    /// <summary>首次打开 AI 分析时创建客户端，请求仍读取最新配置。</summary>
+    public ComfyUiAiService Ai => _ai ??= new(() => AiApiOptionsFactory.From(Settings));
 
     public AppConfig Settings { get; }
 
@@ -93,32 +90,34 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    private Task<string?>? _gitHeadRefresh;
-    private string? _gitHeadDirectory;
+    private Task<(string Name, ArchInfo Arch)>? _gpuDetection;
+    private Task<string>? _versionRefresh;
+    private (string Directory, string? GitExe) _versionTarget;
 
-    /// <summary>
-    /// 当前版本显示（FR-1.3）：.last_update_hash → comfyui_version.py → unknown。
-    /// git 检出的 HEAD 由后台刷新回填，hash 文件在这里只是同步缓存。
-    /// </summary>
-    public string CurrentVersionHash()
-    {
-        var hash = RepoService.ReadLocalHash(Settings.ComfyUiDir);
-        if (!string.IsNullOrEmpty(hash)) return RepoService.ShortHash(hash);
-        var version = RepoService.ReadComfyVersion(Settings.ComfyUiDir);
-        return version is null ? "unknown" : "v" + version;
-    }
+    /// <summary>首页和环境页共用一次后台硬件检测，避免在界面线程等待 WMI。</summary>
+    public Task<(string Name, ArchInfo Arch)> DetectGpuAsync() =>
+        _gpuDetection ??= Task.Run(() => (GpuInfoService.GetAmdGpuName(), ToolchainService.DetectArch()), ShutdownToken);
 
-    /// <summary>
-    /// git 检出每次读取本地 HEAD——用户可能在外部 <c>git pull</c>，只看 hash 文件会显示过期版本。
-    /// 并发调用共用同一个查询；返回显示值，非 git 检出或查询失败返回 null。
-    /// </summary>
-    public Task<string?> RefreshVersionFromGitAsync()
+    /// <summary>刷新真实 Git HEAD；无法取得时读取本地版本文件。同一目标的并发查询共用任务。</summary>
+    public Task<string> RefreshVersionAsync(string directory, string? gitExe)
     {
-        if (!RepoService.IsGitCheckout(Settings.ComfyUiDir)) return Task.FromResult<string?>(null);
-        if (_gitHeadRefresh is { IsCompleted: false } &&
-            string.Equals(_gitHeadDirectory, Settings.ComfyUiDir, StringComparison.OrdinalIgnoreCase)) return _gitHeadRefresh;
-        _gitHeadDirectory = Settings.ComfyUiDir;
-        return _gitHeadRefresh = RepoService.DetectGitHeadAsync(Settings, ShutdownToken);
+        if (_versionRefresh is { IsCompleted: false } &&
+            string.Equals(_versionTarget.Directory, directory, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(_versionTarget.GitExe, gitExe, StringComparison.OrdinalIgnoreCase)) return _versionRefresh;
+
+        _versionTarget = (directory, gitExe);
+        return _versionRefresh = Task.Run(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(directory)) return "unknown";
+            var input = new AppConfig { ComfyUiDir = directory, GitExe = gitExe };
+            var git = await RepoService.DetectGitHeadAsync(input, ShutdownToken).ConfigureAwait(false);
+            if (git is not null) return git;
+
+            var hash = RepoService.ReadLocalHash(directory);
+            if (!string.IsNullOrEmpty(hash)) return RepoService.ShortHash(hash);
+            var version = RepoService.ReadComfyVersion(directory);
+            return version is null ? "unknown" : "v" + version;
+        }, ShutdownToken);
     }
 
     public void Dispose()
@@ -129,7 +128,7 @@ public sealed class AppServices : IDisposable
         _saveTimer.Stop();
         _lifetime.Cancel();
         Tasks.Cancel();
-        Ai.Dispose();
+        _ai?.Dispose();
         Log.EndSession();
         StateChanged = null;
         _lifetime.Dispose();

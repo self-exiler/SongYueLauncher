@@ -76,8 +76,8 @@ dotnet test test/ComfyUiRocmLauncher.Core.Test/ComfyUiRocmLauncher.Core.Test.csp
 
 ```powershell
 .\installer\build.ps1
-# → installer\output\SongYueLauncher-windows-x64-1.2.0.exe
-# → installer\output\SongYueLauncher-windows-x64-1.2.0.msi
+# → installer\output\SongYueLauncher-windows-x64-1.2.1.exe
+# → installer\output\SongYueLauncher-windows-x64-1.2.1.msi
 ```
 
 依赖 [WiX Toolset v5](https://wixtoolset.org/) 命令行：`dotnet tool install --global wix --version 5.0.2`。
@@ -90,8 +90,8 @@ dotnet test test/ComfyUiRocmLauncher.Core.Test/ComfyUiRocmLauncher.Core.Test.csp
 
 ```bash
 git push origin main
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 MSI 未做代码签名，安装前需自行信任（或右键「以管理员身份运行」）；如需企业分发应替换为签名环节。

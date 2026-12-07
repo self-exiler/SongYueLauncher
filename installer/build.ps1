@@ -1,9 +1,9 @@
 ﻿<#
     松月启动器唯一构建入口：本地与 GitHub Actions 云端共用本脚本。
 
-    .\installer\build.ps1 -Version 1.2.0
-      → installer\output\SongYueLauncher-windows-x64-1.2.0.exe   （默认：含应用 MSI 的安装引导程序）
-      → installer\output\SongYueLauncher-windows-x64-1.2.0.msi   （默认：应用 MSI；-Full：自包含 MSI）
+    .\installer\build.ps1 -Version 1.2.1
+      → installer\output\SongYueLauncher-windows-x64-1.2.1.exe   （默认：含应用 MSI 的安装引导程序）
+      → installer\output\SongYueLauncher-windows-x64-1.2.1.msi   （默认：应用 MSI；-Full：自包含 MSI）
 
     参数：
       -Version      默认使用 GUI 项目版本，可带非数字后缀。文件名用完整串，

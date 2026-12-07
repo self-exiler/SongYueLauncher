@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -15,6 +16,7 @@ namespace ComfyUiRocmLauncher.GUI.Views;
 public sealed partial class OutputDrawer : UserControl, IDisposable
 {
     private const int MaxRenderedLines = 3000;
+    private const int LogLinesPerRefresh = 256;
 
     /// <summary>抽屉宽度下限（DIP）；上限按宿主宽度的比例封顶（FR-5.1）。</summary>
     private const double MinDrawerWidth = 320;
@@ -25,6 +27,12 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
     private const double MaxWidthRatio = 0.85;
 
     private readonly BoundedAnsiConsole _console;
+    private readonly DispatcherQueue _dispatcher;
+    private readonly DispatcherQueueTimer _logRefreshTimer;
+    private readonly DispatcherQueueHandler _startLogRefresh;
+    private readonly DispatcherQueueHandler _refreshLogBatch;
+    private int _refreshRequested;
+    private long _logPosition;
     private bool _open;
     private bool _closing;
     private bool _disposed;
@@ -42,6 +50,13 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
     {
         InitializeComponent();
         _console = new BoundedAnsiConsole(LogText, MaxRenderedLines);
+        _dispatcher = DispatcherQueue;
+        _logRefreshTimer = _dispatcher.CreateTimer();
+        _logRefreshTimer.Interval = TimeSpan.FromMilliseconds(33);
+        _logRefreshTimer.IsRepeating = false;
+        _logRefreshTimer.Tick += OnLogRefreshTick;
+        _startLogRefresh = StartLogRefresh;
+        _refreshLogBatch = RefreshLogs;
         AutomationProperties.SetName(AutoScrollToggle, "自动滚动");
         RetentionText.Text =
             $"磁盘保护：保留最近 {App.Services.Settings.LogRetainCount} 份，总大小超 {App.Services.Settings.LogRetainTotalMB} MB 从最旧开始删除";
@@ -134,7 +149,7 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
         App.Services.Save();
     }
 
-    /// <summary>Popup 已打开时调用：重建缓冲并滑入。重复调用为空操作。</summary>
+    /// <summary>Popup 已打开时调用：先滑入，再分批加载缓冲。重复调用为空操作。</summary>
     public void Open()
     {
         if (_disposed || _open) return;
@@ -143,10 +158,11 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
 
         CopyStatusText.Text = string.Empty;
         SetState(App.Services.State);
-        Rebuild();
 
+        _logPosition = 0;
         App.Services.Log.LineAppended += OnLineAppended;
-        App.Services.Log.Cleared += OnLogCleared;
+        App.Services.Log.Cleared += RequestLogRefresh;
+        QueueLogRefresh(_refreshLogBatch);
 
         Slide.X = DrawerPanel.Width;
         Animate(toX: 0, toScrimOpacity: 1, milliseconds: 220, EasingMode.EaseOut, completed: null);
@@ -159,7 +175,7 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
         if (_disposed || !_open) return Task.CompletedTask;
 
         _closing = true;
-        Unsubscribe();
+        StopLogRefresh();
 
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _closeCompletion = done;
@@ -168,7 +184,11 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
             _open = false;
             _closing = false;
             _closeCompletion = null;
-            try { if (!_disposed) Dismissed?.Invoke(this, EventArgs.Empty); }
+            try
+            {
+                _console.Clear();
+                if (!_disposed) Dismissed?.Invoke(this, EventArgs.Empty);
+            }
             finally { done.TrySetResult(); }
         });
         return done.Task;
@@ -187,40 +207,51 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
         _closeCompletion?.TrySetResult();
         _closeCompletion = null;
         Dismissed = null;
-        Unsubscribe();
+        StopLogRefresh();
+        _logRefreshTimer.Tick -= OnLogRefreshTick;
     }
 
-    private void Unsubscribe()
+    private void StopLogRefresh()
     {
         App.Services.Log.LineAppended -= OnLineAppended;
-        App.Services.Log.Cleared -= OnLogCleared;
+        App.Services.Log.Cleared -= RequestLogRefresh;
+        _logRefreshTimer.Stop();
+        Interlocked.Exchange(ref _refreshRequested, 0);
     }
 
-    private void Rebuild()
+    private void OnLineAppended(string _) => RequestLogRefresh();
+
+    private void RequestLogRefresh() => QueueLogRefresh(_startLogRefresh);
+
+    private void QueueLogRefresh(DispatcherQueueHandler callback)
     {
-        _console.Clear();
-        foreach (var line in App.Services.Log.Snapshot()) _console.AppendLine(line);
-        ScrollToEnd();
+        // 后台线程只请求一次刷新。UI 从已有环形缓冲按顺序取数，不为每行排队或再存一份日志。
+        if (Interlocked.CompareExchange(ref _refreshRequested, 1, 0) == 0 &&
+            !_dispatcher.TryEnqueue(DispatcherQueuePriority.Low, callback))
+            Interlocked.Exchange(ref _refreshRequested, 0);
     }
 
-    private void OnLineAppended(string line)
+    private void StartLogRefresh()
     {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_open || _closing) return;
-            _console.AppendLine(line);
-            if (AutoScrollToggle.IsOn) ScrollToEnd();
-        });
+        if (_open && !_closing) _logRefreshTimer.Start();
+        else Interlocked.Exchange(ref _refreshRequested, 0);
     }
 
-    private void OnLogCleared() => DispatcherQueue.TryEnqueue(() =>
+    private void OnLogRefreshTick(DispatcherQueueTimer sender, object args) => RefreshLogs();
+
+    private void RefreshLogs()
     {
+        // 先允许后续通知，再读缓冲；读取期间或之后到达的日志仍能触发下一次刷新。
+        Interlocked.Exchange(ref _refreshRequested, 0);
         if (!_open || _closing) return;
-        _console.Clear();
-        CopyStatusText.Text = string.Empty;
-    });
 
-    private void ScrollToEnd() => LogScroll.ChangeView(null, LogScroll.ExtentHeight, null);
+        var batch = App.Services.Log.ReadTail(_logPosition, MaxRenderedLines, LogLinesPerRefresh);
+        _logPosition = batch.NextPosition;
+        if (batch.Reset) _console.Clear();
+        _console.AppendLines(batch.Lines, AutoScrollToggle.IsOn);
+        // 回放已有历史时在批次间让出 UI，无需等待用于合并实时输出的定时器。
+        if (batch.HasMore) QueueLogRefresh(_refreshLogBatch);
+    }
 
     private void Animate(
         double toX,
@@ -284,7 +315,11 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
         }
     }
 
-    private void Clear_Click(object sender, RoutedEventArgs e) => App.Services.Log.Clear();
+    private void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        App.Services.Log.Clear();
+        CopyStatusText.Text = string.Empty;
+    }
 
     private void OpenLogDir_Click(object sender, RoutedEventArgs e)
     {

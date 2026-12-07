@@ -1,51 +1,84 @@
+using System.Text;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Services;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Documents;
+using Windows.UI;
 
 namespace ComfyUiRocmLauncher.GUI.Helpers;
 
 /// <summary>
-/// 带上限的 ANSI 着色控制台渲染器：按行追加着色 Run，行数超限时从最前面整行移除。
-/// 取代调用方各自实现的"清空 + 重建"做法，避免长任务（torch 更新等）下 Inlines 无限增长。
+/// 在一个可跨行选择的文档里批量追加 ANSI 日志，超出行数上限时一次裁掉旧行。
 /// </summary>
-public sealed class BoundedAnsiConsole(TextBlock target, int maxLines)
+public sealed class BoundedAnsiConsole(RichEditBox target, int maxLines)
 {
-    /// <summary>每行占用的 Inline 数（着色 Run 数 + 1 个 LineBreak），用于整行回收。</summary>
-    private readonly Queue<int> _inlinesPerLine = new();
-
-    /// <summary>渲染行数上限。</summary>
-    public int MaxLines { get; } = maxLines;
+    private readonly Queue<int> _lineLengths = new();
+    private int _textLength;
+    private bool _configured;
 
     public void Clear()
     {
-        target.Inlines.Clear();
-        _inlinesPerLine.Clear();
+        if (_textLength == 0) return;
+        target.IsReadOnly = false;
+        try { target.Document.SetText(TextSetOptions.None, string.Empty); }
+        finally { target.IsReadOnly = true; }
+        _lineLengths.Clear();
+        _textLength = 0;
     }
 
-    /// <summary>按 ANSI 着色追加一行（含行尾换行）。</summary>
-    public void AppendLine(string line)
+    public void AppendLines(string[] lines, bool autoScroll)
     {
-        // Inlines 里的 Run 不在可视化树中，显示层遍历覆盖不到，日志在这唯一入口翻译。
-        // 先整行翻译（保住被 ANSI 码切开的整句），再对每个着色片段兜底一次。
-        var runs = AnsiParser.Parse(Localizer.T(line));
-        foreach (var run in runs)
+        var retained = lines.AsSpan(Math.Max(0, lines.Length - maxLines));
+        if (retained.IsEmpty) return;
+        var text = new StringBuilder();
+        var highlights = new List<(int Offset, int Length, Color Color)>();
+        foreach (var line in retained)
         {
-            target.Inlines.Add(new Run
+            var start = text.Length;
+            // 保持整行翻译和 ANSI 片段翻译；原始日志仍留在 LogService 中。
+            foreach (var run in AnsiParser.Parse(Localizer.T(line)))
             {
-                Text = Localizer.T(run.Text),
-                Foreground = AnsiBrushes.For(run.Color),
-            });
+                // RichEdit 文档位置按 UTF-16 计算，段落换行是单个 CR。
+                var content = Localizer.T(run.Text).Replace("\r\n", "\r").Replace('\n', '\r').Replace('\0', '\uFFFD');
+                if (run.Color != "default" && content.Length != 0)
+                    highlights.Add((text.Length, content.Length, AnsiColors.For(run.Color)));
+                text.Append(content);
+            }
+            text.Append('\r');
+            _lineLengths.Enqueue(text.Length - start);
         }
-        target.Inlines.Add(new LineBreak());
 
-        _inlinesPerLine.Enqueue(runs.Count + 1);
-        while (_inlinesPerLine.Count > MaxLines) RemoveOldestLine();
-    }
+        var trim = 0;
+        while (_lineLengths.Count > maxLines) trim += _lineLengths.Dequeue();
 
-    private void RemoveOldestLine()
-    {
-        var count = _inlinesPerLine.Dequeue();
-        for (var i = 0; i < count; i++) target.Inlines.RemoveAt(0);
+        var document = target.Document;
+        if (!_configured)
+        {
+            document.UndoLimit = 0;
+            _configured = true;
+        }
+
+        document.BatchDisplayUpdates();
+        try
+        {
+            // RichEdit 的范围编辑也受只读约束；仅在 UI 线程同步写入期间解除。
+            target.IsReadOnly = false;
+            if (trim != 0) document.GetRange(0, trim).SetText(TextSetOptions.None, string.Empty);
+            var start = _textLength - trim;
+            var end = start + text.Length;
+            document.GetRange(start, start).SetText(TextSetOptions.None, text.ToString());
+            // 新文本会继承插入点的颜色；先全部恢复默认色，再应用 ANSI 片段。
+            document.GetRange(start, end).CharacterFormat.ForegroundColor = AnsiColors.For("default");
+            foreach (var (offset, length, color) in highlights)
+                document.GetRange(start + offset, start + offset + length).CharacterFormat.ForegroundColor = color;
+            _textLength = end;
+        }
+        finally
+        {
+            target.IsReadOnly = true;
+            document.ApplyDisplayUpdates();
+        }
+
+        if (autoScroll) document.GetRange(_textLength, _textLength).ScrollIntoView(PointOptions.NoHorizontalScroll);
     }
 }

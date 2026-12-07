@@ -61,7 +61,7 @@
             <Grid x:Name="HomeBody" Padding="{StaticResource GalleryPagePadding}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryContentMaxWidth}" /></Grid.ColumnDefinitions>
                 <StackPanel Spacing="16">
-                    <SelectorBar AutomationProperties.Name="主页">
+                    <SelectorBar x:Name="HomeTabs" AutomationProperties.Name="主页">
                         <SelectorBarItem x:Name="PathsTab" Text="路径设置" Icon="Folder" IsSelected="True" />
                         <SelectorBarItem x:Name="LaunchTab" Text="启动控制" Icon="Play" />
                         <SelectorBarItem x:Name="StatusTab" Text="状态" Icon="View" />
@@ -130,9 +130,9 @@
                                 <TextBlock x:Name="RunStateText" Text="已停止" />
                             </StackPanel>
                             <TextBlock Grid.Row="1" Text="当前版本" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock x:Name="VersionHashText" Grid.Row="1" Grid.Column="1" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="VersionHashText" Grid.Row="1" Grid.Column="1" Text="检查中…" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" />
                             <TextBlock Grid.Row="2" Text="GPU 型号" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock x:Name="GpuText" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" />
+                            <TextBlock x:Name="GpuText" Grid.Row="2" Grid.Column="1" Text="检查中…" TextWrapping="Wrap" />
                         </Grid>
                     </controls:GalleryExample>
 

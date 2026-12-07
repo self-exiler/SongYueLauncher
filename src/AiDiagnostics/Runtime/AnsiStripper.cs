@@ -10,6 +10,7 @@ public static class AnsiStripper
     /// </summary>
     public static string Strip(string line)
     {
+        if (!line.Contains('\u001b')) return line;
         var sb = new StringBuilder();
         var i = 0;
         while (i < line.Length)

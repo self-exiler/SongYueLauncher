@@ -16,6 +16,7 @@ public sealed class LogService
     private readonly Queue<string> _buffer = new();
     private readonly object _bufferLock = new();
     private readonly object _fileLock = new();
+    private long _nextPosition;
     private StreamWriter? _writer;
     private string? _sessionFile;
 
@@ -30,7 +31,7 @@ public sealed class LogService
 
     public int Capacity { get; }
 
-    /// <summary>UI 订阅该事件追加渲染（触发线程为输出读取线程，UI 侧需自行切回 UI 线程）。</summary>
+    /// <summary>追加通知在写入线程触发，UI 侧需自行调度刷新。</summary>
     public event Action<string>? LineAppended;
 
     /// <summary>缓冲被清空：订阅方需重放快照，否则下次打开会渲染陈旧缓存。</summary>
@@ -39,6 +40,29 @@ public sealed class LogService
     public IReadOnlyList<string> Snapshot()
     {
         lock (_bufferLock) { return _buffer.ToArray(); }
+    }
+
+    /// <summary>
+    /// 按缓冲顺序读取最近 <paramref name="historyLimit"/> 行中的一批。首次读取传 0，之后传返回的 NextPosition。
+    /// 若清空过缓冲或消费落后于可见历史，Reset 为 true，调用方应丢弃已渲染的内容。
+    /// </summary>
+    public (long NextPosition, string[] Lines, bool Reset, bool HasMore) ReadTail(
+        long position, int historyLimit, int batchSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(historyLimit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        lock (_bufferLock)
+        {
+            var bufferStart = _nextPosition - _buffer.Count;
+            var historyStart = _nextPosition - Math.Min(_buffer.Count, historyLimit);
+            var reset = position < historyStart || position > _nextPosition;
+            if (reset) position = historyStart;
+
+            var count = (int)Math.Min(_nextPosition - position, batchSize);
+            var lines = count == 0 ? [] : _buffer.Skip((int)(position - bufferStart)).Take(count).ToArray();
+            var next = position + count;
+            return (next, lines, reset, next < _nextPosition);
+        }
     }
 
     /// <summary>整段缓冲的去色纯文本（复制到剪贴板 / 落盘用）。</summary>
@@ -87,6 +111,7 @@ public sealed class LogService
         {
             _buffer.Enqueue(line);
             while (_buffer.Count > Capacity) _buffer.Dequeue();
+            _nextPosition++;
         }
 
         string? warning = null;
@@ -123,7 +148,12 @@ public sealed class LogService
 
     public void Clear()
     {
-        lock (_bufferLock) { _buffer.Clear(); }
+        lock (_bufferLock)
+        {
+            _buffer.Clear();
+            // 留一个位置空档，即使清空后从未再写入，也能让读者察觉 Reset。
+            _nextPosition++;
+        }
         // 与 LineAppended 同理：事件在锁外触发
         Cleared?.Invoke();
     }

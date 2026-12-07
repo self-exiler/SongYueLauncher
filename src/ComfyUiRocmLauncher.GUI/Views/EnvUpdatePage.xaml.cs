@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using System.Text.RegularExpressions;
+using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -14,6 +15,7 @@ public sealed partial class EnvUpdatePage : Page
     private bool _mirrorsReady;
     private CancellationTokenSource? _detectCts;
     private IReadOnlyList<ToolStatus> _tools = Array.Empty<ToolStatus>();
+    private ArchInfo? _arch;
 
     public EnvUpdatePage()
     {
@@ -52,16 +54,30 @@ public sealed partial class EnvUpdatePage : Page
         }
         _mirrorsReady = true;
 
-        var arch = ToolchainService.DetectArch();
-        ArchText.Text = DescribeArch(arch);
         CatalogVersionText.Text = DescribeWheelCatalog();
         WheelListText.Text = string.Join("   ",
             WheelCatalog.Instance.Wheels.Select(w => w.DisplayName + (w.Optional ? "（可选）" : string.Empty)));
 
         RefreshStatus();
         ApplyGuards();
+        if (_arch is null) _ = RefreshArchAsync();
         // 页面复用时也读取最新的手动工具路径，不保留上次检测的过期结论。
         await DetectToolsAsync();
+    }
+
+    private async Task RefreshArchAsync()
+    {
+        var token = App.Services.ShutdownToken;
+        ArchText.Text = Localizer.T("检查中…");
+        try
+        {
+            var (_, arch) = await App.Services.DetectGpuAsync();
+            if (!IsLoaded || token.IsCancellationRequested) return;
+            _arch = arch;
+            ArchText.Text = DescribeArch(arch);
+            ApplyGuards();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private void OnStateChanged(LaunchState state) =>
@@ -313,7 +329,7 @@ public sealed partial class EnvUpdatePage : Page
 
     private async void TorchUpdate_Click(object sender, RoutedEventArgs e)
     {
-        var arch = ToolchainService.DetectArch();
+        if (_arch is not { } arch) return;
         await RunOpAsync("torch 更新", async () =>
         {
             await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append);
@@ -322,15 +338,15 @@ public sealed partial class EnvUpdatePage : Page
 
     private async void Rollback_Click(object sender, RoutedEventArgs e)
     {
+        if (_arch is not { } arch) return;
         var snapshot = WheelService.SnapshotPath(Settings);
-        var arch = ToolchainService.DetectArch();
         await RunOpAsync("回滚", async () =>
             await WheelService.RollbackAsync(App.Services.Tasks, Settings, snapshot, arch, Append));
     }
 
     private async void InstallWheels_Click(object sender, RoutedEventArgs e)
     {
-        var arch = ToolchainService.DetectArch();
+        if (_arch is not { } arch) return;
         await RunOpAsync("安装专用轮子", () => WheelService.InstallSpecialWheelsAsync(App.Services.Tasks, Settings, arch, Append));
     }
 
@@ -531,7 +547,7 @@ public sealed partial class EnvUpdatePage : Page
         var hasUv = ToolLocator.FindUv(Settings) is not null;
         var installed = RepoService.IsInstalled(Settings.ComfyUiDir);
         var venv = VenvService.VenvExists(Settings.ComfyUiDir);
-        var arch = ToolchainService.DetectArch();
+        var arch = _arch;
 
         RedetectButton.IsEnabled = idle && _detectCts is null;
         foreach (var button in ToolList.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Button>()))
@@ -543,16 +559,16 @@ public sealed partial class EnvUpdatePage : Page
         CreateVenvButton.IsEnabled = idle && hasUv && installed;
         OpenTerminalButton.IsEnabled = venv;
 
-        TorchUpdateButton.IsEnabled = idle && hasUv && venv && arch.Known && arch.IsAvailable;
-        RollbackButton.IsEnabled = idle && hasUv && venv && File.Exists(WheelService.SnapshotPath(Settings));
-        WheelsButton.IsEnabled = idle && hasUv && venv;
+        TorchUpdateButton.IsEnabled = idle && hasUv && venv && arch is { Known: true, IsAvailable: true };
+        RollbackButton.IsEnabled = idle && hasUv && venv && arch is not null && File.Exists(WheelService.SnapshotPath(Settings));
+        WheelsButton.IsEnabled = idle && hasUv && venv && arch is not null;
         DepsButton.IsEnabled = idle && hasUv && venv && installed;
         RefreshListButton.IsEnabled = idle && hasUv && venv;
         PkgInstallButton.IsEnabled = idle && hasUv && venv;
         PkgUninstallButton.IsEnabled = idle && hasUv && venv;
 
         if (idle && !venv) ConsoleHintText.Text = "提示：请先创建 .venv";
-        else if (idle && !arch.IsAvailable && arch.Known) ConsoleHintText.Text = "当前架构暂无可用 torch 构建";
+        else if (idle && arch is { Known: true, IsAvailable: false }) ConsoleHintText.Text = "当前架构暂无可用 torch 构建";
     }
 
     /// <summary>轮子清单来源提示：外部文件优先（可替换更新），解析失败回落内嵌时附上原因。</summary>

@@ -74,11 +74,9 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
         App.Services.StateChanged += OnAppStateChanged;
         App.Services.Log.LineAppended += OnLogLineAppended;
-        OutputDrawer.Dismissed += OnOutputDrawerDismissed;
         RegisterDrawerAccelerators();
         InitTray();
-        // 英文界面：挂上显示层翻译（中文模式为空操作）。放在构造末尾，此时 XAML 树、
-        // 主页实例、输出抽屉都已创建，首次 Refresh 能一次覆盖全部静态文案。
+        // 英文界面：挂上显示层翻译（中文模式为空操作），也会覆盖后续打开的 Popup。
         UiLocalizer.Attach(this, RootLayout);
     }
 
@@ -225,7 +223,7 @@ public sealed partial class MainWindow : Window
 
             NavView.IsEnabled = false;
             AppTitleBar.IsEnabled = false;
-            OutputDrawer.IsEnabled = false;
+            if (_outputDrawer is not null) _outputDrawer.IsEnabled = false;
             _drawerAutoOpenTimer?.Stop();
             App.Services.Log.Append("[启动器] 关闭前取消任务并等待收尾…");
             // 弹窗等待时状态可能变化：确认后重新操作当前任务，不使用弹窗前缓存的 running/busyEnv。
@@ -253,7 +251,7 @@ public sealed partial class MainWindow : Window
             {
                 NavView.IsEnabled = true;
                 AppTitleBar.IsEnabled = true;
-                OutputDrawer.IsEnabled = true;
+                if (_outputDrawer is not null) _outputDrawer.IsEnabled = true;
             }
         }
     }
@@ -266,8 +264,11 @@ public sealed partial class MainWindow : Window
         App.Services.StateChanged -= OnAppStateChanged;
         App.Services.Log.LineAppended -= OnLogLineAppended;
         _drawerAutoOpenTimer?.Stop();
-        OutputDrawer.Dismissed -= OnOutputDrawerDismissed;
-        OutputDrawer.Dispose();
+        if (_outputDrawer is not null)
+        {
+            _outputDrawer.Dismissed -= OnOutputDrawerDismissed;
+            _outputDrawer.Dispose();
+        }
         _tray?.Dispose();
         App.Services.Dispose();
     }
@@ -402,12 +403,13 @@ public sealed partial class MainWindow : Window
         // 徽章对读屏只是「已停止」这样的裸文本，补上语义前缀
         AutomationProperties.SetName(StateBadge, "运行状态：" + text);
 
-        OutputDrawer.SetState(state);
+        _outputDrawer?.SetState(state);
         RefreshOutputIndicator();
     }
 
     // ---------- 任务输出抽屉（覆盖式，右侧滑出） ----------
 
+    private OutputDrawer? _outputDrawer;
     private bool _drawerOpen;
     private bool _hasUnseenTaskError;
     private DispatcherQueueTimer? _drawerAutoOpenTimer;
@@ -496,7 +498,13 @@ public sealed partial class MainWindow : Window
 
     public void ShowOutputDrawer()
     {
-        if (_drawerOpen) return;
+        if (_closed || OutputDrawerPopup.IsOpen) return;
+        if (_outputDrawer is null)
+        {
+            _outputDrawer = new OutputDrawer();
+            _outputDrawer.Dismissed += OnOutputDrawerDismissed;
+            OutputDrawerPopup.Child = _outputDrawer;
+        }
         _hasUnseenTaskError = false;
         PositionOutputDrawer();
         OutputDrawerPopup.IsOpen = true;
@@ -504,13 +512,13 @@ public sealed partial class MainWindow : Window
 
     public void CloseOutputDrawer()
     {
-        if (_drawerOpen) _ = OutputDrawer.CloseAsync();
+        if (_drawerOpen && _outputDrawer is not null) _ = _outputDrawer.CloseAsync();
     }
 
     private void OutputDrawerPopup_Opened(object? sender, object e)
     {
         _drawerOpen = true;
-        OutputDrawer.Open();
+        _outputDrawer?.Open();
         RefreshOutputIndicator();
     }
 
@@ -528,7 +536,7 @@ public sealed partial class MainWindow : Window
         var origin = NavView.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(0, 0));
         OutputDrawerPopup.HorizontalOffset = origin.X;
         OutputDrawerPopup.VerticalOffset = origin.Y;
-        OutputDrawer.SetHostSize(NavView.ActualWidth, NavView.ActualHeight);
+        _outputDrawer?.SetHostSize(NavView.ActualWidth, NavView.ActualHeight);
     }
 
     // ---------- 层级导航：先返回二级页，再回退 Frame 历史 ----------

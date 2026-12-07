@@ -20,9 +20,10 @@ public static class AnsiParser
 
     public static IReadOnlyList<AnsiRun> Parse(string line)
     {
-        var runs = new List<AnsiRun>();
-        if (string.IsNullOrEmpty(line)) return runs;
+        if (string.IsNullOrEmpty(line)) return [];
+        if (!line.Contains('\u001b')) return [new AnsiRun(line, "default")];
 
+        var runs = new List<AnsiRun>();
         var current = new System.Text.StringBuilder();
         var color = "default";
         var i = 0;

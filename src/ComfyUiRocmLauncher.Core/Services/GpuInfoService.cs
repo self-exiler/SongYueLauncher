@@ -49,7 +49,8 @@ public static class GpuInfoService
             }
             return names.ToArray();
         }
-        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or NotSupportedException
+            or System.Runtime.InteropServices.COMException)
         {
             return [];
         }

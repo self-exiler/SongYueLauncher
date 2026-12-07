@@ -1,13 +1,11 @@
-using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace ComfyUiRocmLauncher.GUI.Helpers;
 
 /// <summary>
-/// ANSI 颜色名 → 画刷的单点映射（深底控制台上的调色板）。
-/// 覆盖 AnsiParser 会产出的全部颜色：default、标准 8 色（30-37）与高亮 8 色（90-97，bright-*）。
-/// 画刷只创建一次并缓存，避免高频日志下每个 Run 都分配新的 SolidColorBrush。
+/// 深底控制台的 ANSI 调色板：默认色、标准 8 色（30-37）与高亮 8 色（90-97）。
 /// </summary>
-public static class AnsiBrushes
+public static class AnsiColors
 {
     private const string DefaultColor = "default";
 
@@ -27,26 +25,25 @@ public static class AnsiBrushes
         ["white"] = 0xFFE8E8E8,
     };
 
-    private static readonly Dictionary<string, SolidColorBrush> Cache = Build();
+    private static readonly Dictionary<string, Color> Colors = Build();
 
-    /// <summary>按 AnsiParser 给出的颜色名取画刷；未知颜色回落默认前景色。</summary>
-    public static Brush For(string color) =>
-        Cache.TryGetValue(color, out var brush) ? brush : Cache[DefaultColor];
+    public static Color For(string color) =>
+        Colors.TryGetValue(color, out var value) ? value : Colors[DefaultColor];
 
-    private static Dictionary<string, SolidColorBrush> Build()
+    private static Dictionary<string, Color> Build()
     {
-        var cache = new Dictionary<string, SolidColorBrush>(StringComparer.Ordinal);
+        var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
         foreach (var (name, argb) in Palette)
         {
-            cache[name] = Create(argb);
+            colors[name] = Create(argb);
             if (name == DefaultColor) continue;
-            cache["bright-" + name] = Create(Brighten(argb));
+            colors["bright-" + name] = Create(Brighten(argb));
         }
-        return cache;
+        return colors;
     }
 
-    private static SolidColorBrush Create(uint argb) =>
-        new(Windows.UI.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+    private static Color Create(uint argb) =>
+        Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
 
     private static uint Brighten(uint argb)
     {

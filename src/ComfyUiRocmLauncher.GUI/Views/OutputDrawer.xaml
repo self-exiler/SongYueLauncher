@@ -54,14 +54,12 @@
 
                     <!-- 控制台：保留终端深色底以保证 ANSI 调色板对比度 -->
                     <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}" Background="{StaticResource ConsoleBackgroundBrush}">
-                        <ScrollViewer x:Name="LogScroll" Padding="12">
-                            <TextBlock x:Name="LogText"
-                                       FontFamily="{StaticResource MonoFontFamily}"
-                                       FontSize="12"
-                                       Foreground="{StaticResource ConsoleForegroundBrush}"
-                                       TextWrapping="Wrap"
-                                       IsTextSelectionEnabled="True" />
-                        </ScrollViewer>
+                        <RichEditBox x:Name="LogText" IsReadOnly="True" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                     ClipboardCopyFormat="PlainText" RequestedTheme="Dark"
+                                     FontFamily="{StaticResource MonoFontFamily}" FontSize="12" TextWrapping="Wrap"
+                                     Foreground="{StaticResource ConsoleForegroundBrush}" Background="Transparent"
+                                     BorderThickness="0" Padding="12"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
                     </Border>
 
                     <!-- Native overflow keeps every command accessible at the minimum drawer width. -->

@@ -5,7 +5,7 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>ComfyUiRocmLauncher.GUI</RootNamespace>
     <AssemblyName>ComfyUiRocmLauncher.GUI</AssemblyName>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
@@ -52,7 +52,7 @@
     <ProjectReference Include="..\ComfyUiRocmLauncher.Core\ComfyUiRocmLauncher.Core.csproj" />
   </ItemGroup>
 
-  <!-- Publish Properties（WinUI 3 不支持裁剪发布，仅启用 R2R） -->
+  <!-- 本项目启用 ReadyToRun；反射本地化、JSON 和 WMI 尚未适配 Native AOT。 -->
   <PropertyGroup>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
