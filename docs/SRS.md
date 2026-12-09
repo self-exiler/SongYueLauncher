@@ -460,6 +460,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - `customTemplates`（FR-7.3）：每项含 `id` / `title` / `envSnapshot`（值内可含 `{comfyUiDir}`、`{venvDir}` 占位符）/ `argsSnapshot`（结构化参数全量快照）。内置 GPU 模板不落此字段，由 Core 内嵌 `gpu-templates.json` 提供。
 - `envUpdate`（FR-8）：`repoUrl` 用户指定的整合包仓库（无内置默认）；`githubMirror` / `pypiMirror` 空串 = 直连/官方源；`specialWheels` 是编辑后的专用轮子完整列表（含架构来源）。字段缺失或 `null` 使用默认清单，`[]` 保留为显式空清单。旧版 `wheel-catalog.json` 的条目级 `spec` 仍作为通用来源读取，已有架构规则优先。
 - `envUpdate.rocmRollback`：可切回环境的项目地址、更新后和更新前的解释器路径。
+- `qqBot`：QQ 平台环境、AppID、DPAPI 密文 `AppSecretCipher`、可选的 ComfyUI 地址、指令前缀和等待队列上限。地址留空跟随启动器。仅手动测试或启用时访问开放平台，不随启动器自动上线。
 - `language`（FR-11.1）取 `auto` / `zh-CN` / `en-US`；`theme`（FR-11.2）取 `system` / `light` / `dark`。
 - 界面状态（FR-9，与配置同文件）：`windowX` / `windowY` / `windowWidth` / `windowHeight`（AppWindow 像素坐标；宽高为 0 表示未记录，首次运行用系统默认）、`windowMaximized`。窗口变化即防抖落盘，关窗时再强刷一次。（v2.9 移除 `lastPage`：启动恒为主页。）`taskDrawerWidthRatio`（FR-5.1 任务输出抽屉宽度占宿主比例，首次 0.36；拖拽结束即落盘，窗口尺寸变化与下次启动按比例还原）。
 
@@ -467,6 +468,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 - `<ComfyUI目录>\.last_update_hash`：整合包版本 hash（git 检出由 HEAD 刷新回填，非检出目录作为版本来源；不存在时主页回退 `comfyui_version.py`，见 FR-1.3；皆无显示 `unknown`）。
 - `<ComfyUI目录>\.songyue-envs`：经并行更新创建的虚拟环境；持有新旧环境以支持本地切回。
+- `qq-bot\config\workflows.json`、`qq-bot\workflows`、`qq-bot\output`、`qq-bot\logs`：启动器 AppData 中独立的机器人数据、工作流快照、图片和日志。机器人日志不进入 AI 诊断。
 - `<ComfyUI目录>\_update_temp`：更新临时目录，流程结束（含失败）即清理。
 - `logs\comfyui_yyyy-MM-dd_HH-mm-ss.log`：会话日志；环境任务的输出同样落盘（文件名前缀 `envtask_`）。
 - Core 内嵌资源：`cli-args.json`、`gpu-templates.json`、`wheel-catalog.json`（专用轮子清单）、`gpu-arch-map.json`（显卡名称 → arch 映射）。
@@ -495,7 +497,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - **NFR-1 性能**：UI 线程不阻塞；日志渲染 5000 行内滚动流畅（虚拟化列表）；启动器冷启动 < 3s。
 - **NFR-2 可用性**：支持简体中文与英文、跟随系统或显式选择深浅色；危险操作有确认或状态反馈；报错信息给出可执行的下一步引导。
 - **NFR-3 可靠性**：子进程输出读取异常不崩溃；配置损坏可重建。
-- **NFR-4 安全/隐私**：无遥测、无数据上报。联网仅发生在环境与更新功能（FR-8）触发的操作中（git / uv / pip / winget / 轮子下载），全部为用户显式点击发起；其余功能不发起外网请求——停止（FR-4.2）与就绪探测仅操作本机进程/回环地址，不算外联。
+- **NFR-4 安全/隐私**：无遥测；环境更新、AI 分析和 QQ 机器人由用户显式启用。QQ 只对收到的群 @ 与私聊指令被动回复；本地试跑不连接 QQ，AppSecret 仅用于官方鉴权并经 DPAPI 落盘。
 - **NFR-5 可维护性**：MVVM 分层；服务层无 UI 依赖可单测；参数清单（附录 A）以数据驱动方式维护，便于跟随上游 ComfyUI 变更。
 
 ---

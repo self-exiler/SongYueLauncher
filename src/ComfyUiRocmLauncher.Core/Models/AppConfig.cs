@@ -18,6 +18,7 @@ public sealed class AppConfig : IJsonOnDeserialized
     public EnvUpdateSettings EnvUpdate { get; set; } = new();
     /// <summary>AI 智能分析的自购 API 配置（SRS v3.5 FR-5.6/5.13）；旧配置缺该节点时按默认值处理。</summary>
     public AiApiSettings AiApi { get; set; } = new();
+    public QqBotPreferences QqBot { get; set; } = new();
     public int LogRetainCount { get; set; } = 30;
     public int LogRetainTotalMB { get; set; } = 200;
 
@@ -75,6 +76,7 @@ public sealed class AppConfig : IJsonOnDeserialized
         Args ??= new();
         EnvUpdate ??= new();
         AiApi ??= new();
+        QqBot ??= new();
         CustomEnvVars = NormalizeEnvVars(CustomEnvVars);
         CustomTemplates ??= new();
         CustomTemplates.RemoveAll(template => template is null);
@@ -123,6 +125,26 @@ public sealed class EnvUpdateSettings : IJsonOnDeserialized
 }
 
 public sealed record RocmEnvironmentRollback(string ComfyUiDir, string UpdatedPythonExe, string PreviousPythonExe);
+
+public sealed class QqBotPreferences : IJsonOnDeserialized
+{
+    public string AppId { get; set; } = string.Empty;
+    public string AppSecretCipher { get; set; } = string.Empty;
+    public bool Production { get; set; }
+    // 留空时跟随启动器当前的 ComfyUI 地址。
+    public string ComfyBaseUrl { get; set; } = string.Empty;
+    public string CommandPrefix { get; set; } = "/";
+    public int MaxWaiting { get; set; } = 2;
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        AppId ??= string.Empty;
+        AppSecretCipher ??= string.Empty;
+        ComfyBaseUrl ??= string.Empty;
+        CommandPrefix ??= "/";
+        MaxWaiting = Math.Clamp(MaxWaiting, 0, 20);
+    }
+}
 
 /// <summary>
 /// AI 智能分析的 API 配置（SRS v3.5 FR-5.6/5.13）。

@@ -31,7 +31,7 @@ internal static class DpapiProtector
     private static extern IntPtr LocalFree(IntPtr hMem);
 
     private const uint CryptprotectUiForbidden = 0x1;
-    private const string Description = "ComfyUiRocmLauncher AI API credential";
+    private const string Description = "ComfyUiRocmLauncher credential";
 
     /// <summary>明文 → DPAPI 密文（Base64）；空串原样返回。</summary>
     public static string Protect(string plain)

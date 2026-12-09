@@ -16,6 +16,7 @@ public sealed class AppServices : IDisposable
     private bool _savePending;
     private bool _disposed;
     private ComfyUiAiService? _ai;
+    private QqBotService? _qqBot;
 
     public AppServices()
     {
@@ -50,6 +51,10 @@ public sealed class AppServices : IDisposable
 
     /// <summary>首次打开 AI 分析时创建客户端，请求仍读取最新配置。</summary>
     public ComfyUiAiService Ai => _ai ??= new(() => AiApiOptionsFactory.From(Settings));
+
+    public QqBotService QqBot => _qqBot ??= new(Path.Combine(ConfigService.RootDirectoryPath, "qq-bot"));
+    public bool IsQqBotActive => _qqBot?.IsActive == true;
+    public Task StopQqBotAsync() => _qqBot?.StopAsync() ?? Task.CompletedTask;
 
     public AppConfig Settings { get; }
 

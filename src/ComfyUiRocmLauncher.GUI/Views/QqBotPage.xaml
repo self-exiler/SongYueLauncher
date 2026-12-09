@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page x:Class="ComfyUiRocmLauncher.GUI.Views.QqBotPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls" NavigationCacheMode="Required">
+    <ScrollViewer>
+        <StackPanel Spacing="{StaticResource GalleryGroupSpacing}">
+            <controls:GalleryExample Header="机器人状态">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="StatusText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="NoticeText" Style="{StaticResource GalleryDescriptionStyle}" AutomationProperties.LiveSetting="Polite" />
+                    <controls:ActionWrapPanel>
+                        <Button x:Name="StartButton" Content="启动机器人" Click="Start_Click" Style="{StaticResource AccentButtonStyle}" />
+                        <Button x:Name="StopButton" Content="停止机器人" Click="Stop_Click" />
+                        <Button x:Name="RestartButton" Content="重启机器人" Click="Restart_Click" />
+                    </controls:ActionWrapPanel>
+                </StackPanel>
+            </controls:GalleryExample>
+            <SelectorBar AutomationProperties.Name="QQ 机器人">
+                <SelectorBarItem x:Name="SettingsTab" Text="连接配置" IsSelected="True" />
+                <SelectorBarItem x:Name="WorkflowsTab" Text="工作流与指令" />
+                <SelectorBarItem x:Name="LogsTab" Text="机器人日志" />
+            </SelectorBar>
+            <controls:GalleryExample Header="QQ 开放平台与 ComfyUI" Visibility="{x:Bind SettingsTab.IsSelected, Mode=OneWay}">
+                <StackPanel x:Name="SettingsForm" Spacing="10" MaxWidth="{StaticResource GalleryFieldMaxWidth}" HorizontalAlignment="Left">
+                    <TextBlock Text="默认使用沙箱；只有主动启动或测试连接才访问 QQ 开放平台。保存的新配置在重启机器人后生效。" Style="{StaticResource GalleryDescriptionStyle}" />
+                    <TextBox x:Name="AppIdBox" Header="AppID" MaxLength="32" />
+                    <PasswordBox x:Name="AppSecretBox" Header="AppSecret" MaxLength="256" />
+                    <TextBlock x:Name="SecretStatus" Style="{StaticResource SecondaryTextStyle}" />
+                    <ToggleSwitch x:Name="ProductionSwitch" Header="QQ 开放平台环境" OffContent="沙箱" OnContent="正式环境" />
+                    <TextBox x:Name="AddressBox" Header="ComfyUI 地址（留空跟随启动器）" />
+                    <TextBox x:Name="PrefixBox" Header="指令前缀" MaxLength="16" />
+                    <TextBox x:Name="WaitingBox" Header="等待队列上限（0–20）" MaxLength="2" />
+                    <controls:ActionWrapPanel>
+                        <Button Content="保存配置" Click="SaveSettings_Click" />
+                        <Button Content="测试连接" Click="Probe_Click" />
+                        <Button x:Name="ClearSecretButton" Content="清除已保存密钥" Click="ClearSecret_Click" />
+                    </controls:ActionWrapPanel>
+                </StackPanel>
+            </controls:GalleryExample>
+            <StackPanel Visibility="{x:Bind WorkflowsTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
+                <controls:GalleryExample Header="QQ 出图工作流">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="在 ComfyUI 导出 API 格式 JSON 后添加。可自动探测提示词和种子注入点。群聊 @机器人后发送「/指令 提示词」，私聊可直接发送。" Style="{StaticResource GalleryDescriptionStyle}" />
+                        <ListView x:Name="WorkflowList" DisplayMemberPath="Label" MaxHeight="270" SelectionMode="Single" SelectionChanged="WorkflowSelectionChanged" />
+                        <controls:ActionWrapPanel>
+                            <Button Content="添加工作流" Click="AddWorkflow_Click" />
+                            <Button x:Name="EditWorkflowButton" Content="编辑所选工作流" Click="EditWorkflow_Click" />
+                            <Button x:Name="ReplaceWorkflowButton" Content="更换模板" Click="ReplaceWorkflow_Click" />
+                            <Button x:Name="RemoveWorkflowButton" Content="移除所选工作流" Click="RemoveWorkflow_Click" />
+                            <Button Content="重新加载" Click="ReloadWorkflows_Click" />
+                        </controls:ActionWrapPanel>
+                    </StackPanel>
+                </controls:GalleryExample>
+                <controls:GalleryExample Header="本地试跑">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="试跑只向 ComfyUI 提交，不连接 QQ 或发送图片。输出和错误见机器人日志。" Style="{StaticResource GalleryDescriptionStyle}" />
+                        <TextBox x:Name="TrialBox" PlaceholderText="/draw a cat" MaxLength="4096" />
+                        <controls:ActionWrapPanel>
+                            <Button x:Name="TrialButton" Content="运行试跑" Click="Trial_Click" />
+                            <Button x:Name="CancelTrialButton" Content="取消试跑等待" Click="CancelTrial_Click" />
+                            <Button Content="打开试跑与回图目录" Click="OpenOutput_Click" />
+                        </controls:ActionWrapPanel>
+                    </StackPanel>
+                </controls:GalleryExample>
+            </StackPanel>
+            <controls:GalleryExample Header="独立日志" Visibility="{x:Bind LogsTab.IsSelected, Mode=OneWay}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="机器人日志与启动器的 AI 日志分析分开。" Style="{StaticResource GalleryDescriptionStyle}" />
+                    <controls:ActionWrapPanel>
+                        <ComboBox x:Name="LogLevelBox" AutomationProperties.Name="机器人日志级别" SelectionChanged="LogLevelChanged">
+                            <ComboBoxItem Content="Debug" />
+                            <ComboBoxItem Content="Info" />
+                            <ComboBoxItem Content="Warn" />
+                            <ComboBoxItem Content="Error" />
+                        </ComboBox>
+                        <Button Content="清空日志显示" Click="ClearLogs_Click" />
+                        <Button Content="打开机器人数据目录" Click="OpenData_Click" />
+                    </controls:ActionWrapPanel>
+                    <TextBox x:Name="LogsBox" AutomationProperties.Name="机器人日志" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="Wrap" MinHeight="200" MaxHeight="400" FontFamily="{StaticResource MonoFontFamily}" />
+                </StackPanel>
+            </controls:GalleryExample>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

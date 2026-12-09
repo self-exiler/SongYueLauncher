@@ -18,6 +18,7 @@ public sealed class GalleryPageInfo(Type pageType, string title, string descript
         new(typeof(PluginsPage), "插件管理", "安装、更新和管理自定义节点。", "\uEA86"),
         new(typeof(ArgsPage), "启动参数", "按分组调整参数，预览启动命令。", "\uE756"),
         new(typeof(EnvVarsPage), "环境变量", "查看固定变量，编辑自定义变量。", "\uE90F"),
+        new(typeof(QqBotPage), "QQ 机器人", "用 QQ 指令运行 ComfyUI 工作流。", "\uE8BD"),
     ];
     public static GalleryPageInfo Settings { get; } = new(typeof(SettingsPage), "设置", "更改界面语言和主题，清空软件缓存。", "\uE713");
     public static IReadOnlyList<GalleryPageInfo> All { get; } = [Home, .. Features, Settings];

@@ -42,7 +42,7 @@ public sealed partial class HomePage : Page
 
     private AppConfig Settings => App.Services.Settings;
 
-    // 四个固定入口无需虚拟化。按可用宽度排列，侧栏开合期间即便宽度暂为零也能布局。
+    // 少量固定入口按可用宽度排列，不需要虚拟化。
     private void ArrangeTiles(double width)
     {
         var columns = width >= 800 ? 4 : width >= 348 ? 2 : 1;

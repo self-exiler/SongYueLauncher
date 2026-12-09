@@ -163,7 +163,7 @@ public sealed partial class MainWindow : Window
         var leftovers = FindLeftoverPython();
         var count = leftovers.Length;
         foreach (var process in leftovers) process.Dispose(); // 只取数量，不能把句柄留到确认框关闭后。
-        if (count == 0 && App.Services.State == LaunchState.Idle && !App.Services.Tasks.IsBusy) return;
+        if (count == 0 && App.Services.State == LaunchState.Idle && !App.Services.Tasks.IsBusy && !App.Services.IsQqBotActive) return;
 
         args.Cancel = true;
         var xamlRoot = (Content as FrameworkElement)?.XamlRoot;
@@ -210,7 +210,9 @@ public sealed partial class MainWindow : Window
                 ? $"ComfyUI 正在启动、运行或停止，且检测到 {leftoverCount} 个 Python 进程。关闭前需要结束任务。"
                 : busyEnv
                     ? "环境任务（安装/更新）仍在进行。结束并关闭将取消任务并等待清理，已完成的修改会保留。"
-                    : $"启动器未跟踪到运行中的 ComfyUI，但仍检测到 {leftoverCount} 个由该环境拉起的 Python 进程。";
+                    : leftoverCount > 0
+                        ? $"启动器未跟踪到运行中的 ComfyUI，但仍检测到 {leftoverCount} 个由该环境拉起的 Python 进程。"
+                        : "QQ 机器人仍在运行。关闭会停止机器人并结束等待队列。";
 
             if (!await UiHelpers.ConfirmAsync(xamlRoot, "关闭启动器", message, "结束并关闭", "取消关闭")) return;
 
@@ -220,6 +222,7 @@ public sealed partial class MainWindow : Window
             _drawerAutoOpenTimer?.Stop();
             App.Services.Log.Append("[启动器] 关闭前取消任务并等待收尾…");
             // 弹窗等待时状态可能变化：确认后重新操作当前任务，不使用弹窗前缓存的 running/busyEnv。
+            await App.Services.StopQqBotAsync();
             await Task.WhenAll(App.Services.Tasks.CancelAndWaitAsync(), App.Services.Launch.StopAsync());
             await ProcessService.KillProcessesAsync(FindLeftoverPython());
 
