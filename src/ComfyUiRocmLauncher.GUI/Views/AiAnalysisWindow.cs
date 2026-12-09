@@ -40,6 +40,7 @@ public sealed class AiAnalysisWindow : Window
         Grid.SetRow(content, 1);
         root.Children.Add(content);
         Content = root;
+        ThemeHelper.Track(this, root);
         UiLocalizer.Attach(this, root);
 
         AppWindow.Resize(new Windows.Graphics.SizeInt32(980, 720));

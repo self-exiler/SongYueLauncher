@@ -24,15 +24,7 @@ public sealed partial class MainWindow : Window
         Title = Localizer.T(Title);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        var preference = Localizer.NormalizePreference(App.Services.Settings.Language);
-        LanguageOptions.SelectedItem = LanguageOptions.Items.OfType<RadioButton>().First(item => Equals(item.Tag, preference));
-        LanguageOptions.SelectionChanged += (_, _) =>
-        {
-            if (LanguageOptions.SelectedItem is not RadioButton { Tag: string language } ||
-                language == Localizer.NormalizePreference(App.Services.Settings.Language)) return;
-            App.Services.Settings.Language = language;
-            App.Services.Save();
-        };
+        ThemeHelper.Track(this, RootLayout, OutputDrawerPopup);
 
         // 窗口最小尺寸与状态记忆的 640×480 下限保持一致（此前只有记忆侧过滤，窗口本身仍可缩得更小）。
         // WinAppSDK 1.7+ 内建最小尺寸属性，取代 75 行 P/Invoke 子类化的 WindowMinSize（审查 A9）
@@ -61,7 +53,8 @@ public sealed partial class MainWindow : Window
         {
             if (page == GalleryPageInfo.Features[0])
                 NavView.MenuItems.Add(new NavigationViewItemHeader { Content = Localizer.T("启动器工具") });
-            NavView.MenuItems.Add(new NavigationViewItem
+            var menu = page == GalleryPageInfo.Settings ? NavView.FooterMenuItems : NavView.MenuItems;
+            menu.Add(new NavigationViewItem
             {
                 Content = page.Title, Icon = new FontIcon { Glyph = page.Glyph }, Tag = page,
             });
@@ -333,7 +326,8 @@ public sealed partial class MainWindow : Window
     private void RootFrame_Navigated(object sender, NavigationEventArgs e)
     {
         _page = GalleryPageInfo.All.First(p => p.PageType == e.SourcePageType);
-        NavView.SelectedItem = NavView.MenuItems.OfType<NavigationViewItem>().First(i => Equals(i.Tag, _page));
+        NavView.SelectedItem = NavView.MenuItems.Concat(NavView.FooterMenuItems)
+            .OfType<NavigationViewItem>().First(i => Equals(i.Tag, _page));
         if (NavView.DisplayMode != NavigationViewDisplayMode.Expanded) NavView.IsPaneOpen = false;
         PageTitle.Text = _page.Title;
         HideBreadcrumb();
@@ -398,7 +392,7 @@ public sealed partial class MainWindow : Window
         var text = LaunchStates.Text(state);
         StateTextBlock.Text = text;
 
-        StateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush");
+        StateDot.Style = ThemeHelper.StateDotStyle(state);
 
         // 徽章对读屏只是「已停止」这样的裸文本，补上语义前缀
         AutomationProperties.SetName(StateBadge, "运行状态：" + text);
@@ -467,12 +461,12 @@ public sealed partial class MainWindow : Window
     {
         if (App.Services.State == LaunchState.BusyEnv)
         {
-            OutputIndicator.Fill = ThemeHelper.Brush("AccentFillColorDefaultBrush");
+            OutputIndicator.Style = (Style)Application.Current.Resources["GalleryBusyDotStyle"];
             OutputIndicator.Visibility = Visibility.Visible;
         }
         else if (_hasUnseenTaskError)
         {
-            OutputIndicator.Fill = ThemeHelper.Brush("SystemFillColorCriticalBrush");
+            OutputIndicator.Style = (Style)Application.Current.Resources["GalleryCriticalDotStyle"];
             OutputIndicator.Visibility = Visibility.Visible;
         }
         else
@@ -543,11 +537,11 @@ public sealed partial class MainWindow : Window
     private Action? _crumbBack;
 
     /// <summary>大标题切换为「父级 › 当前页」面包屑，点父级段执行 onBack；同时显示并启用导航返回按钮。</summary>
-    public void ShowBreadcrumb(string parent, string current, Action onBack)
+    public void ShowBreadcrumb(string parent, string current, string description, Action onBack)
     {
         _crumbBack = onBack;
         PageBreadcrumb.ItemsSource = new[] { Localizer.T(parent), Localizer.T(current) };
-        PageDescription.Text = Localizer.T("查看已装列表、按包名 / 版本 / whl URL 安装与卸载");
+        PageDescription.Text = Localizer.T(description);
         PageTitle.Visibility = Visibility.Collapsed;
         PageBreadcrumb.Visibility = Visibility.Visible;
         AppTitleBar.IsBackButtonVisible = true;

@@ -50,32 +50,35 @@
                             <TextBlock x:Name="VenvStatusText" Style="{StaticResource GalleryDescriptionStyle}" />
                             <controls:ActionWrapPanel>
                                 <Button x:Name="CreateVenvButton" Content="创建 .venv（Python 3.12）" Click="CreateVenv_Click" />
-                                <Button x:Name="OpenTerminalButton" Content="在终端中激活环境" Click="OpenTerminal_Click" ToolTipService.ToolTip="打开 Windows Terminal，工作目录为 ComfyUI 目录并激活 .venv" />
+                                <Button x:Name="OpenTerminalButton" Content="在终端中激活环境" Click="OpenTerminal_Click" ToolTipService.ToolTip="打开 Windows Terminal，在 ComfyUI 目录激活当前虚拟环境" />
                             </controls:ActionWrapPanel>
                         </StackPanel>
                     </controls:GalleryExample>
                     <controls:GalleryExample Header="PyTorch for ROCm（nightly）">
                         <StackPanel Spacing="12">
-                            <TextBlock Text="先下载验证再卸载；中断可尽力回滚到快照（原版本可能已下架）。AMD 源直连。" Style="{StaticResource GalleryDescriptionStyle}" />
+                            <TextBlock Text="在独立环境内安装并验证，通过后才切换。原环境保留，离线可切回。AMD 源直连。" Style="{StaticResource GalleryDescriptionStyle}" />
                             <controls:ActionWrapPanel>
                                 <Button x:Name="TorchUpdateButton" Content="更新 torch" Style="{StaticResource AccentButtonStyle}" Click="TorchUpdate_Click" />
-                                <Button x:Name="RollbackButton" Content="回滚到快照" Click="Rollback_Click" IsEnabled="False" />
+                                <Button x:Name="RollbackButton" Content="切回更新前环境" Click="Rollback_Click" IsEnabled="False" />
+                                <Button x:Name="ListRocmDevicesButton" Content="列出 ROCm GPU" Click="ListRocmDevices_Click" ToolTipService.ToolTip="在任务输出中查看 PyTorch 实际可见的 GPU 下标、名称和架构" />
                             </controls:ActionWrapPanel>
                         </StackPanel>
                     </controls:GalleryExample>
                     <controls:GalleryExample Header="项目通用依赖（requirements / manager / agent 三清单）">
                         <StackPanel Spacing="12">
-                            <TextBlock Style="{StaticResource GalleryDescriptionStyle}" Text="依序安装整合包 requirements.txt、manager_requirements.txt、agent_requirements.txt 列出的通用 whl 包（后两个不存在时自动跳过；torch / torchvision / torchaudio 已剔除，由上方「PyTorch for ROCm」单独管理）。初次部署在装完 torch 后执行本步，再装下方专用轮子。" />
+                            <TextBlock Style="{StaticResource GalleryDescriptionStyle}" Text="按顺序同步三个清单并保护已安装的 ROCm / PyTorch 版本。初次部署请先装 torch；RDNA2 的专用 comfy-kitchen 从下方「作者专用轮子」安装。" />
                             <Button x:Name="DepsButton" Content="安装项目依赖" Click="SyncDeps_Click" />
                         </StackPanel>
                     </controls:GalleryExample>
-                    <controls:GalleryExample Header="作者专用轮子">
-                        <StackPanel Spacing="12">
-                            <TextBlock x:Name="CatalogVersionText" Style="{StaticResource GalleryDescriptionStyle}" />
-                            <TextBlock x:Name="WheelListText" FontFamily="{StaticResource MonoFontFamily}" Style="{StaticResource SecondaryTextStyle}" />
-                            <Button x:Name="WheelsButton" Content="安装专用轮子" Click="InstallWheels_Click" />
-                        </StackPanel>
-                    </controls:GalleryExample>
+                    <Button Style="{StaticResource GalleryTileButtonStyle}" Click="SpecialWheelsOpen_Click" AutomationProperties.Name="作者专用轮子">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="作者专用轮子" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="管理轮子来源，批量安装或更新所选轮子。" Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="14" />
+                        </Grid>
+                    </Button>
                     <Button Style="{StaticResource GalleryTileButtonStyle}" Click="PackagesOpen_Click" AutomationProperties.Name="通用 PyPI 包">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <StackPanel Spacing="4">
@@ -143,6 +146,44 @@
                     </StackPanel>
                 </controls:GalleryExample>
             </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer x:Name="SpecialWheelsPanel" Visibility="Collapsed">
+            <controls:GalleryExample Header="轮子安装来源">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="CatalogVersionText" Style="{StaticResource SecondaryTextStyle}" />
+                    <controls:ActionWrapPanel>
+                        <Button x:Name="AddWheelButton" Content="添加轮子" Click="AddWheel_Click" />
+                        <Button x:Name="SelectAllWheelsButton" Content="全选" Click="SelectAllWheels_Click" />
+                        <Button x:Name="InstallSelectedWheelsButton" Content="安装所选" Click="InstallSelectedWheels_Click" Style="{StaticResource AccentButtonStyle}" />
+                        <Button x:Name="UpdateSelectedWheelsButton" Content="更新所选" Click="UpdateSelectedWheels_Click" />
+                    </controls:ActionWrapPanel>
+                    <TextBlock x:Name="WheelEmptyText" Text="清单为空，可以添加轮子。" Style="{StaticResource SecondaryTextStyle}" Visibility="Collapsed" />
+                    <ListView x:Name="SpecialWheelList" MaxHeight="460" SelectionMode="Multiple" IsMultiSelectCheckBoxEnabled="True"
+                              IsSwipeEnabled="False" SelectionChanged="SpecialWheelList_SelectionChanged" AutomationProperties.Name="轮子安装来源">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="0,8">
+                                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Sources}" Style="{StaticResource SecondaryTextStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Content="编辑" Click="EditWheel_Click" />
+                                        <Button Content="删除" Click="DeleteWheel_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock x:Name="WheelGuardText" Style="{StaticResource SecondaryTextStyle}" />
+                    <TextBlock x:Name="WheelBatchStatusText" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+            </controls:GalleryExample>
         </ScrollViewer>
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock x:Name="ConsoleHintText" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />

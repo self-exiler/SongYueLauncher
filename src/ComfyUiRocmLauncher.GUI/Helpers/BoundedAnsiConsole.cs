@@ -2,8 +2,11 @@ using System.Text;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Services;
 using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using Windows.UI.ViewManagement;
 
 namespace ComfyUiRocmLauncher.GUI.Helpers;
 
@@ -13,6 +16,7 @@ namespace ComfyUiRocmLauncher.GUI.Helpers;
 public sealed class BoundedAnsiConsole(RichEditBox target, int maxLines)
 {
     private readonly Queue<int> _lineLengths = new();
+    private readonly AccessibilitySettings _accessibility = new();
     private int _textLength;
     private bool _configured;
 
@@ -30,6 +34,10 @@ public sealed class BoundedAnsiConsole(RichEditBox target, int maxLines)
     {
         var retained = lines.AsSpan(Math.Max(0, lines.Length - maxLines));
         if (retained.IsEmpty) return;
+        var isLight = target.ActualTheme == ElementTheme.Light;
+        var useAnsi = !_accessibility.HighContrast;
+        var foreground = (target.Foreground as SolidColorBrush)?.Color ??
+            (isLight ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
         var text = new StringBuilder();
         var highlights = new List<(int Offset, int Length, Color Color)>();
         foreach (var line in retained)
@@ -40,8 +48,8 @@ public sealed class BoundedAnsiConsole(RichEditBox target, int maxLines)
             {
                 // RichEdit 文档位置按 UTF-16 计算，段落换行是单个 CR。
                 var content = Localizer.T(run.Text).Replace("\r\n", "\r").Replace('\n', '\r').Replace('\0', '\uFFFD');
-                if (run.Color != "default" && content.Length != 0)
-                    highlights.Add((text.Length, content.Length, AnsiColors.For(run.Color)));
+                if (useAnsi && content.Length != 0 && AnsiColors.TryGet(run.Color, isLight, out var ansiColor))
+                    highlights.Add((text.Length, content.Length, ansiColor));
                 text.Append(content);
             }
             text.Append('\r');
@@ -68,7 +76,7 @@ public sealed class BoundedAnsiConsole(RichEditBox target, int maxLines)
             var end = start + text.Length;
             document.GetRange(start, start).SetText(TextSetOptions.None, text.ToString());
             // 新文本会继承插入点的颜色；先全部恢复默认色，再应用 ANSI 片段。
-            document.GetRange(start, end).CharacterFormat.ForegroundColor = AnsiColors.For("default");
+            document.GetRange(start, end).CharacterFormat.ForegroundColor = foreground;
             foreach (var (offset, length, color) in highlights)
                 document.GetRange(start + offset, start + offset + length).CharacterFormat.ForegroundColor = color;
             _textLength = end;

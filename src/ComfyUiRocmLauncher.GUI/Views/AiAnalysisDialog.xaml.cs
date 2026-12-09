@@ -300,14 +300,14 @@ public sealed partial class AiAnalysisDialog : UserControl
     private void SetStatus(string text, StatusKind kind)
     {
         StatusText.Text = text;
-        StatusDot.Fill = ThemeHelper.Brush(kind switch
+        StatusDot.Style = (Style)Application.Current.Resources[kind switch
         {
-            StatusKind.Busy => "AccentFillColorDefaultBrush",
-            StatusKind.Ok => "SystemFillColorSuccessBrush",
-            StatusKind.Err => "SystemFillColorCriticalBrush",
+            StatusKind.Busy => "GalleryBusyDotStyle",
+            StatusKind.Ok => "GallerySuccessDotStyle",
+            StatusKind.Err => "GalleryCriticalDotStyle",
             // 空闲用次级前景：disabled 刷子语义上是「控件禁用」
-            _ => "TextFillColorSecondaryBrush",
-        });
+            _ => "GalleryIdleDotStyle",
+        }];
     }
 
     /// <summary>模型卡按钮改为 API 配置页入口（FR-5.13）；保存成功后自动刷新模型下拉。</summary>

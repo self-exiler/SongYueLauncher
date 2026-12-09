@@ -126,7 +126,7 @@
         { "name": "whitelist-custom-nodes", "type": "stringList", "description": "白名单节点目录名（多个空格分隔），配合 disable-all-custom-nodes 使用" },
         { "name": "disable-partner-nodes", "type": "flag", "description": "禁用付费 API 节点（前端保持联网）" },
         { "name": "offline", "type": "flag", "description": "前端断网（CSP 限制），同时禁用付费节点" },
-        { "name": "disable-api-nodes", "type": "flag", "description": "offline 的废弃别名（bat 在用，隐含 offline）" }
+        { "name": "disable-api-nodes", "type": "flag", "description": "offline 的废弃别名（隐含离线模式）" }
       ]
     },
     {

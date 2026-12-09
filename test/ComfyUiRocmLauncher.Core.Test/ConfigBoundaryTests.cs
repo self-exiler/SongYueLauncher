@@ -177,6 +177,61 @@ public class ConfigBoundaryTests : IDisposable
     }
 
     [Fact]
+    public void DedicatedWheels_UseDefaultsForOldConfigsButRetainEditedAndEmptyCatalogs()
+    {
+        var config = Load("""{"Language":"zh-CN","EnvUpdate":{"PypiMirror":"https://example.com/simple"}}""");
+        var service = new ConfigService(_root);
+        var defaults = WheelCatalog.For(config.EnvUpdate);
+        Assert.NotEmpty(defaults);
+        Assert.Equal("system", config.Theme);
+
+        config.Theme = "dark";
+        config.EnvUpdate.SpecialWheels =
+        [
+            new WheelCatalogEntry
+            {
+                DisplayName = "Custom",
+                ArchRules =
+                [
+                    new WheelArchRule { Arch = "gfx1201", Spec = @"D:\local wheels\custom.whl" },
+                    new WheelArchRule { GhRepo = "example/wheels", Tag = "v1", AssetMatch = "cp312", UseGhMirror = true },
+                ],
+            },
+        ];
+        service.Save(config);
+        var restored = service.Load();
+        var wheel = Assert.Single(WheelCatalog.For(restored.EnvUpdate));
+        Assert.Equal(@"D:\local wheels\custom.whl", wheel.ResolveFor("GFX1201")!.Spec);
+        var fallback = wheel.ResolveFor(null)!;
+        Assert.Equal(("example/wheels", "v1", "cp312", true), (fallback.GhRepo, fallback.Tag, fallback.AssetMatch, fallback.UseGhMirror));
+        Assert.Equal("dark", restored.Theme);
+        Assert.Equal("zh-CN", restored.Language);
+
+        restored.EnvUpdate.SpecialWheels!.Clear();
+        service.Save(restored);
+        Assert.Empty(WheelCatalog.For(service.Load().EnvUpdate));
+        Assert.NotEmpty(defaults);
+    }
+
+    [Fact]
+    public void DedicatedWheels_ExternalCatalogKeepsLegacyFixedSpecAndArchitectureOverrides()
+    {
+        Directory.CreateDirectory(_root);
+        var external = Path.Combine(_root, WheelCatalog.ExternalFileName);
+        File.WriteAllText(external, """
+            {"version":4,"wheels":[{"displayName":"Test","spec":"example==1.2",
+             "archRules":[{"arch":"gfx1201","ghRepo":"example/wheels"},null]}]}
+            """);
+
+        var catalog = WheelCatalog.Load(external);
+        Assert.True(catalog.FromExternalFile);
+        var wheel = Assert.Single(catalog.Wheels);
+        Assert.Equal("example/wheels", wheel.ResolveFor("gfx1201")!.GhRepo);
+        Assert.Equal("example==1.2", wheel.ResolveFor("gfx1100")!.Spec);
+        Assert.Equal(2, wheel.Sources().Count());
+    }
+
+    [Fact]
     public void StructuredArgs_CopyFromSelf_IsANoOp()
     {
         var args = new StructuredArgs();

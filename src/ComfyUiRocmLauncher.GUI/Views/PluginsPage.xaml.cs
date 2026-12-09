@@ -436,6 +436,7 @@ public sealed partial class PluginsPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ThemeHelper.RequestedTheme,
             Title = batch ? "批量更新插件" : "更新插件",
             Content = new TextBlock
             {

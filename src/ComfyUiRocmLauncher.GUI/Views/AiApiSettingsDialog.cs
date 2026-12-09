@@ -57,6 +57,7 @@ internal sealed class AiApiSettingsDialog
         _dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
+            RequestedTheme = ThemeHelper.RequestedTheme,
             Title = "AI API 设置",
             Content = new ScrollViewer { Content = panel, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             PrimaryButtonText = "保存",

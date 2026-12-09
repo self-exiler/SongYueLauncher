@@ -48,9 +48,23 @@ public sealed class AppConfig : IJsonOnDeserialized
 
     /// <summary>
     /// 界面语言（SRS v3.6 FR-12.1）："auto"（默认，按 OS 显示语言二值判定）、"zh-CN"、"en-US"。
-    /// 可从标题栏语言菜单修改，下次启动生效；旧配置缺该节点时取默认 auto。
+    /// 可从设置页修改，下次启动生效；旧配置缺该节点时取默认 auto。
     /// </summary>
     public string Language { get; set; } = "auto";
+
+    private string _theme = "system";
+
+    /// <summary>设置页外观偏好：system（默认）、light、dark。</summary>
+    public string Theme
+    {
+        get => _theme;
+        set => _theme = value?.Trim().ToLowerInvariant() switch
+        {
+            "light" => "light",
+            "dark" => "dark",
+            _ => "system",
+        };
+    }
 
     void IJsonOnDeserialized.OnDeserialized()
     {
@@ -93,13 +107,22 @@ public sealed class EnvUpdateSettings : IJsonOnDeserialized
     /// <summary>PyPI 镜像 URL（仅作用于通用包与项目依赖）；空 = 官方源。</summary>
     public string PypiMirror { get; set; } = string.Empty;
 
+    /// <summary>编辑后的专用轮子清单。null 沿用默认清单，空列表表示用户已清空。</summary>
+    public List<WheelCatalogEntry>? SpecialWheels { get; set; }
+
+    /// <summary>上一套环境仍在原处。仅当项目和当前解释器都匹配时，才可切回。</summary>
+    public RocmEnvironmentRollback? RocmRollback { get; set; }
+
     void IJsonOnDeserialized.OnDeserialized()
     {
         RepoUrl ??= string.Empty;
         GithubMirror ??= string.Empty;
         PypiMirror ??= string.Empty;
+        SpecialWheels?.RemoveAll(wheel => wheel is null);
     }
 }
+
+public sealed record RocmEnvironmentRollback(string ComfyUiDir, string UpdatedPythonExe, string PreviousPythonExe);
 
 /// <summary>
 /// AI 智能分析的 API 配置（SRS v3.5 FR-5.6/5.13）。

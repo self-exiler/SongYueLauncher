@@ -23,9 +23,16 @@
                 </Grid>
                 <Expander Header="命令预览" Style="{StaticResource GalleryExpanderStyle}" IsExpanded="True" Padding="12"
                           CornerRadius="0,0,8,8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="PreviewText" FontFamily="{StaticResource MonoFontFamily}" Style="{StaticResource SecondaryTextStyle}" IsTextSelectionEnabled="True" />
-                    </ScrollViewer>
+                    <Grid>
+                        <!-- Run 没有 Style；从预览同一主题作用域读取语法强调色。 -->
+                        <StackPanel Visibility="Collapsed">
+                            <TextBlock x:Name="PreviewAccent" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="PreviewCaution" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        </StackPanel>
+                        <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="PreviewText" FontFamily="{StaticResource MonoFontFamily}" Style="{StaticResource SecondaryTextStyle}" IsTextSelectionEnabled="True" />
+                        </ScrollViewer>
+                    </Grid>
                 </Expander>
             </StackPanel>
         </Border>

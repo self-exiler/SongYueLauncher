@@ -183,7 +183,7 @@ public sealed partial class HomePage : Page
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
         BaseDirCard.IsEnabled = state == LaunchState.Idle;
         // 状态点配色：强调状态取状态色，空闲用次级前景（disabled 刷子语义上是「控件禁用」）
-        RunStateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush");
+        RunStateDot.Style = ThemeHelper.StateDotStyle(state);
     }
 
     /// <summary>FR-1.4：快捷目录按生效路径解析（base-directory / 各 *-directory 参数改写后指向外置数据根）；目录不存在时对应按钮禁用。</summary>
@@ -238,8 +238,8 @@ public sealed partial class HomePage : Page
     private void ComfyDirBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_syncing) return;
-        var useDefaultPython = string.IsNullOrWhiteSpace(Settings.PythonExe) || string.Equals(
-            Settings.PythonExe, VenvService.VenvPython(Settings.ComfyUiDir), StringComparison.OrdinalIgnoreCase);
+        var useDefaultPython = string.IsNullOrWhiteSpace(Settings.PythonExe) ||
+            VenvService.IsProjectPython(Settings.ComfyUiDir, Settings.PythonExe);
         Settings.ComfyUiDir = ComfyDirBox.Text.Trim();
         if (useDefaultPython)
         {
@@ -525,6 +525,7 @@ public sealed partial class HomePage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ThemeHelper.RequestedTheme,
             Title = "另存为自定义模板",
             Content = new StackPanel
             {

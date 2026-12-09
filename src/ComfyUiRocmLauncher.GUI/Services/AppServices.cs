@@ -65,6 +65,18 @@ public sealed class AppServices : IDisposable
     /// <summary>转发状态机的状态变化（界面只订阅这一处）。</summary>
     public event Action<LaunchState>? StateChanged;
 
+    public event Action? ThemeChanged;
+
+    public void SetTheme(string theme)
+    {
+        var previous = Settings.Theme;
+        Settings.Theme = theme;
+        if (Settings.Theme == previous) return;
+
+        Save();
+        ThemeChanged?.Invoke();
+    }
+
     /// <summary>防抖保存：连续编辑（如文本框逐字符）合并为一次落盘。</summary>
     public void Save()
     {
@@ -96,7 +108,7 @@ public sealed class AppServices : IDisposable
 
     /// <summary>首页和环境页共用一次后台硬件检测，避免在界面线程等待 WMI。</summary>
     public Task<(string Name, ArchInfo Arch)> DetectGpuAsync() =>
-        _gpuDetection ??= Task.Run(() => (GpuInfoService.GetAmdGpuName(), ToolchainService.DetectArch()), ShutdownToken);
+        _gpuDetection ??= Task.Run(ToolchainService.DetectGpu, ShutdownToken);
 
     /// <summary>刷新真实 Git HEAD；无法取得时读取本地版本文件。同一目标的并发查询共用任务。</summary>
     public Task<string> RefreshVersionAsync(string directory, string? gitExe)

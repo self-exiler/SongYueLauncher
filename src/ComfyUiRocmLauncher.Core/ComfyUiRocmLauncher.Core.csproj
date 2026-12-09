@@ -33,6 +33,7 @@
     <Content Include="Resources\wheel-catalog.json" Link="wheel-catalog.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Resources\gpu-arch-map.json" />
+    <EmbeddedResource Include="Resources\rocm-probe.py" />
     <!-- 英文界面译文表（SRS v3.6 §12）：中文原文 → 英文文案 + 插值模板，随程序集内嵌，
          免打包自包含发行不依赖 MRT/.pri 资源链。
          文件名刻意不写成 Strings.en-US.json：MSBuild 会把「.en-US.」识别为区域性后缀，

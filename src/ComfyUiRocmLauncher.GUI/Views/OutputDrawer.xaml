@@ -52,12 +52,11 @@
                         <TextBlock x:Name="CopyStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <!-- 控制台：保留终端深色底以保证 ANSI 调色板对比度 -->
-                    <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}" Background="{StaticResource ConsoleBackgroundBrush}">
+                    <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}">
                         <RichEditBox x:Name="LogText" IsReadOnly="True" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
-                                     ClipboardCopyFormat="PlainText" RequestedTheme="Dark"
+                                     ClipboardCopyFormat="PlainText"
                                      FontFamily="{StaticResource MonoFontFamily}" FontSize="12" TextWrapping="Wrap"
-                                     Foreground="{StaticResource ConsoleForegroundBrush}" Background="Transparent"
+                                     Foreground="{ThemeResource TextFillColorPrimaryBrush}" Background="Transparent"
                                      BorderThickness="0" Padding="12"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
                     </Border>

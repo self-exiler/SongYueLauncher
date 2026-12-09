@@ -35,8 +35,9 @@ public static class PathHelpers
     /// 裸 <c>Directory.Delete(recursive)</c> 两条都会出事——git 的 <c>.git\objects</c> 是只读文件（删不动），
     /// 而插件目录里若存在指向外部数据的 junction，跟随删除会把整合包外的数据一起清掉。
     /// </summary>
-    public static void DeleteDirectoryTree(string dir)
+    public static void DeleteDirectoryTree(string dir, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var root = new DirectoryInfo(dir);
         if (root.Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
@@ -45,6 +46,7 @@ public static class PathHelpers
         }
         foreach (var file in Directory.EnumerateFiles(dir))
         {
+            token.ThrowIfCancellationRequested();
             var f = new FileInfo(file);
             // 链接的属性写入可能作用于目标；只删除链接，绝不改目标只读位。
             if (!f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.IsReadOnly) f.IsReadOnly = false;
@@ -52,10 +54,9 @@ public static class PathHelpers
         }
         foreach (var sub in Directory.EnumerateDirectories(dir))
         {
-            var d = new DirectoryInfo(sub);
-            if (d.Attributes.HasFlag(FileAttributes.ReparsePoint)) d.Delete();
-            else DeleteDirectoryTree(sub);
+            DeleteDirectoryTree(sub, token);
         }
+        token.ThrowIfCancellationRequested();
         if (root.Attributes.HasFlag(FileAttributes.ReadOnly)) root.Attributes &= ~FileAttributes.ReadOnly;
         root.Delete();
     }

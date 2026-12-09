@@ -20,6 +20,7 @@ public sealed partial class EnvUpdatePage : Page
     public EnvUpdatePage()
     {
         InitializeComponent();
+        SpecialWheelList.ItemsSource = _wheelRows;
         GithubMirrorBox.ItemsSource = MirrorCatalog.GithubMirrors;
         PypiMirrorBox.ItemsSource = MirrorCatalog.PypiMirrors;
         Loaded += OnLoaded;
@@ -29,7 +30,7 @@ public sealed partial class EnvUpdatePage : Page
             _detectCts?.Cancel();
             _mirrorsReady = false;
             // 离开页面时退回主视图，下次进入不从二级页中间状态续起
-            ShowPackages(false);
+            ShowSubpage(null);
         };
     }
 
@@ -53,10 +54,6 @@ public sealed partial class EnvUpdatePage : Page
             App.Services.Save();
         }
         _mirrorsReady = true;
-
-        CatalogVersionText.Text = DescribeWheelCatalog();
-        WheelListText.Text = string.Join("   ",
-            WheelCatalog.Instance.Wheels.Select(w => w.DisplayName + (w.Optional ? "（可选）" : string.Empty)));
 
         RefreshStatus();
         ApplyGuards();
@@ -324,7 +321,7 @@ public sealed partial class EnvUpdatePage : Page
 
     private void OpenTerminal_Click(object sender, RoutedEventArgs e)
     {
-        TerminalService.OpenVenvTerminal(Settings.ComfyUiDir, Append);
+        TerminalService.OpenVenvTerminal(Settings, Append);
     }
 
     private async void TorchUpdate_Click(object sender, RoutedEventArgs e)
@@ -332,48 +329,52 @@ public sealed partial class EnvUpdatePage : Page
         if (_arch is not { } arch) return;
         await RunOpAsync("torch 更新", async () =>
         {
-            await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append);
+            if (await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append)) SaveActiveEnvironment();
         });
     }
 
-    private async void Rollback_Click(object sender, RoutedEventArgs e)
+    private async void Rollback_Click(object sender, RoutedEventArgs e) =>
+        await RunOpAsync("切回更新前环境", () =>
+        {
+            if (WheelService.TryRollback(Settings, Append)) SaveActiveEnvironment();
+            return Task.CompletedTask;
+        });
+
+    private static void SaveActiveEnvironment()
     {
-        if (_arch is not { } arch) return;
-        var snapshot = WheelService.SnapshotPath(Settings);
-        await RunOpAsync("回滚", async () =>
-            await WheelService.RollbackAsync(App.Services.Tasks, Settings, snapshot, arch, Append));
+        App.Services.Save();
+        App.Services.FlushSave();
     }
 
-    private async void InstallWheels_Click(object sender, RoutedEventArgs e)
-    {
-        if (_arch is not { } arch) return;
-        await RunOpAsync("安装专用轮子", () => WheelService.InstallSpecialWheelsAsync(App.Services.Tasks, Settings, arch, Append));
-    }
+    private async void ListRocmDevices_Click(object sender, RoutedEventArgs e) =>
+        await RunOpAsync("列出 ROCm GPU", async () =>
+            EnsureCommandSucceeded(await RocmRuntimeService.ListDevicesAsync(App.Services.Tasks, Settings, Append), "列出 ROCm GPU"));
 
     private async void SyncDeps_Click(object sender, RoutedEventArgs e)
     {
         await RunOpAsync("安装项目依赖", async () =>
         {
-            var changes = await WheelService.SyncRequirementsAsync(App.Services.Tasks, Settings, Append);
+            var changes = await WheelService.SyncRequirementsAsync(App.Services.Tasks, Settings, Append, _arch?.Arch);
             Append("变更包：");
             foreach (var c in changes) Append("  " + c);
         });
     }
 
-    // ---------- 二级页：通用 PyPI 包 ----------
-    // 二级页同时支持 Gallery 页头面包屑和标题栏返回。
-    private void ShowPackages(bool on)
+    // ---------- 二级页导航：共享 Gallery 面包屑和标题栏返回 ----------
+    private void ShowSubpage(FrameworkElement? panel, string title = "", string description = "")
     {
-        PackagesPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        MainScroll.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        PackagesPanel.Visibility = panel == PackagesPanel ? Visibility.Visible : Visibility.Collapsed;
+        SpecialWheelsPanel.Visibility = panel == SpecialWheelsPanel ? Visibility.Visible : Visibility.Collapsed;
+        MainScroll.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;
         var header = (MainWindow)App.Window;
-        if (on) header.ShowBreadcrumb("环境与更新", "通用 PyPI 包", () => ShowPackages(false));
+        if (panel is not null) header.ShowBreadcrumb("环境与更新", title, description, () => ShowSubpage(null));
         else header.HideBreadcrumb();
     }
 
+    // ---------- 二级页：通用 PyPI 包 ----------
     private async void PackagesOpen_Click(object sender, RoutedEventArgs e)
     {
-        ShowPackages(true);
+        ShowSubpage(PackagesPanel, "通用 PyPI 包", "查看已装列表、按包名 / 版本 / whl URL 安装与卸载");
         // 进入即刷新一次已装列表（前置不满足时按钮本就禁用）
         if (RefreshListButton.IsEnabled) await RefreshPackagesAsync();
     }
@@ -394,14 +395,14 @@ public sealed partial class EnvUpdatePage : Page
 
     // ---------- 行内操作（更新 / 卸载） ----------
 
-    /// <summary>行操作前置校验：空闲 + 有 .venv（与底部安装/卸载按钮同一约束）。</summary>
+    /// <summary>行操作前置校验：空闲且有当前虚拟环境（与底部安装/卸载按钮同一约束）。</summary>
     private bool RowOpsAllowed()
     {
         if (App.Services.State != LaunchState.Idle) return false;
         if (ToolLocator.FindUv(Settings) is null) return false;
-        if (!VenvService.VenvExists(Settings.ComfyUiDir))
+        if (!VenvService.IsVenvPython(Settings.PythonExe))
         {
-            PackageListHint.Text = "未创建 .venv，无法执行包操作。";
+            PackageListHint.Text = "当前虚拟环境未就绪，无法执行包操作。";
             PackageListHint.Visibility = Visibility.Visible;
             return false;
         }
@@ -450,7 +451,7 @@ public sealed partial class EnvUpdatePage : Page
         var ok = await UiHelpers.ConfirmAsync(
             XamlRoot,
             "卸载 PyPI 包",
-            $"将从当前 .venv 卸载「{row.Name} {row.Version}」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+            $"将从当前虚拟环境卸载「{row.Name} {row.Version}」。依赖它的组件可能因此无法运行，卸载不可撤销。",
             "卸载");
         if (!ok) return;
 
@@ -512,7 +513,7 @@ public sealed partial class EnvUpdatePage : Page
         var ok = await UiHelpers.ConfirmAsync(
             XamlRoot,
             "卸载 PyPI 包",
-            $"将从当前 .venv 卸载「{pkg}」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+            $"将从当前虚拟环境卸载「{pkg}」。依赖它的组件可能因此无法运行，卸载不可撤销。",
             "卸载");
         if (!ok) return;
 
@@ -531,13 +532,13 @@ public sealed partial class EnvUpdatePage : Page
         var dir = Settings.ComfyUiDir;
         var installed = RepoService.IsInstalled(dir);
         var local = RepoService.ReadLocalHash(dir);
-        var venv = VenvService.VenvExists(dir);
+        var venv = VenvService.IsVenvPython(Settings.PythonExe);
         ProjectStatusText.Text = installed
             ? $"已安装于 {dir}（本地版本 {RepoService.ShortHash(local)}）"
             : "未检测到 main.py，尚未安装";
         VenvStatusText.Text = venv
-            ? $"已就绪：{VenvService.VenvPython(dir)}"
-            : "未创建（所有轮子操作前需先创建 .venv）";
+            ? $"已就绪：{Settings.PythonExe}"
+            : "当前虚拟环境未就绪。请创建 .venv，或在主页选择现有环境。";
     }
 
     private void ApplyGuards()
@@ -546,7 +547,7 @@ public sealed partial class EnvUpdatePage : Page
         var hasGit = ToolLocator.FindGit(Settings) is not null;
         var hasUv = ToolLocator.FindUv(Settings) is not null;
         var installed = RepoService.IsInstalled(Settings.ComfyUiDir);
-        var venv = VenvService.VenvExists(Settings.ComfyUiDir);
+        var venv = VenvService.IsVenvPython(Settings.PythonExe);
         var arch = _arch;
 
         RedetectButton.IsEnabled = idle && _detectCts is null;
@@ -556,30 +557,20 @@ public sealed partial class EnvUpdatePage : Page
         CheckButton.IsEnabled = idle && hasGit && installed && !string.IsNullOrWhiteSpace(Settings.EnvUpdate.RepoUrl);
         PullButton.IsEnabled = idle && hasGit && installed;
         ForceButton.IsEnabled = idle && hasGit && installed;
-        CreateVenvButton.IsEnabled = idle && hasUv && installed;
-        OpenTerminalButton.IsEnabled = venv;
+        CreateVenvButton.IsEnabled = idle && hasUv && installed && !venv;
+        OpenTerminalButton.IsEnabled = idle && venv;
 
-        TorchUpdateButton.IsEnabled = idle && hasUv && venv && arch is { Known: true, IsAvailable: true };
-        RollbackButton.IsEnabled = idle && hasUv && venv && arch is not null && File.Exists(WheelService.SnapshotPath(Settings));
-        WheelsButton.IsEnabled = idle && hasUv && venv && arch is not null;
-        DepsButton.IsEnabled = idle && hasUv && venv && installed;
+        TorchUpdateButton.IsEnabled = idle && hasUv && venv && installed && arch is { Known: true, IsAvailable: true };
+        RollbackButton.IsEnabled = idle && WheelService.CanRollback(Settings);
+        ListRocmDevicesButton.IsEnabled = idle && venv;
+        ApplySpecialWheelGuards(idle, hasUv, venv);
+        DepsButton.IsEnabled = idle && hasUv && venv && installed && arch is not null;
         RefreshListButton.IsEnabled = idle && hasUv && venv;
         PkgInstallButton.IsEnabled = idle && hasUv && venv;
         PkgUninstallButton.IsEnabled = idle && hasUv && venv;
 
         if (idle && !venv) ConsoleHintText.Text = "提示：请先创建 .venv";
         else if (idle && arch is { Known: true, IsAvailable: false }) ConsoleHintText.Text = "当前架构暂无可用 torch 构建";
-    }
-
-    /// <summary>轮子清单来源提示：外部文件优先（可替换更新），解析失败回落内嵌时附上原因。</summary>
-    private static string DescribeWheelCatalog()
-    {
-        var catalog = WheelCatalog.Instance;
-        var source = catalog.FromExternalFile
-            ? "外部文件 wheel-catalog.json（编辑后重启生效）"
-            : "程序内置";
-        var text = $"轮子清单 v{catalog.Version}（{catalog.Updated}）· 来源：{source}";
-        return catalog.ExternalError is null ? text : $"{text} ⚠ 外部清单解析失败已回落内置：{catalog.ExternalError}";
     }
 
     private static string DescribeArch(ArchInfo arch)

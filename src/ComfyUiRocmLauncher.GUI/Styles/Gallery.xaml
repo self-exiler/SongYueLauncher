@@ -7,9 +7,9 @@
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
             <LinearGradientBrush x:Key="GalleryHeroBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Offset="0" Color="#DCEAF9" />
-                <GradientStop Offset="0.65" Color="#E5E3F5" />
-                <GradientStop Offset="1" Color="#F0E8F2" />
+                <GradientStop Offset="0" Color="#F4F8FD" />
+                <GradientStop Offset="0.65" Color="#EDF1FA" />
+                <GradientStop Offset="1" Color="#F5EEF7" />
             </LinearGradientBrush>
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="#6367AA" />
             <x:Double x:Key="GalleryArtworkOpacity">1</x:Double>
@@ -56,6 +56,25 @@
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
+    <Style x:Key="GalleryErrorTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+    </Style>
+
+    <Style x:Key="GalleryIdleDotStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="GallerySuccessDotStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+    </Style>
+    <Style x:Key="GalleryCautionDotStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource SystemFillColorCautionBrush}" />
+    </Style>
+    <Style x:Key="GalleryCriticalDotStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+    </Style>
+    <Style x:Key="GalleryBusyDotStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
 
     <!-- ControlExample surface: header outside the sample, base fill, 1 DIP stroke and overlay radius. -->
     <Style x:Key="GalleryCardStyle" TargetType="Border">
@@ -88,8 +107,8 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="16" />
-        <Setter Property="Background" Value="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
         <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
     </Style>
     <Style x:Key="GalleryExpanderStyle" TargetType="Expander">
@@ -106,7 +125,4 @@
         <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
     </Style>
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas</FontFamily>
-    <!-- ANSI colours are designed for a dark terminal in both app themes. -->
-    <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
-    <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
 </ResourceDictionary>

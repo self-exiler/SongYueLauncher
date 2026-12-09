@@ -2,8 +2,8 @@
 
 | 项目     | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 文档版本 | v3.5                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 日期     | 2026-11-12                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 文档版本 | v3.8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 日期     | 2026-12-08                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 变更说明 | v3.5：**AI 智能分析改为直连自购 OpenAI 兼容 API（FR-5.6 / 5.8 / 5.9 / 5.12 / 5.13）**——opencode 免费模型第三方不可调用，彻底移除 opencode 集成层：① 删除 `OpenCodeLocator`、`CommandRunner`（ICommandRunner/ProcessCommandRunner）、`AgentWorkspace`（临时 opencode.json）、`ModelListParser`（api model.list 契约）、`RunEventParser`（NDJSON）与 `OpenCodeOptions`；`AiDiagnosticsClient` 重写为 `HttpClient` 客户端（`GET /v1/models`、`POST /v1/chat/completions` SSE 流式、Bearer 鉴权、4xx/5xx 分支、非流式 JSON 兜底），新增 `AiApiOptions` 与 `AiDiagnostics.Tools` function calling 工具循环（webfetch + 可配置 SearXNG 兼容 websearch，轮次上限 2、上游 400 自动降级、SSRF 防护）。② `AppConfig` 新增 `aiApi` 节点，API Key / 搜索 Key 用 Windows DPAPI（CurrentUser 作用域）加密后 Base64 落盘，明文只在内存 `AiApiOptions` 中存在；`Func<AiApiOptions>` 每次调用取最新配置，保存即生效，无需重启。③ GUI 入口不再做 CLI 定位与安装引导，未配置时照常打开分析窗口、状态栏引导；顶部模型卡「刷新模型」按钮改为「API 设置」配置页（FR-5.13，含「测试连接」）。④ `ComfyUiDiagnosis.Agent.SystemPrompt` 联网权限描述改为工具调用；`ProcessRunner`/`CommandLine`/`AnsiStripper` 与错误日志三类扫描分组（FR-5.7/5.10/5.11）全部保留，Core 的既有复用不受影响。⑤ 单测由内存命令桩改为 `HttpMessageHandler` 桩，覆盖 SSE 分片、工具循环、鉴权头与错误分支。决策依据：需求评审四问（API 形态=OpenAI 兼容 /v1/models；凭据=DPAPI 加密落盘；联网查证=自建 function calling 工具循环；配置入口=模型卡按钮改造）。v3.4：**AI 智能分析回退为本机 opencode CLI（FR-5.6 / 5.8 / 5.9 / 5.12）**——移除 dsh-our-free-model 网关依赖（上游免费车道不稳定）：① 删除 `AiGatewayService`、`AiGatewayEntry` 引导页、`GatewayOptions`、`AiDiagnostics.Tools` 工具循环与 config 的 `aiGatewayPort`/`aiGatewayApiKey`，启动器不再安装/拉起/探活/回收任何 AI 服务进程，`ToolLocator.FindNode` 一并清理；② `AiDiagnostics` 恢复 CLI 传输层：`OpenCodeLocator` 定位本机 exe、`api model.list` 列模型（常驻后台服务 + 空清单重试规避 provider 异步装载竞态）、`run --standalone --format json` 单次分析（临时 agent 配置 + stdin 传长 prompt + NDJSON 逐行分流）；③ 联网查证交回 opencode 原生 `websearch`/`webfetch` 权限矩阵（`*`/`read` 恒 deny），客户端 function calling 工具循环删除；④ GUI 入口改为「未检测到 opencode → 复制 `npm i -g @opencode/cli` 安装命令」，模型/凭据完全由用户本机 opencode 配置决定；UI、错误日志三类扫描与指纹归并（FR-5.7/5.10/5.11）、领域画像、插件管理与抽屉等既有改进全部保留。单测改为内存命令桩（AiDiagnostics 50 / Core 220 全绿，解决方案 compile 0 错误）。v3.3：**任务输出抽屉体验收收尾（FR-5.1 / FR-9.6）**——① 抽屉左缘新增 8px 拖拽条（悬停显细条，光标 SizeWestEast），宽度以**占宿主宽度的比例**落盘（`taskDrawerWidthRatio` 默认 0.36，下限 320 DIP / 上限 85% 宿主宽，窄于 520 DIP 工具条转纵向），窗口缩放与下次启动按比例还原；实现注记：`Border` 已密封不可派生，拖拽条基类用 `ContentControl`（其默认模板不渲染 `Background`，命中面须由内部 `Grid Background="Transparent"` 承担，且内容对齐要显式 Stretch）。② **托盘图标改为常驻**：启动即注册、恢复窗口后不再移除，仅进程退出时注销；收起动作静默（去掉首次气泡提示与 `ShowBalloon` 链路），`TaskbarCreated` 重注册路径不变。真机验证（1920×1080 @125%）：拖拽/极值收敛/关闭重开/重启还原/窗口缩放五组通过；托盘图标在窗口可见、最小化收起、恢复三态均注册（`Shell_NotifyIconGetRect` hr=0），退出后注销。v3.2：**插件管理方案 C（FR-10.3~10.5 更新检测与批量操作）**——Core 新增 `PluginUpdateService`：`git ls-remote` 只问不下载、4 路并发、结果按路径缓存 5 分钟，`GIT_TERMINAL_PROMPT=0`/`GCM_INTERACTIVE=never` 禁掉会永久挂住 GUI 的凭据弹窗，`http.lowSpeedLimit/Time` 让死地址自裁；**检测与更新一律先剥掉 GitHub 镜像前缀**（真机实测 gh-proxy 不服务 info/refs，走镜像必卡到超时，直连毫秒级返回）；更新改为显式带地址 fetch 到临时 ref 再 `merge --ff-only`（本地改过/分叉时 git 自己拒绝），确认弹窗第二钮提供 `reset --hard` 强制覆盖；更新后按 requirements.txt 内容指纹决定是否自动重装依赖；克隆经镜像装完把 origin 还原为真实地址（否则后续检测更新全卡死）。PluginsPage 增加工具栏第二行（检测更新 / 批量更新 / 多选）、「可更新」徽章与单行更新按钮、多选复选框列与底部批量动作条（启用/禁用/卸载所选）。真机集成验证：9 插件 / 8 git 候选 / 0 失败并检出 1 个真实可更新（临时测试跑完已删）。**遗留**：工具栏第二行三个按钮用脚本合成点击不响应（同卡第一行「刷新」有效），Core 已验证、界面待你手点确认，详见交接文档 §2。v3.1：**插件管理方案 B（FR-10.2 安装）**——Core 新增 `PluginInstallService`：粘贴仓库地址即装（末段取目录名并净化，保证落点必在 custom_nodes 内）、clone 三级降级（浅克隆→完整→关 sslVerify，全程 GIT_LFS_SKIP_SMUDGE=1）、GitHub 镜像前缀只对 github.com 生效、有 requirements.txt 走 uv pip install -r（PyPI 镜像）否则跑 install.py、克隆后非插件结构只警告不拦、失败清残留并逐行输出原因；PluginsPage 增加「安装新插件」卡（地址框 + 自动装依赖开关）与定高 160px 任务输出区（自动滚动/清空/收起/取消），占用全局单任务槽。**真机跑出一个严重缺陷并修复**：插件在外置数据盘（E:）而备份目录在系统盘（C:）时 `Directory.Move` 抛 "must have identical roots"，且旧实现的 `Directory.Delete(recursive)` 遇到 git 只读对象会把源目录删成半损残骸——卸载改为容器目录 + 跨卷「先复制后删源」，新增 `PathHelpers.DeleteDirectoryTree`（解只读、遇 reparse point 只删链接本身不跟随），`TryDeleteDirectory` 一并改用它；散 `.py` 插件的备份改为容器目录承载（否则只枚举目录的备份列表会漏掉它）。新增 27 个单测（解析/净化/镜像/容器/只读删除），Core 共 208 个。v3.0：新增 **§4.9 插件管理页（FR-10，方案 A）**——导航第三项「插件管理」（拼图图标），Core 新增 `PluginService`：扫描 custom_nodes（口径与上游 `nodes.py load_custom_nodes` 逐条对齐：子目录 + 散 `.py`、跳过 `__pycache__` 与非 .py 散文件、`.disabled` 计禁用、同名遮蔽项不显示），插件根目录经 `ComfyDirResolver` 解析故 base-directory 外置后自动跟随；分支/commit/仓库地址直读 `.git` 内 HEAD、松散 ref（回落 packed-refs）与 config，不起子进程；启用/禁用=目录改名加减 `.disabled`（ComfyUI 官方约定，不写配置）；卸载=整体移入 `%APPDATA%\...\plugin_backup\时间戳_名称`，页面底部「卸载备份」可逐项恢复（同名冲突以 `_restoredN` 落回，绝不覆盖）；顶部计数 + 按名称/仓库地址搜索 + 刷新 + 打开插件目录，禁用项排末尾并打「已禁用」徽章，含 requirements.txt 打「含依赖清单」徽章；全部写操作仅 Idle 放行（改名/移动会撞运行中的文件锁），卸载与恢复前确认弹窗。配 8 个单元测试。方案 B（URL 安装 + 自动装依赖）与 C（ls-remote 更新检测 + 批量操作）按用户确认的顺序后续实施。另修正 FR-9.5 实现描述（早已改用 `OverlappedPresenter.PreferredMinimumWidth/Height`，非 WM_GETMINMAXINFO 子类化）。v2.9：三项调整——① **目录外置纯参数化**（FR-1.5 重写）：删除 `DirLinkService` 与 junction 检测/创建/还原/内容迁移全部链路（含 10 个单测），「目录外置（启动参数）」卡只维护 `base-directory` 参数（文本框 + 浏览 + 清除 + 生效回显），不做任何文件系统操作，数据目录解析交给上游 ComfyUI；§5.1 移除 `externalDirLinks` 示例（该字段从未实现）。② **启动恒为主页**（FR-9.3 改版）：不记忆上次页面，`lastPage` 字段作废（残留字段自动忽略）；实现注记：构造期给 NavigationView.SelectedItem 赋值不保证触发 SelectionChanged（ItemsRepeater 未就绪），启动导航显式调用 NavigateToTag。③ 标题栏曾试验左对齐「图标+应用名」自定义布局（对齐 Windows 设置），用户反馈不如原样式，**同日回退**为默认 TitleBar（居中图标+标题）——保持现状不再改。试验记录：TitleBar 自定义内容引用不存在的主题资源（如 `CaptionFontSize`，UWP 遗留键，WinUI 无此资源）会以 combase 异常静默崩溃（退出码 0x802b000a，无托管堆栈）。v2.8：目录外置链接与启动参数目录组联动（FR-1.5 / FR-2.1）——① 外置改为**单次操作**：「选择目录并外置…」挑一个外部数据根，models 与 output 一并迁移并建立 junction（目标 `<数据根>\<目录名>`），全部成功后自动**启用启动参数 `--base-directory`=`<数据根>`**（中途失败不留「参数已外置、目录没链」半态；覆盖旧值前在确认弹窗中警示）；「全部还原」解除两目录链接并搬回内容，每还原一个即检查 `--base-directory`——仍指向该数据根则清除，用户手动改过则保留；卡内新增参数状态行回显 `--base-directory` 当前取值。② 启动参数「目录」分组控件升级：新增 `folderPath` 类型（文本框 + 「浏览…」目录选择器，覆盖 base/output/temp/input/user/models-directory 六个目录参数）与 `filePathList` 类型（多行文件路径 + 「添加文件…」选择器，覆盖 `--extra-model-paths-config`；取代已无消费者的 `repeatableStringList`，ArgsBuilder 传参语义不变）。v2.7：安装体积缩减——发行形态改为「瘦身 Bundle（默认）+ 自包含 MSI（-Full 备选）」双轨——① 体积实测（R2R 均启用）：自包含发布产物 267MB（MSI 78MB）→ 框架依赖发布产物 60MB（MSI 高压缩 13.3MB、Bundle 14MB）；② 默认产物为 WiX v5 Burn Bundle（Bundle.wxs，Bundle UpgradeCode 与 MSI 分离，旧版自包含 MSI 经 MsiPackage 内部 MajorUpgrade 被替换升级，ARP 仅显示 Bundle 一条）：.NET Desktop Runtime 10 以「钉住版共享目录 FileSearch」检测（注册表键本机实测不可靠），缺失时安装期自动下载；Windows App Runtime 1.8 无可靠检测锚点（MSIX 不出注册表、WindowsApps 目录 ACL 拒绝枚举），始终幂等运行官方安装器（已装时秒退）；③ 运行时兜底链：检测漏网时，.NET 由 apphost 自带引导对话框、WASDK 由 Bootstrap 自动初始化的系统级引导对话框接手；④ build.ps1 构建期下载依赖到 installer/cache并计算 SHA1/大小注入 ExePackagePayload（v5 中 RemotePayload 已并入该元素；bal 命名空间为 schemas/v4/wxs/bal；wix 升级 5.0.2 并钉住同版本 util/bootstrapperApplications 扩展）；⑤ CI 同步升级 wix 5.0.2，Release 产物改为 exe+msi 双文件；⑥ MUI 语言目录裁剪目标扩展到 PublishDir（此前只裁 OutDir，-Full MSI 内残留 88 个语言目录）。v2.6：新增 **FR-1.5 目录外置链接**——主页快捷目录区新增「目录外置链接」卡：把 `<ComfyUI目录>\models` / `output` 建立为指向整合包外数据目录的 NTFS junction（`mklink /J`，无特权要求），现有内容先迁往外部（同盘整目录改名瞬时完成；跨盘 `robocopy /E /MOVE /R:1 /W:1`，被占用文件快速跳过），数据从此存放在整合包之外，删除/重装整合包不会带走模型与输出；支持还原（删联接、内容搬回普通目录）；状态以文件系统为真相（已外置/未链接/目录不存在/链接失效）；操作占用全局任务槽（BusyEnv 期间禁启动），运行中/任务中禁入，操作前确认弹窗说明迁移语义；config.json 新增 `externalDirLinks` 字段（§5.1）；Core 新增 `DirLinkService` 并配 10 个单元测试。v2.5：AI 网关首次安装改为浏览器手动下载（FR-5.6）——内置下载在慢镜像下必然撞 5 分钟总超时，且超时与用户取消不可区分，实测表现为「进度窗无声关闭、再次点击从头重新下载」；本版删除全部内置下载代码（多通道重试/超时/进度上报一并移除），改为引导弹窗自动把源码包下载链接（配置镜像优先，其次清单镜像与 GitHub 直连）弹到默认浏览器，文字引导用户把 zip 放入安装目录（弹窗内可一键打开目录），点「我已放置好，继续」后启动器本地解压安装（zip slip 防护、校验 cli 入口、成功后清理 zip；也接受用户自行解压后放入仓库文件夹）。v2.4：轮子清单改为外部文件优先（FR-8.6）——wheel-catalog.json 除编译期内嵌副本外，同时以 Content 形式复制到 exe 同目录；加载顺序为「外部 wheel-catalog.json → 内嵌资源」，外部文件缺失或解析失败时回落内嵌并在环境与更新页提示原因，替换该文件即可更新清单而无需重新发版；「作者专用轮子」卡的版本行改显清单来源（外部文件 / 程序内置 / 回落警告）。v2.3：专用轮子清单 v3，以整合包 install.bat 为权威来源对齐（FR-8.6）——① bitsandbytes 权威源为 0xDELUXA/bitsandbytes_win_rocm（latest 即作者钉的 0.50.2.dev0，win_amd64_all 通用轮，install.bat 对所有支持架构无条件安装），替换 v2.2 误引的 sunxfancy 仓库并撤销架构白名单；② FlashAttention 回归：权威源 0xDELUXA/flash-attention，钉死 tag v2.8.4_win-rocm（该仓库 latest 是 v3.0.0 且无 aiter，作者未采用；flash_attn-2.8.4 为 py3 通用纯轮，走 aiter triton 后端），可选；③ amd_aiter 回归：同一 release 内的 Windows 轮 amd_aiter-0.0.0，是 flash-attn 的后端依赖，可选；④ WheelArchRule 新增 Tag 字段（钉死 release 走 /releases/tags/{tag} 解析），WheelService 相应支持；⑤ v2.2 的 SelectReleaseAsset 无回退、404 降级跳过、无命中架构提示等加固全部保留。v2.2：专用轮子清单 v2 与 release 解析加固（FR-8.6，修复「安装专用轮子」404 报错）——① 清单中 0xDELUXE/bitsandbytes 与 patientx/flash-attention-rocm 已被上游删除（releases/latest 返回 404）：bitsandbytes 换为现役 sunxfancy/bitsandbytes-0.49.2.rocm72（py3-none-win_amd64 通用轮，ROCm 7.2 构建），且仅对 bitsandbytes ROCm 官方支持架构（gfx90a/942/1100/1101/1102/1200/1201）启用——RDNA1/2 装上也无法用，导入失败还会拖垮无条件 import 它的节点；FlashAttention 全 GitHub 无 Windows ROCm 轮（gfx1201 仓库无 release、gfx1200 仓库只发 Linux 轮），条目移除待上游恢复后随发版加回；ROCm/aiter 仅发 manylinux 轮，条目移除。② WheelService.SelectReleaseAsset 行为修正：指定 assetMatch 未命中时返回 null 而不是退回 release 中任意 whl（防止把 Linux 轮丢给 uv）；③ 404 降级为「[跳过] 上游仓库无可用 release（可能已下架）」而非原始 HTTP 异常文本；清单条目在当前架构无任何规则命中时输出「[跳过] 当前架构（xxx）无可用构建」。v2.1：UI 与 Windows 11 设置风格统一（外观重构，功能契约不变）——① 引入 `CommunityToolkit.WinUI.Controls.SettingsControls` 8.2：主页/环境变量页的行卡迁移到 **SettingsCard**（Header / Description / HeaderIcon 三段式，主页关键行带 Fluent 图标列），「通用 PyPI 包」二级页入口卡改 `IsClickEnabled` 整卡可点（自带悬停/按压视觉与右侧 chevron，取代「透明按钮套卡片」自绘）；② 启动参数页分组外壳换 **SettingsExpander**（自带展开动画 / chevron / 悬停），行改「平底行 + 行间分隔线」避免卡中卡，行构建由「首次展开懒建」改为页面载入后逐组让出 UI 线程的渐进构建（SettingsExpander 无 Expanding 事件，展开后再建会闪空内容）；搜索过滤时行与分隔线可见性成对同步；③ 度量令牌统一：新增 `SettingsCardSpacing`（同组相邻卡间距 2，Windows 设置近贴排布）与 `SettingsHeaderPadding`，输入控件宽度统一 `SettingsFieldMinWidth/MaxWidth`（320–480，含搜索框/仓库地址/包名输入），状态徽章圆角 8→12（全圆 pill），AI 分组徽章字号 11→12，空闲状态点改 `TextFillColorSecondaryBrush`（disabled 刷子语义是「控件禁用」），导航「启动参数」图标由 Setting 齿轮改 CommandPrompt（避免与系统设置语义混淆）；④ **新增 FR-9.5 窗口最小尺寸**（主窗口 640×480 / AI 分析窗口 760×560，Win32 `WM_GETMINMAXINFO` 子类化）。实现注记：SettingsCard 的图标属性是 `HeaderIcon`（写成 `Icon` 会触发 WinUI 1.8 XamlCompiler Pass1 静默崩溃 exit 1 无诊断，与此前 Labs MarkdownTextBlock 的 `TextWrapping` 同类坑）；SettingsExpander 只有 `Expanded/Collapsed` 事件且不可在代码中设置 ItemsPanel（WinUI 无 `FrameworkElementFactory`）。v2.0：AI 智能分析去 opencode 化（网关化）+ 错误日志三类化分组 + 联网查证客户端自实现（方案依据 `docs/变更方案-AI诊断网关化与错误日志展示优化.md`）——① **FR-5.6** 入口检测从「定位 opencode CLI」改为「Our Free Model 本地网关就绪检查」：不安装 dsh，首次使用时引导下载上游 tag 源码 zip（钉 v2.5.9，独立服务运行时零依赖）解压至 `<安装目录>\tools\our-free-model\`，经本机 Node.js（^22.19/≥24，新增 `ToolLocator.FindNode`）拉起 `packages/standalone/cli.mjs`（端口取 config 新增字段 `aiGatewayPort` 默认 18900，数据目录 `%APPDATA%\ComfyUI ROCm Launcher\our-free-model`），`/health` 就绪后自动读取网关 settings.json 的 forwardKey 回填 config 新增字段 `aiGatewayApiKey`；缺 Node 引导 `winget install OpenJS.NodeJS.LTS`；下载适用 GitHub 镜像前缀；启动器退出回收服务进程。② **FR-5.7** 错误材料三类化（解释器 / error / warning，显式 WARNING 前缀优先于 ERROR 子串）并按优先级装填字节预算。③ **FR-5.11（新增）** 指纹归并分组视图替代可编辑预览框。④ **FR-5.8** 模型列举改 `GET /v1/models`。⑤ **FR-5.9** 分析请求改 `POST /v1/chat/completions`（SSE 流式），删除临时 agent 配置与 NDJSON 解析。⑥ **FR-5.12（新增）** 联网查证恢复为客户端 function calling 工具循环（webfetch + 域特化 websearch，轮次上限 2，上游 400 自动降级）。⑦ §6 外部接口 `opencode` 行替换为 Our Free Model 本地网关。AiDiagnostics 库重写为 OpenAI 兼容 HTTP 客户端（`AnsiStripper`/`ProcessRunner`/`CommandLine` 保留供 Core 复用）。v1.20：「安装项目依赖」扩为三清单（FR-8.6）——依序安装 requirements.txt、manager_requirements.txt、agent_requirements.txt（缺失的可选清单跳过，全部过滤 torch 系、各自派生 `<源名>_filtered.txt` 过滤件，兼容 updater.bat 命名）。v1.19：初次部署链路入口澄清（FR-8.6）——「作者专用轮子与项目依赖」混合卡拆为「项目通用依赖（requirements.txt）」与「作者专用轮子」两张卡，按 install.bat 部署顺序排列（venv → torch → **安装项目依赖** → 专用轮子）；按钮「同步项目依赖」改名「安装项目依赖」（用户反馈初次装完专用轮子后找不到装通用 whl 包的入口），卡内说明写明「装完 torch 后执行本步」。v1.18：环境与更新页两处调整——① **任务输出区定高 200px + 垂直滚动条**（FR-8.1：原行高 Auto 随输出无限撑高，滚动条形同虚设）；② **通用 PyPI 包改为页内二级页**（FR-8.7）：主页面只留 drill-in 入口卡，列表与安装/卸载移入二级页（页顶面包屑「环境与更新 › 通用 PyPI 包」，点父级段返回，Windows 11 设置风格），任务控制台跨页保持可见，离开页面自动退回主视图。v1.17：GUI 精简——① **移除「启动后自动打开浏览器」开关**（FR-4.1/FR-4.3）：启动器就绪后不再代开浏览器，自动打开只由 ComfyUI `--auto-launch` 参数决定（启动参数页唯一入口），主页「打开浏览器」手动按钮保留；`autoOpenBrowser` 配置字段作废（旧 config.json 中残留字段反序列化自动忽略）；② **模板行去掉选中摘要注解**（FR-7.1 不再展示「N 个环境变量 / M 个启动参数」，只在应用/另存/删除后显示一行操作反馈）；③ **移除「复制脚本内容」按钮**（FR-7.6 只保留导出 .ps1 文件）。v1.16：GUI 布局优化——① **撤销配置管理页**（ConfigPage 删除）：GPU 架构模板（FR-7.1~7.5）与导出启动脚本两按钮（FR-7.6）并入主页「启动控制」卡片，导航变为 主页→环境与更新→启动参数→环境变量→日志（旧配置里 LastPage=ConfigPage 自动回退主页）；② **页头右上角移除版本文字**，仅留运行状态徽章（版本显示仍见主页状态卡片，FR-1.3 不变）；③ **AI 分析窗口**内容与窗口边缘补内边距（间隙打在根 Grid Padding 上——UserControl 的 Padding 不经 WinUI 默认模板生效）。v1.15：第三轮代码审查整改——① **停止序列**：核对官方路由文档与上游 `server.py` 后确认 ComfyUI 没有 `/shutdown` 端点，删除优雅停止请求与等待窗口，停止即强杀进程树（最多等 3 秒收尾）；② **版本显示**：git 检出每次读取本地 HEAD（不再只在 hash 文件缺失时），外部 `git pull` 后不会显示过期版本；并发刷新共用一次查询，git 缺失/失败降级并只记一次警告；③ **FR-8.9**：user 目录解析补上 `--base-directory`（优先级 `--user-directory` → `--base-directory/user` → `<ComfyUI目录>/user`）；④ **AI 分析**：权限矩阵把 `read` 改为 `deny`（日志是不可信文本，防止提示注入读取本机文件），联网次数统一为最多 1 次，行为规则只保留在系统提示词，短指令移入 `ComfyUiDiagnosis`；`RunEventParser` 丢弃截断的 JSON 行，避免污染回答正文；AI 窗口随主窗口关闭；⑤ **检查更新**结果不再被 `RefreshStatus` 覆盖；⑥ **GPU 映射**：RX 5700/5600 XT → gfx1010、RX 5500/5300 → gfx1012、RX 500 系（Polaris）→ gfx803 且标记不可用、RX Vega → gfx900（原误 gfx908）。v1.14：三处缺陷整改 + AI 弹窗按原型 v2 重构——① **FR-1.3 版本显示**补全检测链：`.last_update_hash` 缺失时读 `comfyui_version.py` 的 `__version__`（显示 `v<版本>`），git 检出目录后台补查 `git rev-parse HEAD` 并回填 hash 文件（自愈）；② **FR-4.2 停止序列重写**：废弃 AttachConsole + CTRL_BREAK（实测信号异步派发晚于保护窗口撤销，会把启动器自身打死，日志停在「发送 CTRL_BREAK」即为征兆），改为 `POST <服务地址>/shutdown` 优雅停止、5 秒未退出转进程树强杀、请求未生效直接强杀；`ProcessService` 删除全部 console P/Invoke；③ **AI 智能分析弹窗**按 `docs/prototypes/ai-analysis-dialog-v2.html` 重构为自包含 UserControl（顶部模型栏 / 左日志右回答两栏 / 竖排按钮列 / 底部状态栏圆点），移除「原文」切换，进度事件只进底部状态栏（回答区只放正文），宿主改为独立窗口 `AiAnalysisWindow`（标题栏 X 关闭，取代底部「关闭」按钮行）。v1.13：新增 **FR-8.9 ComfyUI-Manager 数据通道镜像接管**——Core 新增 `ComfyManagerChannelService`，在每次启动前把 `channels.list` / `config.ini` 里指向 `raw.githubusercontent.com/ltdrdata/ComfyUI-Manager` 的通道改写为所选 GitHub 镜像前缀、直连时还原（幂等、首次改写留 `.launcher.bak`、`config.ini` 不新建、失败只告警不阻断）；三分法作用域相应扩为「git clone + GitHub release 轮子 + Manager 数据通道」，界面镜像说明同步文案。依据 `docs/评估-ComfyUI-Manager通道镜像接管.md`（采纳方案 A，未采纳 §6.1 里「凭 folder_paths.py 推断目录并预创建」的做法——只在已存在的 Manager 目录内改写）。v1.12：AI 智能诊断链路拆分为可复用类库——新增 `src/AiDiagnostics`（net10.0、零 UI：opencode 定位/调用、agent 配置运行时生成、NDJSON 解析、进程执行、日志扫描、提示词模板）与 `test/AiDiagnostics.Test`；Core 新增 `Ai/` 领域画像（`ComfyUiDiagnosis`）与门面 `ComfyUiAiService`，日志扫描与命令行引用改为委托，删除随程序发布的 agent 资产与 `build.ps1` 对应断言。依赖方向变为 `GUI → Core → AiDiagnostics`，库内不得出现业务域文案。（实现期精简：`AiDiagnosticsOptions`、`AiPermissions` 与 `AiRequest.TimeoutMs` 等从未被赋过非默认值的可配置面已收成库内常量，`AiAgentProfile` 只留 `Id`/`SystemPrompt`/`Description`。）v1.11：模型列举（FR-5.8）改回默认常驻后台服务并加空列表重试——`--standalone` 为单次查询新建私有服务，provider 目录在插件异步装载完成前不可见，冷启动时 `model.list` 恒为空（GUI 界面模型来自已装载完成的常驻服务，不受影响）；`run`（FR-5.9）保留 `--standalone`（其启动流程会等待 provider 就绪，实测请求可正常到达上游）。v1.10：修复日志页 AI 智能诊断的 OpenCode v2 集成——诊断与模型列举均使用独立服务（`--standalone`），通过 `OPENCODE_CONFIG` 显式指向临时 agent 配置并校正 `PWD`，避免复用后台服务/父进程环境导致自定义 agent 丢失；子进程 stdin 写入、等待与输出冲刷纳入同一超时/取消语义，防止 GUI 长时间无响应。v1.8：代码审查整改（依据《SongYueLauncher 代码审查报告》，commit 8dd90cd）——**删除 MSIX 打包路径**（`Package.appxmanifest`、8 张磁贴/商店图、`Microsoft.Windows.SDK.BuildTools.WinApp` 包、Package launch profile 与 csproj 相关片段），只保留「免打包自包含 + MSI」一条链路；删除重构残留死代码（`bat 默认`徽章与周边字段、无 UI 的 `CustomWheels`、只写不读的 JSON 版本字段、无数据可达的分支等）；收敛重复实现（ANSI 色刷、内嵌 JSON 加载器、命令行引用、工具路径解析、状态机、日志行数上限等）。运行行为与功能契约不变，除「应用 bat 默认参数」与「自定义轮子」两项功能按决策正式移除（GUI 早已无入口）。v1.7：配置管理页移至导航第三（主页→环境与更新→配置管理→启动参数→环境变量→日志）；启动参数页移除「bat 默认参数」「恢复默认（全不启用）」两个按钮（保留搜索 / 命令预览 / 结构化参数）；工具链状态行改为版本+路径分行并省略号裁剪，避免长路径溢出。v1.6：复审修正——torch 更新改为「先下载验证后卸载 + 尽力回滚」（AMD nightly 旧版本可能下架，快照语义降级）；ComfyUI 项目更新按目录形态双策略（git 检出→pull --ff-only，非检出→clone+robocopy）；导航顺序再调整为 主页→环境与更新→启动参数→环境变量→配置管理→日志；wheel-catalog 仅随软件发版更新；修复 FR-8.5「刷新主页版本显示」错误。v1.5：新增 §4.7 环境与更新页（FR-8），重建 v1.3 移除的环境安装/更新能力：Python 环境（uv 建 .venv，钉死 3.12）、镜像三分法、工具链检查（winget + UAC）、核心仓库安装/更新（仓库地址用户指定）、torch nightly 快照回滚、专用轮子内置清单 + 自定义、项目依赖同步、通用 PyPI 包管理；恢复 BusyEnv 状态与全局单任务互斥；作废「启动器不做网络访问」约束（NFR-4 修订）。v1.4：新增 §4.6 配置管理页（FR-7）集中 GPU 模板选择/应用（全量替换语义）/另存与删除自定义模板；ArgsPage 与 EnvVarsPage 移除模板入口，config.json 增加`customTemplates`。v1.3：移除 FR-6 环境管理（ROCm/PyTorch 更新、依赖安装页）与 FR-4.1 启动前追踪包同步，删除 BusyEnv 状态与 UpdateService/RequirementsFilter/GpuInfoService.DetectArch，功能待重建（v1.5 已重建）。v1.2：移除 FR-6.3 程序更新（上游 patientx-cfz/comfyui-rocm 仓库已删除，整合包不再 git 自更新）。v1.1：新增 3.3 解决方案结构（GUI / Core / Core.Test 三项目划分与依赖约束）；参数清单与 GPU 模板定为 Core 内嵌资源（EmbeddedResource） |
 | 状态     | 已评审（v1.5 经 grill-me 三轮需求评审收敛，决策见`docs/需求变更记录.md`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 应用名称 | ComfyUI ROCm Launcher（暂定）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -11,6 +11,10 @@
 | 参考依据 | `docs/功能参考脚本/`（comfyui-rocm.bat、install.bat、comfyui-rocm-updater.bat、rocm-pytorch-package-updater.bat）、ComfyUI 上游 `comfy/cli_args.py`（`docs/cli_args_upstream.py`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ---
+
+**v3.8（2026-12-08）**：轮子编辑对话框加宽并随窗口收窄（FR-8.6）；设置区分 ComfyUI 缓存与启动器 AppData 清理，浅色界面按 WinUI Gallery 调整（FR-9.4 / FR-11）；纯开关互斥组改为下拉（FR-2.1）。
+
+**v3.7（2026-12-08）**：作者专用轮子移入可编辑的二级页，支持按 GPU 架构配置来源、批量安装与更新（FR-8.6）；新增设置页，集中语言、主题与缓存清理（FR-11）。
 
 ## 1. 引言
 
@@ -20,7 +24,7 @@
 
 ### 1.2 范围
 
-- **包含**：启动/停止 ComfyUI、启动参数配置、环境变量配置、GPU 架构模板与自定义模板管理（主页启动控制区）、实时日志、环境与更新页（工具链检查与安装、Python 虚拟环境创建、ComfyUI 项目安装与更新、torch nightly / 专用轮子 / 项目依赖 / 通用 PyPI 包管理）。
+- **包含**：启动/停止 ComfyUI、启动参数配置、环境变量配置、GPU 架构模板与自定义模板管理（主页启动控制区）、实时日志、环境与更新页（工具链检查与安装、Python 虚拟环境创建、ComfyUI 项目安装与更新、torch nightly / 专用轮子 / 项目依赖 / 通用 PyPI 包管理）、设置页（语言、主题、缓存清理）。
 - **不包含**：NVIDIA/DirectML/CPU 等其他后端的支持、custom_nodes 的安装与更新管理（由 ComfyUI-Manager 或用户自行处理）、第三方模型/权重的下载管理。
 
 ### 1.3 定义
@@ -58,11 +62,11 @@
 
 ```
 Idle ──启动──▶ Starting ──就绪/超时──▶ Running ──停止──▶ Stopping ──退出──▶ Idle
-Idle ──环境任务──▶ BusyEnv ──完成/取消/失败──▶ Idle
+Idle ──环境任务或缓存清理──▶ BusyEnv ──完成/取消/失败──▶ Idle
 ```
 
 - `Running / Starting / Stopping` 期间：禁用启动按钮（仅可停止），并禁用环境与更新页全部操作。
-- `BusyEnv` 期间：禁用「启动 ComfyUI」与主页启动控制区的模板应用/另存；同一时间仅允许一个安装/更新任务（不排队、不并行）。
+- `BusyEnv` 期间：禁用「启动 ComfyUI」与主页启动控制区的模板应用/另存；安装、更新与缓存清理共用单任务槽（不排队、不并行）。
 - 应用退出时若 ComfyUI 仍在运行，提示并执行停止流程；退出时若有环境任务运行，提示并终止子进程。
 
 ---
@@ -75,8 +79,11 @@ Idle ──环境任务──▶ BusyEnv ──完成/取消/失败──▶ Idl
 Views (WinUI 3 XAML)
  ├─ HomePage          主页
  ├─ EnvUpdatePage     环境与更新（工具链检查 / ComfyUI 项目 / Python 轮子 三标签）
+ │  ├─ 作者专用轮子  安装来源管理与批量安装、更新
+ │  └─ 通用 PyPI 包  已装包列表、安装与卸载
  ├─ ArgsPage          启动参数
  ├─ EnvVarsPage       环境变量（可并入 ArgsPage 为两个 Tab，实现时定）
+ ├─ SettingsPage      设置（语言 / 主题 / 软件缓存）
  └─ OutputDrawer      任务输出抽屉（全局 UserControl，覆盖式右滑，非 Page）
 ViewModels (MVVM, CommunityToolkit.Mvvm)
 Services
@@ -90,7 +97,8 @@ Services
  ├─ ToolchainService   git / uv / winget 检测；winget 安装（UAC 提权子进程）；uv 用户级安装
  ├─ RepoService        核心仓库 ls-remote 检查 / shallow clone / robocopy 热更新（GitHub 镜像适用）
   ├─ VenvService        uv venv --python 3.12 创建 + 构建工具链补装
- ├─ WheelService       torch nightly 更新（快照/回滚）、专用轮子（内置清单+自定义）、依赖同步、通用包（PyPI 镜像适用）
+ ├─ WheelService       torch nightly 更新（快照/回滚）、专用轮子批量安装/更新、依赖同步、通用包（PyPI 镜像适用）
+ ├─ CacheService       分别清理 ComfyUI 默认缓存与启动器 AppData 运行数据（FR-11.3）
  ├─ MirrorPolicy       三分法实施：按操作类型决定镜像前缀 / 直连
  ├─ ComfyManagerChannelService  ComfyUI-Manager 数据通道接管：改写 channels.list / config.ini 的 raw 通道（FR-8.9）
  ├─ ComfyDirResolver   数据目录生效路径解析：*-directory 覆盖 → base-directory 公共根 → ComfyUI 目录（FR-1.4 / FR-1.5 / FR-10 共用）
@@ -110,7 +118,7 @@ Services
 ComfyUiRocmLauncher.sln（根目录，经典 sln 格式）
 ├─ src/ComfyUiRocmLauncher.GUI         WinUI 3 主程序
 │    net10.0-windows10.0.26100.0，UseWinUI，免打包自包含单形态（不启用 MSIX 打包）
-│    Views（五页 XAML）/ ViewModels / App.xaml / 导航 / 文件与目录选择器等 WinRT 互操作
+ │    Views（页面与二级页）/ ViewModels / App.xaml / 导航 / 文件与目录选择器等 WinRT 互操作
 ├─ src/ComfyUiRocmLauncher.Core        服务层类库
 │    net10.0，3.1 节全部服务 + 数据模型 + 状态机
 │    Ai/（ComfyUI 领域画像：诊断 agent 人设、日志噪声词、提问模板，约 60 行）
@@ -179,9 +187,10 @@ ComfyUiRocmLauncher.sln（根目录，经典 sln 格式）
 - 带值型 → TextBox / NumberBox / 下拉框（枚举型如下拉：`--preview-method`、`--default-hashing-function`、`--fast` 多选、`--verbose` 级别）
 - 目录路径型（`folderPath`，「目录」组六个目录参数）→ TextBox + 「浏览…」目录选择器（路径仍可手输；开关未启用时整行控件禁用）
 - 文件路径清单型（`filePathList`，`--extra-model-paths-config`）→ 多行 TextBox（每行一条）+ 「添加文件…」选择器（yaml/yml，按行追加、已存在不重复）
-- 互斥组（附录 A 中标注）→ 同组开启一个自动关闭其余，或组内 RadioButton
+- 纯开关互斥组 1–5、7–10（CUDA 内存分配、全局 / UNet / VAE / 文本编码器精度、设备与显存、交叉注意力、Upcast、Manager 界面）各用一条下拉。选项显示实际参数名，选中后显示说明；「默认（不传参数）」关闭该组全部结构化参数，选择其他项只启用这一项。选项沿用原参数名保存和拼接，GPU 模板与旧配置无需迁移。若旧配置同组有多个启用项，页面提示重新选择，读取时不改写。
+- 含取值控件的互斥组（如 `--cache-ram` / `--cache-lru` 所在的缓存策略组）保留逐项开关与输入，启用一项自动关闭同组其余项。
 
-**FR-2.2** 每组可折叠；页面顶部提供搜索框按参数名过滤。**手风琴语义**：展开某个分组时自动收起其他分组，任何时刻最多一个分组展开（避免页面过长）；搜索时例外——命中的分组可同时展开，以便横向比较。
+**FR-2.2** 每组可折叠；页面顶部提供搜索框按参数名过滤（可带 `--`）。命中互斥组选项时显示该组下拉及全部选项。**手风琴语义**：展开某个分组时自动收起其他分组，任何时刻最多一个分组展开；搜索时命中的分组可同时展开。
 
 **FR-2.3 额外参数**：单行自由文本，原样拼接在结构化参数之后（放最后，允许覆盖前者）。
 
@@ -285,7 +294,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 ### 4.7 环境与更新页（EnvUpdatePage）
 
-导航第二项（顺序：主页 → 环境与更新 → 插件管理 → 启动参数 → 环境变量）。页面为三个标签页 + 底部任务状态行；任务输出统一汇入全局任务输出抽屉（FR-5.1）。**全局单任务互斥**（见 §2.4）：任意安装/更新任务运行中禁用「启动」；ComfyUI 运行中禁用本页全部操作；同一时间仅一个任务，不排队。
+导航第二项（顺序：主页 → 环境与更新 → 插件管理 → 启动参数 → 环境变量；设置位于侧栏底部）。页面为三个标签页 + 底部任务状态行；任务输出统一汇入全局任务输出抽屉（FR-5.1）。**全局单任务互斥**（见 §2.4）：任意安装/更新任务运行中禁用「启动」；ComfyUI 运行中禁止发起环境任务；同一时间仅一个任务，不排队。
 
 **FR-8.1 任务执行模型**：所有安装/更新操作经 TaskRunner 以子进程执行（git / uv / winget / robocopy / python）；实时输出流入全局任务输出抽屉（FR-5.1，ANSI 渲染与落盘沿用 LogService）；提供「取消」= 终止当前子进程；各页只保留任务状态行与「取消」按钮。**前置校验**：每个操作执行前校验依赖链（工具链 → 仓库 → venv → 轮子），前置缺失时对应按钮禁用并提示「请先完成 XX」（如轮子页操作要求 venv 存在，clone 要求 git 可用）。
 
@@ -293,12 +302,12 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 - 检测 `git.exe` / `uv.exe`（PATH 发现）与 `winget.exe` 可用性，逐项展示版本或「未安装」。**检测范围除 PATH 外还包括已知安装路径**（`%LOCALAPPDATA%\Microsoft\WindowsApps`、`%USERPROFILE%\.local\bin` 等）——winget 安装完成后当前进程 PATH 不会刷新，仅靠 PATH 检测会误报未安装。检测在进入页面时异步执行并按页面缓存，提供「重新检测」手动刷新。
 - 未安装时可经 winget 安装：需要提权时拉起 UAC 提权子进程执行 `winget install`（弹 UAC，完成后回到普通权限）；winget 本身不可用时降级为官网下载引导（git）或用户级 PowerShell 安装脚本（uv，免 UAC）。
-- GPU 架构检测：WMI 读取显卡名称 → 内置映射表（gpu-arch-map.json）得出 arch（gfx1100 等）。**不依赖**核心仓库文件（detect_gpu.py）或 venv 存在；gfx942 / gfx950 标记为 legacy 专用源；gfx1250 / gfx115x 标记为暂无可用构建，轮子页对 torch 安装给出禁用与提示。可选与项目内 detect_gpu.py 交叉验证。
+- GPU 架构检测：WMI 读取名称与 PCI 设备 ID，PCI 优先、名称兜底，多卡时优先可用的独显。不依赖 Python；轮子页另可通过所选虚拟环境列出 PyTorch 实际可见的设备下标、名称和架构。
 - 镜像选择：GitHub 加速镜像（直连 / 内置候选 / 自定义前缀）与 PyPI 镜像（官方 / 内置候选 / 自定义 URL），持久化到 config.json。**三分法硬规则**：GitHub 镜像作用于 git clone、GitHub release 轮子 URL，以及 ComfyUI-Manager 的数据通道（FR-8.9）；PyPI 镜像仅作用于通用 PyPI 包与项目依赖安装；AMD 官方源（nightly.repo.amd.com / rocm.nightlies.amd.com）永远直连——违反此规则会导致 torch 更新 404。
 
 **FR-8.3 Python 虚拟环境（标签页三·前置卡片）**
 
-- 展示 `<ComfyUI目录>\.venv` 状态（Python 版本）；未创建时提供「创建 .venv」：`uv venv --python 3.12`（Python 版本钉死 3.12，不提供选择），随后补装 `setuptools` / `wheel` / `mpmath` 构建工具链。
+- 展示当前解释器路径；未就绪时提供「创建 .venv」：`uv venv --python 3.12`，随后补装 `setuptools` / `wheel` / `mpmath`。若项目已有有效 `.venv` 则复用，不覆盖。
 - 所有轮子操作前置校验 venv 与 python.exe 存在，缺失时引导到本卡片。
 - 提供一个按钮，点击后打开外部终端窗口，是在comfyui目录下激活的python虚拟环境。
 
@@ -314,16 +323,20 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 **FR-8.5 PyTorch for ROCm（标签页三）**
 
 - 目标架构取 FR-8.2 检测结果；gfx942 / gfx950 走 legacy 源分支（rocm.nightlies.amd.com v2-staging），其余架构走 `nightly.repo.amd.com/rocm/whl-next/`（`torch[device-<arch>]` extras）。**永远直连，不走镜像**。
-- 更新流程（复刻 rocm-pytorch-package-updater.bat 并加强）：① `uv pip freeze` 生成版本快照（`_pre_update_freeze.txt`）；② **下载验证门**：`uv pip download` 全部新包至本地缓存，**全部成功后才进入下一步**——网络类失败发生时旧环境仍完整；③ 动态扫描已装 rocm / torch 系包（freeze 匹配 `rocm` / `amd-torch` 前缀 + 固定名单）并卸载；④ 按 arch 分支重装（利用 uv 缓存，无重复下载）；⑤ `rocm-sdk init` + rocm_kpack.dll 位置检查；⑥ `import torch` 验证（版本 / ROCm 可用 / HIP / 设备名）。
-- **尽力回滚**：卸载后阶段失败或用户取消时提供「回滚到快照」。因 AMD nightly 为滚动发布，快照中的旧 dev 版本号可能已从 index 下架——回滚语义为**尽力恢复**：原版本可下载则装回原版本；已下架则明确提示，并提供「安装当前最新 nightly 恢复可运行」作为替代。
-- 更新成功后刷新本标签页的当前版本显示；`_pre_update_freeze.txt` 保留最近一份。
+- 更新流程：用所选 Python 在 `<ComfyUI目录>\.songyue-envs` 创建独立环境。读取旧环境清单，保留通用包原版本和直接来源，不复制旧 ROCm／PyTorch 设备包。新环境中联合解析 `rocm[devel]` 和 PyTorch（legacy 使用 `rocm[devel,libraries]`）；不单独请求最新版 `rocm-sdk-devel`。
+- 验收：`uv pip check`、SDK 分包版本一致性、`rocm-sdk init`、`hipcc --version`、目标 GPU 上的 PyTorch 矩阵乘法和 torchvision NMS。必要时仅从已通过版本检查的新 SDK core 补齐 `rocm_kpack.dll`。全部通过才切换解释器。失败或取消不修改当前环境。
+- **离线切回**：保留更新前解释器与目录，通过配置记录在匹配的项目中切回，无需联网。历史 `_pre_update_freeze.txt` 不作为回滚依据。
 
-**FR-8.6 项目通用依赖与作者专用轮子（v1.19 拆为两张卡）**
+**FR-8.6 项目通用依赖与作者专用轮子**
 
-- 专用轮子清单来自 Core 内嵌 `wheel-catalog.json`（类似 gpu-templates.json，**仅随软件发版更新**；清单内容含 arch 分支规则与 releases/latest 动态 URL 解析；轮子 URL 属 GitHub release 的适用 GitHub 镜像）+ 用户自定义项（名称 + whl URL / 包名规格，持久化到 config.json）。轮子页显示内置清单的版本标识，提示「清单随软件发版更新」。
-- 内置清单初始条目（源自 install.bat / updater.bat）：sageattention（gfx1201 原生 cp312 轮子，其余架构 autotune 通用轮子，版本号不变需 `--force-reinstall`）、triton-windows（**版本钉死 3.7.0.post26**，不升级）、bitsandbytes（0xDELUXA win-rocm cp312 构建）、flash-attn + amd_aiter（可选组件，失败仅警告跳过）。
-- **项目通用依赖（独立卡片）**：按钮「安装项目依赖」——依序安装整合包根目录**三个依赖清单**（v1.20）：`requirements.txt`、`manager_requirements.txt`、`agent_requirements.txt`（后两个不存在时自动跳过；主清单也缺失才报错）。每个清单单独过滤 torch / torchvision / torchaudio 行并派生同名过滤件（`<源名>_filtered.txt`，与 updater.bat 的 `requirements_filtered.txt` 兼容）→ `uv pip install -r`（适用 PyPI 镜像）→ 全部成功后对比 freeze 报告变更包列表。整合包更新（FR-8.4）完成后提示执行本步骤。
+- **项目通用依赖（独立卡片）**：先装 ROCm／PyTorch，再按顺序同步 `requirements.txt`、`manager_requirements.txt`、`agent_requirements.txt`（后两项缺失跳过）。临时清单过滤由 ROCm 更新器管理的直接依赖；安装同时传入已装版本的约束，保护传递依赖。RDNA2 过滤官方 `comfy-kitchen`，从专用轮子页安装 [patientx/comfy-kitchen](https://github.com/patientx/comfy-kitchen/releases/latest) 的 Windows HIP 构建。同步后运行 `uv pip check` 并报告变更。
 - **初次部署顺序**（与整合包 install.bat 同序，卡片按此排列）：创建 .venv → 安装 torch → **安装项目依赖** → 安装专用轮子；卡片说明文字中明示该顺序，避免「装了 torch 之后不知道下一步」。
+- **作者专用轮子（二级页）**：「Python 轮子」标签提供导航磁贴，进入后显示「环境与更新 › 作者专用轮子」面包屑。点面包屑父级或标题栏返回可回到轮子标签；切换到其他主页面后重新进入环境页时，从主视图开始。任务状态行与取消按钮在二级页继续可用，详细输出在全局抽屉查看。
+- **默认与用户清单**：未编辑时先读 exe 同目录 `wheel-catalog.json`，缺失或无法读取时回落到内嵌清单（有错误时显示原因）。默认包含 SageAttention（`gfx1201` 与通用分支、强制重装）、固定版本 `triton-windows`、bitsandbytes、可选的 FlashAttention 与 AMD AIter。页面显示清单来源。首次编辑后，完整列表写入 `EnvUpdate.SpecialWheels`；替换默认清单文件或升级启动器不会覆盖用户清单，删除到空列表后重启也不会补回预置项。
+- **来源增删改**：可以添加、编辑、删除任意轮子；支持 PyPI 规格、网络或本地 wheel、GitHub Release。架构按精确匹配、最长前缀（如 `gfx103*`）、`*` 兜底排序；无命中则跳过。删除来源不卸载已安装的包。
+- **编辑对话框**：新增与编辑使用同一宽版表单，最大宽度 720 DIP，窗口缩窄时动态收窄；表单可纵向滚动，便于编辑长 URL 与文件路径。
+- **批量安装/更新**：多选或全选后点击「安装所选」或「更新所选」。安装与更新都按当前来源解析并用 `uv pip install` 串行处理；更新额外传 `--upgrade`，继续遵守显式版本约束、固定 Release tag 和轮子直链。GitHub API 直连，仓库规则的 tag 留空时每次查询 latest；匹配规则不退回任意轮子，启用镜像时只改写 GitHub 下载地址。PyPI 镜像用于索引解析，直接链接按原地址安装。强制重装项保留 `--force-reinstall --no-deps`。
+- **批量前置与结果**：仅空闲可编辑清单；需 uv、`.venv` 与有效 Python 解释器才能运行批量操作。整个批次共用一个任务槽，并固定发起时的路径与镜像。无匹配架构 / Release / 资产时跳过；单项失败继续执行后续项，可选项失败计入跳过。输出逐项原因与成功、跳过、失败数量，取消后已完成的修改保留。
 
 **FR-8.7 通用 PyPI 包（页内二级页，v1.18）**
 
@@ -353,6 +366,8 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 **FR-9.4 布局纪律**：以官方 [WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) 的 `MainWindow`、`HomePageHeader`、`ItemPage` 与 `ControlExample` 为基准。Mica 标题栏提供导航开合、返回和可操作的页面搜索；主页使用全宽主题插画与功能磁贴。详情页采用左对齐页头、说明和卡外标题的示例区；示例列上限 1028 DIP，常规内容边距 36 DIP，可用宽度 ≤640 DIP 时减至 16 DIP。尺寸、字阶、表面与主题变体集中在 `GUI/Styles/Gallery.xaml`；操作组按实际文本宽度换行或进入 CommandBar 溢出菜单。
 
+- 设置页沿用 Gallery 的 `SettingsCard`（图标、标题、说明与操作）。浅色主题使用浅底插画、WinUI 卡片填充与描边；原生窗口按钮、状态指示与应用主题同步。命令预览从控件所在主题读取强调色；任务输出的背景、前景与 ANSI 调色板均适配深浅色，切换时对已显示日志重新着色。
+
 **FR-9.5 窗口最小尺寸**：主窗口最小 640×480（与 FR-9.2 的记录下限一致），AI 分析窗口最小 760×560（两栏布局下限），单位为逻辑像素、按窗口 DPI 换算。实现为 `OverlappedPresenter.PreferredMinimumWidth/Height`（WindowsAppSDK 1.7+ 内建，取代早期的 `WM_GETMINMAXINFO` 子类化）。
 
 **FR-9.6 最小化收起到系统托盘（托盘图标常驻）**：托盘图标**自启动起常驻**，与窗口显隐无关——窗口显示、最小化收起期间都存在，仅在进程退出时注销。点最小化按钮时窗口与任务栏按钮一起隐藏，托盘图标保持不去除。托盘图标双击或右键菜单「显示主窗口」恢复；菜单另含「任务输出」（恢复窗口并展开任务输出抽屉）与「退出启动器」（先恢复窗口，再走与点关闭按钮相同的正常关闭流程，运行中任务仍弹确认框，不提供绕过确认的强退）。收起时不再弹气泡通知（静默收起）；Windows 11 可能把图标默认收进「隐藏的图标」溢出区，用户可在任务栏设置里固定。点关闭按钮仍是真退出，不收起。实现说明：WinUI 3 无内建托盘 API，直接 `Shell_NotifyIcon`（NIM_ADD/MODIFY/DELETE）+ `SetWindowSubclass` 捕获 `WM_SIZE/SIZE_MINIMIZED`，零第三方依赖；收起动作经投递消息在 `WM_SIZE` 处理完后执行，避免在尺寸变更中重入隐藏窗口；监听 `TaskbarCreated` 以便资源管理器重启后重新注册图标。
@@ -377,6 +392,17 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - **克隆后还原 origin**：经镜像克隆成功的插件，装完立即 `git remote set-url origin <真实地址>`——否则插件的 origin 永久停在镜像上，后续检测与更新都会卡死，界面也会把仓库地址显示成镜像串。
 - **批量操作（FR-10.5）**：工具栏「多选」进入选择模式（每行左侧出现复选框，底部动作条显示「已选 N 项」+ 启用所选 / 禁用所选 / 卸载所选）；批量启用/禁用是即时改名，直接执行并汇总失败项；批量卸载走任务槽并流式输出（跨卷插件会先复制再删源，体积大时较慢）。「批量更新」对全部「可更新」插件依次执行（串行，避免并发写同一个 venv 的依赖）。
 - **方案 D / 导出待办**（本期不做，见 `docs/待处理交接文档.md`）：版本历史切换（`git log` / tag + checkout + 依赖变更提示）、清单导出导入（换机迁移）、完整依赖状态比对（missing/conflict）。
+
+### 4.10 设置页（SettingsPage，FR-11）
+
+设置入口位于主导航侧栏底部，可经标题栏搜索进入。标题栏原语言入口移入本页。
+
+- **FR-11.1 界面语言**：跟随 Windows 显示语言（默认）、简体中文、English。沿用 `Language` 偏好，选择后保存，下次启动生效；语言判定见 FR-12.1。
+- **FR-11.2 外观主题**：跟随系统（默认）、浅色、深色。选择后立即应用到启动器界面（主窗口与独立 AI 分析窗口），下次启动恢复。主题偏好存为 `Theme`，字段缺失或值无效时跟随系统。
+- **FR-11.3 清理缓存与运行数据**：提供两个独立操作，分别确认并展示结果。
+  - 「清理 ComfyUI 缓存」处理当前 ComfyUI 目录下可重建的默认 `triton-cache` 与 `tunableop-cache`；自定义缓存路径、模型、输出目录和虚拟环境不纳入。
+  - 「清理启动器 AppData」处理 `%APPDATA%\ComfyUI ROCm Launcher\logs` 内的 `comfyui_*.log` / `envtask_*.log`，以及启动器配置根目录中超过一小时的 `config.json.<GUID>.tmp` 残留文件。当前配置、损坏配置备份、插件备份和 Windows 用户共享 uv 缓存保留。
+  - 两项操作仅 `Idle` 时可发起，确认后再检查并占用全局任务槽，支持取消；只处理各自范围，不跟随符号链接或目录联接。任务输出记录清理路径、失败原因及结果；一项失败时继续处理其他项。
 
 ---
 
@@ -410,10 +436,21 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
     "repoUrl": "",
     "githubMirror": "",
     "pypiMirror": "",
-    "customWheels": [
-      { "name": "我的轮子", "spec": "https://example.com/foo-1.0-cp312-win_amd64.whl", "useGhMirror": false }
+    "specialWheels": [
+      {
+        "key": "foo",
+        "displayName": "我的轮子",
+        "optional": false,
+        "forceReinstall": false,
+        "archRules": [
+          { "arch": "gfx1201", "ghRepo": "example/foo", "tag": "v1.0", "assetMatch": "cp312", "useGhMirror": true },
+          { "arch": "*", "spec": "foo==1.0" }
+        ]
+      }
     ]
   },
+  "language": "auto",
+  "theme": "system",
   "log": { "retainCount": 30, "retainTotalMB": 200 }
 }
 ```
@@ -421,13 +458,15 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - 启动时读取，保存时原子写入（临时文件 + 替换）；解析失败备份为 `config.broken.json` 并用默认值重建。
 - `args.structured` 仅持久化"非默认"的参数。
 - `customTemplates`（FR-7.3）：每项含 `id` / `title` / `envSnapshot`（值内可含 `{comfyUiDir}`、`{venvDir}` 占位符）/ `argsSnapshot`（结构化参数全量快照）。内置 GPU 模板不落此字段，由 Core 内嵌 `gpu-templates.json` 提供。
-- `envUpdate`（FR-8）：`repoUrl` 用户指定的整合包仓库（无内置默认）；`githubMirror` / `pypiMirror` 空串 = 直连/官方源；`customWheels` 为用户补充的专用轮子。内置专用轮子清单由 Core 内嵌 `wheel-catalog.json` 提供（含 arch 分支、动态 URL、镜像适用标记），不落此字段。
+- `envUpdate`（FR-8）：`repoUrl` 用户指定的整合包仓库（无内置默认）；`githubMirror` / `pypiMirror` 空串 = 直连/官方源；`specialWheels` 是编辑后的专用轮子完整列表（含架构来源）。字段缺失或 `null` 使用默认清单，`[]` 保留为显式空清单。旧版 `wheel-catalog.json` 的条目级 `spec` 仍作为通用来源读取，已有架构规则优先。
+- `envUpdate.rocmRollback`：可切回环境的项目地址、更新后和更新前的解释器路径。
+- `language`（FR-11.1）取 `auto` / `zh-CN` / `en-US`；`theme`（FR-11.2）取 `system` / `light` / `dark`。
 - 界面状态（FR-9，与配置同文件）：`windowX` / `windowY` / `windowWidth` / `windowHeight`（AppWindow 像素坐标；宽高为 0 表示未记录，首次运行用系统默认）、`windowMaximized`。窗口变化即防抖落盘，关窗时再强刷一次。（v2.9 移除 `lastPage`：启动恒为主页。）`taskDrawerWidthRatio`（FR-5.1 任务输出抽屉宽度占宿主比例，首次 0.36；拖拽结束即落盘，窗口尺寸变化与下次启动按比例还原）。
 
 ### 5.2 其他文件
 
 - `<ComfyUI目录>\.last_update_hash`：整合包版本 hash（git 检出由 HEAD 刷新回填，非检出目录作为版本来源；不存在时主页回退 `comfyui_version.py`，见 FR-1.3；皆无显示 `unknown`）。
-- `<ComfyUI目录>\_pre_update_freeze.txt`：torch 更新前的版本快照（FR-8.5 回滚依据，更新成功后刷新、保留最近一份）。
+- `<ComfyUI目录>\.songyue-envs`：经并行更新创建的虚拟环境；持有新旧环境以支持本地切回。
 - `<ComfyUI目录>\_update_temp`：更新临时目录，流程结束（含失败）即清理。
 - `logs\comfyui_yyyy-MM-dd_HH-mm-ss.log`：会话日志；环境任务的输出同样落盘（文件名前缀 `envtask_`）。
 - Core 内嵌资源：`cli-args.json`、`gpu-templates.json`、`wheel-catalog.json`（专用轮子清单）、`gpu-arch-map.json`（显卡名称 → arch 映射）。
@@ -438,7 +477,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 | 依赖                                  | 用途                                                            | 发现/容错                                                              |
 | ------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `uv.exe`                            | venv 创建与全部 pip 操作（`uv pip --python`）                 | PATH 自动发现；未找到时经 FR-8.2 安装（winget / 用户级脚本）           |
+| `uv.exe`                            | venv 创建与全部 pip 操作（`uv pip --python`） | PATH 自动发现；未找到时经 FR-8.2 安装（winget / 用户级脚本） |
 | `git.exe`                           | 核心仓库 clone / ls-remote                                      | PATH 自动发现；未找到时经 winget 安装（UAC）；缺失时项目标签页引导安装 |
 | `winget.exe`                        | 安装 git / uv                                                   | 可用性检测；不可用时降级为手动引导（git 官网 / uv 用户级脚本）         |
 | `<venv>\Scripts\rocm-sdk.exe`       | `init` 与 `path --root`（启动环境推导、torch 更新后初始化） | 缺失时警告并跳过推导                                                   |
@@ -454,7 +493,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 ## 7. 非功能需求
 
 - **NFR-1 性能**：UI 线程不阻塞；日志渲染 5000 行内滚动流畅（虚拟化列表）；启动器冷启动 < 3s。
-- **NFR-2 可用性**：界面中文；深色/浅色跟随系统；所有危险操作（停止/强杀）有状态反馈；报错信息给出可执行的下一步引导。
+- **NFR-2 可用性**：支持简体中文与英文、跟随系统或显式选择深浅色；危险操作有确认或状态反馈；报错信息给出可执行的下一步引导。
 - **NFR-3 可靠性**：子进程输出读取异常不崩溃；配置损坏可重建。
 - **NFR-4 安全/隐私**：无遥测、无数据上报。联网仅发生在环境与更新功能（FR-8）触发的操作中（git / uv / pip / winget / 轮子下载），全部为用户显式点击发起；其余功能不发起外网请求——停止（FR-4.2）与就绪探测仅操作本机进程/回环地址，不算外联。
 - **NFR-5 可维护性**：MVVM 分层；服务层无 UI 依赖可单测；参数清单（附录 A）以数据驱动方式维护，便于跟随上游 ComfyUI 变更。
@@ -470,8 +509,8 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 | 用户 venv 无 pip 且 uv 缺失                                                  | 无法装依赖                                | 报错引导安装 uv（winget install astral-sh.uv）                                                                   |
 | uv venv 与上游 python_env 行为差异（embeddable 特有配置、rocm-sdk 落盘布局） | torch / 专用轮子在 .venv 下安装或运行异常 | 实现前先在 uv venv（Python 3.12）手工完整走通 install.bat 的轮子流程作为验证项；不通过则回退复刻 python_env 方案 |
 | UAC 提权子进程与 GUI 的状态回传                                              | winget 安装结果不可知                     | 提权子进程以退出码 + 输出文件回传；超时视为失败并提示用户重新检测                                                |
-| torch 更新中断留下残废环境                                                   | 无法启动 ComfyUI                          | 下载验证门（下载全成功才卸载）使网络类失败发生在卸载前；卸载后失败走尽力回滚（FR-8.5）                           |
-| AMD nightly 旧 dev 版本从 index 下架                                         | 快照回滚 404                              | 回滚语义为「尽力恢复」：原版本可下则装回，下架则提示改装最新 nightly 恢复可运行                                  |
+| ROCm／PyTorch 更新中断或版本错配 | 新环境不可用 | 独立环境验收通过才切换，原环境不卸载，更新后可离线切回（FR-8.5） |
+| AMD nightly 旧版本下架 | 无法按版本号重装旧 wheel | 切回保留的解释器，不重新下载 |
 | wheel-catalog 钉死版本随上游策略过时                                         | 专用轮子装错版本                          | 清单仅随软件发版更新（用户已明确接受）；轮子页显示清单版本标识提示                                               |
 | AMD nightly / legacy 源结构变更                                              | torch 更新失败                            | 失败信息透传原始错误；wheel-catalog.json 数据驱动可随发版更新                                                    |
 | 第三方 GitHub 镜像失效                                                       | clone / 专用轮子下载失败                  | 镜像候选可自定义；失败时提示切换直连重试                                                                         |
@@ -662,9 +701,9 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 | install.bat（1-7 步 Python 环境） | 部分迁移：FR-8.3（以 uv venv --python 3.12 替代 embeddable python_env；setuptools/wheel/mpmath 补装保留）。rocm_kpack.dll 修复步骤并入 FR-8.5 |
 | install.bat（GPU 检测分支）       | FR-8.2（改为 WMI 内置映射）、FR-8.5（arch 分支安装）                                                                                          |
 | install.bat（custom_nodes clone） | 不迁移（custom_nodes 管理不在范围）                                                                                                           |
-| install.bat（专用轮子）           | FR-8.6（wheel-catalog.json 内置清单）                                                                                                         |
+| install.bat（专用轮子）           | FR-8.6（默认 wheel-catalog.json，可从专用轮子二级页编辑和批量操作） |
 | comfyui-rocm-updater.bat          | FR-8.4（核心仓库检查/热更新；仓库地址改为用户指定）；custom_nodes 更新与 sageattention 更新分别不迁移 / 移至 FR-8.6                           |
-| rocm-pytorch-package-updater.bat  | FR-8.5（卸载→重装流程 + 快照回滚增强）                                                                                                       |
+| rocm-pytorch-package-updater.bat  | FR-8.5（联合依赖解析、独立环境验收与离线切回） |
 | comfyui-rocm.bat（追踪包同步）    | 不迁移（v1.3 已移除；依赖同步统一归 FR-8.6 项目依赖）                                                                                         |
 
 ## 12. 国际化（i18n，v3.6）
@@ -675,7 +714,7 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 
 - 自动模式直接读取 `GetUserDefaultUILanguage`，不受宿主线程语言或区域格式影响；无法解析语言标识或在非 Windows 平台时回退到 `CurrentUICulture`。非中文显示语言使用英文。
 - `zh-CN / zh-TW / zh-HK / zh-SG` 一律归中文，本期统一显示简体中文（不引入繁体第三套）。
-- 标题栏语言按钮可选跟随系统、简体中文或 English，对应 `AppConfig.Language` 的 `auto` / `zh-CN` / `en-US`；显式选择优先，缺字段或无效值按 auto 处理。
+- 「设置 → 界面语言」可选跟随 Windows 显示语言、简体中文或 English，对应 `AppConfig.Language` 的 `auto` / `zh-CN` / `en-US`；显式选择优先，缺字段或无效值按 auto 处理。
 - 初始化时机：`App.OnLaunched` 中 `new AppServices()` 之后、`new MainWindow()` 之前——窗口构造里就要读 `Window.Title`、托盘菜单与页面 XAML 文案。
 
 ### 12.2 方案取舍：为什么不用 .resw + x:Uid + MRT
@@ -726,10 +765,12 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
   - 完整翻译 = 精确命中、插值模板命中，或片段替换后**不再残留汉字**；片段替换后仍有汉字与完全无译文都判失败。
   - 同时校验译文值非空且不含汉字、模板正则可编译、占位符不越界；源文件或 JSON 读取失败直接终止，不会因「没读到」误报覆盖。
   - 模板排序、片段筛选与运行时样例输出需与 `Localizer` 行为一致；运行时样例与 C# 单测共用同一份 JSON。
-- 当前状态（2026-11-26 实测）：`exact 596 / templates 199`（重复 0）；源码 + 数据文件中文文案 **767 条**（其中数据文件 120 条）**100% 完整翻译**；运行时样例 **32/32** 全英文；严格模式退出码 **0**。
+- v3.6 基线（2026-11-26 实测）：`exact 596 / templates 199`（重复 0）；源码 + 数据文件中文文案 **767 条**（其中数据文件 120 条）**100% 完整翻译**；运行时样例 **32/32** 全英文；严格模式退出码 **0**。
+- v3.7 实测：严格模式覆盖 **846 条**源码与数据文案，运行时样例 **33/33** 通过；535 项单测通过。隔离环境的界面验证覆盖主题保存、轮子来源增删改、两项本地轮子批量安装和更新，以及默认缓存清理。
+- v3.8 实测：536 项单测与中英文严格检查通过；隔离环境的 WinUI 验证覆盖浅色设置及日志、轮子编辑窗随宽度收窄、旧参数回显、互斥组搜索与切换，以及两种清理范围彼此独立。
 - 回归测试：国际化相关共 **65** 个用例——`LocalizerTests`（53：中文零变化、精确/模板/换行/片段、数据文件分组名、模板捕获值、32 条共享运行时样例）、`FlashStateTests`（5：显示文本被本地化改写后仍可清除、新旧提示取代、目标隔离、并发版本唯一）、`TranslationSessionTests`（7：首刷、防抖、脏标记兜底、重入与异常复位、释放后停止回调、双窗口隔离）。
 - 交付门槛：`dotnet build` 0 警告 0 错误；`dotnet test` 全绿；`python tools/check-i18n.py --strict` 退出码 0。
-  实测：**518** 个测试全部通过（Core 396 + AiDiagnostics 122）。
+  v3.6 实测：**518** 个测试全部通过（Core 396 + AiDiagnostics 122）。
 - **真机验收（部分完成）**：英文模式下主窗口标题、导航与主页文案已通过启动截图确认；独立 AI 窗口、弹窗、任务输出抽屉、托盘菜单、短时提示自动清除尚未做完整的桌面自动化验收。真实 XAML 控件级自动化需要 Unit Test App（`[UITestMethod]`），当前回归覆盖的是 WinUI 包装层抽出的可执行逻辑。
 
 ### 12.6 变更面摘要
@@ -747,4 +788,4 @@ ROCBLAS_TENSILE_LIBPATH=<venv>\Lib\site-packages\_rocm_sdk_devel\bin\rocblas\lib
 - 短时提示用 `FlashState` 版本令牌判断归属，不回读显示文本；显示层把中文替换成英文不影响按时清除。
 - 译文表以中文原文为键：修改中文文案必须同步改键；新增文案运行 `tools/check-i18n.py` 即可发现漏翻。
 - 未命中时回退中文（不崩，但英文界面会中英混排）——覆盖率脚本即为防此而设。
-- 语言只在启动时判定，标题栏所选设置在下次启动时生效。
+- 语言只在启动时判定，设置页所选语言在下次启动时生效。

@@ -1,4 +1,5 @@
 using ComfyUiRocmLauncher.Core.Models;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -10,6 +11,35 @@ namespace ComfyUiRocmLauncher.GUI.Helpers;
 /// </summary>
 public static class ThemeHelper
 {
+    public static ElementTheme RequestedTheme => App.Services.Settings.Theme switch
+    {
+        "light" => ElementTheme.Light,
+        "dark" => ElementTheme.Dark,
+        _ => ElementTheme.Default,
+    };
+
+    public static void Track(Window window, params FrameworkElement[] roots)
+    {
+        void Apply()
+        {
+            var theme = RequestedTheme;
+            foreach (var root in roots) root.RequestedTheme = theme;
+            if (AppWindowTitleBar.IsCustomizationSupported())
+            {
+                window.AppWindow.TitleBar.PreferredTheme = theme switch
+                {
+                    ElementTheme.Light => TitleBarTheme.Light,
+                    ElementTheme.Dark => TitleBarTheme.Dark,
+                    _ => TitleBarTheme.UseDefaultAppMode,
+                };
+            }
+        }
+
+        Apply();
+        App.Services.ThemeChanged += Apply;
+        window.Closed += (_, _) => App.Services.ThemeChanged -= Apply;
+    }
+
     public static Brush Brush(string key) =>
         Application.Current.Resources[key] as Brush ?? new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
@@ -23,15 +53,14 @@ public static class ThemeHelper
         Application.Current.Resources["MonoFontFamily"] as FontFamily ?? new FontFamily("Cascadia Mono, Consolas");
 
     /// <summary>
-    /// 状态 → 强调色资源 key 的单点映射：运行=成功绿 / 启动=提示黄 / 停止=危险红 / 环境任务=强调蓝；
-    /// 空闲返回 null（无强调色，调用方各自决定中性样式）。
+    /// 样式中的 ThemeResource 以状态点所在的元素主题取色，不依赖 Windows 默认主题。
     /// </summary>
-    public static string? StateAccentKey(LaunchState state) => state switch
+    public static Style StateDotStyle(LaunchState state) => (Style)Application.Current.Resources[state switch
     {
-        LaunchState.Running => "SystemFillColorSuccessBrush",
-        LaunchState.Starting => "SystemFillColorCautionBrush",
-        LaunchState.Stopping => "SystemFillColorCriticalBrush",
-        LaunchState.BusyEnv => "AccentFillColorDefaultBrush",
-        _ => null,
-    };
+        LaunchState.Running => "GallerySuccessDotStyle",
+        LaunchState.Starting => "GalleryCautionDotStyle",
+        LaunchState.Stopping => "GalleryCriticalDotStyle",
+        LaunchState.BusyEnv => "GalleryBusyDotStyle",
+        _ => "GalleryIdleDotStyle",
+    }];
 }

@@ -8,6 +8,47 @@
     "浏览…": "Browse…",
     "主页": "Home",
     "界面语言": "Display language",
+    "设置": "Settings",
+    "切换后立即生效。": "Changes take effect immediately.",
+    "ComfyUI 缓存": "ComfyUI cache",
+    "清理当前 ComfyUI 目录下可重建的默认 Triton 和 TunableOp 缓存。": "Clear the default Triton and TunableOp caches in the current ComfyUI folder. They can be rebuilt.",
+    "清理 ComfyUI 缓存": "Clear ComfyUI cache",
+    "将删除当前 ComfyUI 的默认 Triton 和 TunableOp 缓存。下次运行时可能需要重新编译。": "This deletes the default Triton and TunableOp caches for the current ComfyUI installation. The next run may need to compile files again.",
+    "启动器 AppData 数据": "Launcher AppData",
+    "清理启动器 AppData 下的历史日志和残留临时文件，保留配置和插件备份。": "Delete old logs and leftover temporary files from the launcher's AppData. Settings and plugin backups are kept.",
+    "清理启动器 AppData": "Clear launcher AppData",
+    "将永久删除启动器 AppData 下的历史日志和残留临时文件。配置和插件备份会保留。": "This permanently deletes old logs and leftover temporary files from the launcher's AppData. Settings and plugin backups are kept.",
+    "没有需要清理的项目。": "There is nothing to clear.",
+    "清理目录是符号链接或目录联接，已跳过。": "Folder skipped because it is a symbolic link or junction.",
+    "[错误] 清理失败：": "[Error] Cleanup failed: ",
+    "CUDA 内存分配": "CUDA memory allocation",
+    "全局精度": "Global precision",
+    "UNet 精度": "UNet precision",
+    "VAE 精度": "VAE precision",
+    "文本编码器精度": "Text encoder precision",
+    "设备与显存模式": "Device and VRAM mode",
+    "交叉注意力实现": "Cross-attention implementation",
+    "注意力 Upcast": "Attention upcasting",
+    "Manager 界面": "Manager interface",
+    "请选择一种模式": "Select a mode",
+    "默认（不传参数）": "Default (no flag)",
+    "由 ComfyUI 决定默认行为。": "Use ComfyUI's default behavior.",
+    "已有配置同时启用了多个互斥参数，请重新选择。": "Multiple options are enabled in the existing settings. Select one mode to resolve the conflict.",
+    "更改界面语言和主题，清空软件缓存。": "Change the display language or theme, or clear cached files.",
+    "外观主题": "App theme",
+    "跟随系统": "Use system setting",
+    "浅色": "Light",
+    "深色": "Dark",
+    "软件缓存": "App cache",
+    "清理当前 ComfyUI 目录的默认 Triton、TunableOp 缓存，以及 Windows 用户的默认 uv 缓存。": "Clear the default Triton and TunableOp caches in the current ComfyUI folder and the default uv cache for this Windows user.",
+    "清空软件缓存": "Clear app cache",
+    "将删除当前 ComfyUI 的默认 Triton、TunableOp 缓存和当前 Windows 用户共享的默认 uv 缓存。后续运行可能需要重新编译或下载。": "This clears the current ComfyUI project's default Triton and TunableOp caches and the default uv cache shared by this Windows user. Later runs may need to compile or download files again.",
+    "正在清理缓存…": "Clearing caches…",
+    "没有需要清理的缓存。": "There are no caches to clear.",
+    "[已取消] 缓存清理": "[Canceled] Cache cleanup",
+    "[错误] 缓存清理失败：": "[Error] Cache cleanup failed: ",
+    "未找到 uv.exe，无法清理 uv 缓存。": "Cannot clear the uv cache: uv.exe was not found.",
+    "缓存目录是符号链接或目录联接，已跳过。": "Cache directory skipped because it is a symbolic link or junction.",
     "跟随 Windows 显示语言": "Use Windows display language",
     "简体中文": "Chinese (Simplified)",
     "更改将在下次启动时生效。": "Changes take effect the next time you open the launcher.",
@@ -38,6 +79,46 @@
     "卸载期间请勿启动 ComfyUI、勿关闭启动器。": "Do not start ComfyUI, and do not close the launcher during uninstall.",
     "发送分析": "Send for Analysis",
     "安装专用轮子": "Install Dedicated Wheels",
+    "管理轮子来源，批量安装或更新所选轮子。": "Manage wheel sources and install or update selected wheels in a batch.",
+    "轮子安装来源": "Wheel sources",
+    "清单为空，可以添加轮子。": "The list is empty. Add a wheel to get started.",
+    "用户清单（保存在配置中）": "User catalog (saved in settings)",
+    "添加轮子": "Add wheel",
+    "编辑轮子": "Edit wheel",
+    "编辑": "Edit",
+    "删除轮子来源": "Remove wheel source",
+    "全选": "Select all",
+    "取消全选": "Deselect all",
+    "安装所选": "Install selected",
+    "更新所选": "Update selected",
+    "批量安装轮子": "Batch wheel install",
+    "批量更新轮子": "Batch wheel update",
+    "正在检测 GPU 架构…": "Detecting GPU architecture…",
+    "venv 未就绪，请先创建 .venv 并确认 Python 解释器路径。": "The virtual environment is not ready. Create .venv and check the Python interpreter path.",
+    "未识别": "Unknown",
+    "轮子名称": "Wheel name",
+    "可选组件，失败时跳过": "Optional; skip on failure",
+    "强制重装且不安装依赖": "Force reinstall without dependencies",
+    "添加安装来源": "Add source",
+    "可填写具体架构（gfx1031）、架构前缀（gfx103*）或兜底规则（*）。": "Enter an architecture (gfx1031), a prefix (gfx103*), or a fallback rule (*).",
+    "[错误] 无法显示轮子编辑窗口：": "[Error] Could not open the wheel editor: ",
+    "请填写轮子名称。": "Enter a wheel name.",
+    "至少保留一个安装来源。": "Keep at least one installation source.",
+    "请填写 GPU 架构、架构前缀或 *。": "Enter a GPU architecture, an architecture prefix, or *.",
+    "同一个轮子不能为同一架构配置多个来源。": "Each wheel can have only one source per architecture.",
+    "GitHub 仓库须使用 owner/repo 格式。": "Enter the GitHub repository in owner/repo format.",
+    "请填写有效的 PyPI 规格、.whl URL 或文件路径。": "Enter a valid PyPI specifier, .whl URL, or file path.",
+    "适用 GPU 架构": "GPU architecture",
+    "来源类型": "Source type",
+    "包名、版本规格或 .whl URL / 路径": "Package name, version specifier, or .whl URL / path",
+    "GitHub 仓库": "GitHub repository",
+    "Release 标签（留空取最新）": "Release tag (leave empty for latest)",
+    "资产名称包含（可选）": "Asset name contains (optional)",
+    "下载使用 GitHub 镜像": "Use GitHub mirror for downloads",
+    "PyPI 规格或 .whl": "PyPI specifier or .whl",
+    "删除此来源": "Remove this source",
+    "轮子安装来源无效。": "The wheel source is invalid.",
+    "GitHub Release 返回了无效的下载地址。": "GitHub Releases returned an invalid download URL.",
     "安装项目依赖": "Install Project Dependencies",
     "工具参数不是合法 JSON": "Tool arguments are not valid JSON",
     "已保存，留空表示不修改": "Saved; leave blank to keep unchanged",
@@ -174,11 +255,11 @@
     "任务输出（Ctrl+`）": "Task Output (Ctrl+`)",
     "作者专用轮子": "Author Dedicated Wheels",
     "例如：我的 RDNA3 调优": "e.g., My RDNA3 Tuning",
-    "依序安装整合包 requirements.txt、manager_requirements.txt、agent_requirements.txt 列出的通用 whl 包（后两个不存在时自动跳过；torch / torchvision / torchaudio 已剔除，由上方「PyTorch for ROCm」单独管理）。初次部署在装完 torch 后执行本步，再装下方专用轮子。": "Install the general whl packages listed in the package's requirements.txt, manager_requirements.txt, and agent_requirements.txt in order (the latter two are skipped if missing; torch / torchvision / torchaudio are excluded and managed separately by \"PyTorch for ROCm\" above). On first deployment, run this step after installing torch, then install the dedicated wheels below.",
+    "按顺序同步三个清单并保护已安装的 ROCm / PyTorch 版本。初次部署请先装 torch；RDNA2 的专用 comfy-kitchen 从下方「作者专用轮子」安装。": "Sync three requirements files without replacing the installed ROCm / PyTorch versions. Install torch first. For RDNA2, install the dedicated comfy-kitchen wheel below.",
     "停止": "Stop",
     "停止中": "Stopping",
     "允许联网查证（function calling 工具循环）": "Allow online verification (function calling tool loop)",
-    "先下载验证再卸载；中断可尽力回滚到快照（原版本可能已下架）。AMD 源直连。": "Download and verify before uninstalling; if interrupted, best-effort rollback to the snapshot (the original version may have been removed). AMD source is direct.",
+    "在独立环境内安装并验证，通过后才切换。原环境保留，离线可切回。AMD 源直连。": "Install and verify in a separate environment before switching. The previous environment remains available offline. AMD sources are accessed directly.",
     "克隆与安装期间请勿关闭启动器；失败会留下提示，残留目录会被自动清理。": "Do not close the launcher during clone and install; failures leave a hint and leftover directories are cleaned up automatically.",
     "关闭任务输出": "Close Task Output",
     "关闭启动器": "Close Launcher",
@@ -240,7 +321,9 @@
     "启用所选": "Enable Selected",
     "命令预览": "Command Preview",
     "回滚": "Rollback",
-    "回滚到快照": "Rollback to Snapshot",
+    "切回更新前环境": "Switch to previous environment",
+    "列出 ROCm GPU": "List ROCm GPUs",
+    "在任务输出中查看 PyTorch 实际可见的 GPU 下标、名称和架构": "See GPU indices, names, and architectures visible to PyTorch in Task Output",
     "回答超时（分钟）": "Answer Timeout (minutes)",
     "固定注入层（只读）": "Fixed Injection Layer (read-only)",
     "在文件资源管理器中打开常用目录；启用目录外置（base-directory）后自动指向外置数据根下的对应目录；目录不存在时对应按钮自动禁用。": "Open frequently used directories in File Explorer; when directory externalization (base-directory) is enabled, they automatically point to the corresponding directories under the external data root; buttons are auto-disabled when a directory does not exist.",
@@ -289,7 +372,7 @@
     "所选插件都已处于启用状态。": "All selected plugins are already enabled.",
     "所选插件都已处于禁用状态。": "All selected plugins are already disabled.",
     "打开": "Open",
-    "打开 Windows Terminal，工作目录为 ComfyUI 目录并激活 .venv": "Open Windows Terminal with the working directory set to the ComfyUI directory and .venv activated",
+    "打开 Windows Terminal，在 ComfyUI 目录激活当前虚拟环境": "Open Windows Terminal in the ComfyUI directory with the selected environment activated",
     "打开插件目录": "Open Plugin Directory",
     "打开浏览器": "Open Browser",
     "打开磁盘上的日志目录": "Open the log directory on disk",
@@ -324,8 +407,8 @@
     "更新后若 requirements.txt 有变化会自动重装依赖（走已设的 PyPI 镜像）。\\n\\n": "If requirements.txt changes after an update, dependencies are reinstalled automatically (using the configured PyPI mirror).\\n\\n",
     "更新期间请勿启动 ComfyUI、勿关闭启动器。": "Do not start ComfyUI, and do not close the launcher during the update.",
     "更新（快进）": "Update (Fast-forward)",
-    "未创建 .venv，无法执行包操作。": ".venv has not been created; package operations are unavailable.",
-    "未创建（所有轮子操作前需先创建 .venv）": "Not created (.venv must be created before any wheel operation)",
+    "当前虚拟环境未就绪，无法执行包操作。": "The current virtual environment is not ready; package operations are unavailable.",
+    "当前虚拟环境未就绪。请创建 .venv，或在主页选择现有环境。": "The current virtual environment is not ready. Create .venv or select an existing environment on the Home page.",
     "未勾选任何错误组：请至少勾选一组，或点击「重新抓取」恢复默认勾选。": "No error group selected: select at least one group, or click \"Re-fetch\" to restore the default selection.",
     "未启用：ComfyUI 使用整合包内的 models / input / output / temp 目录。": "Not enabled: ComfyUI uses the models / input / output / temp directories inside the extracted package.",
     "未在当前日志缓冲区中识别到 error 级日志、Python 报错或 warning。": "No error-level logs, Python errors, or warnings were identified in the current log buffer.",
@@ -526,7 +609,7 @@
     "白名单节点目录名（多个空格分隔），配合 disable-all-custom-nodes 使用": "Whitelisted node directory names (space-separated); use with disable-all-custom-nodes",
     "禁用付费 API 节点（前端保持联网）": "Disable paid API nodes (front end stays online)",
     "前端断网（CSP 限制），同时禁用付费节点": "Take the front end offline (CSP restriction) and disable paid nodes",
-    "offline 的废弃别名（bat 在用，隐含 offline）": "Deprecated alias for offline (used by the .bat file; implies offline)",
+    "offline 的废弃别名（隐含离线模式）": "Deprecated alias for offline (enables offline mode)",
     "性能与编译": "Performance & Compilation",
     "禁用 CUDA graphs": "Disable CUDA graphs",
     "禁用 Comfy 模型编译器（隐含 disable-cuda-graphs）": "Disable the Comfy model compiler (implies disable-cuda-graphs)",
@@ -619,6 +702,74 @@
     "GitHub 镜像：直连": "GitHub mirror: direct"
   },
   "templates": [
+    {
+      "pattern": "已清理：(.+?)",
+      "value": "Cleared: {0}"
+    },
+    {
+      "pattern": "\\[错误\\] 无法清理 (.+?)：(.+?)",
+      "value": "[Error] Could not clear {0}: {1}"
+    },
+    {
+      "pattern": "(.+?)结束：已清理 (.+?) 项，失败 (.+?) 项。",
+      "value": "{0} finished: {1} cleared, {2} failed."
+    },
+    {
+      "pattern": "\\[已取消\\] (清理 ComfyUI 缓存|清理启动器 AppData)",
+      "value": "[Canceled] {0}"
+    },
+    {
+      "pattern": "清理缓存：(.+?)",
+      "value": "Clearing cache: {0}"
+    },
+    {
+      "pattern": "\\[错误\\] 无法清理缓存 (.+?)：(.+?)",
+      "value": "[Error] Could not clear cache {0}: {1}"
+    },
+    {
+      "pattern": "uv 返回退出码 (.+?)，详见任务输出。",
+      "value": "uv exited with code {0}. See task output for details."
+    },
+    {
+      "pattern": "缓存清理结束：已清理 (.+?) 项，失败 (.+?) 项。",
+      "value": "Cache cleanup finished: {0} cleared, {1} failed."
+    },
+    {
+      "pattern": "\\[错误\\] 缓存清理失败：(.+?)",
+      "value": "[Error] Cache cleanup failed: {0}"
+    },
+    {
+      "pattern": "\\[跳过\\] (.+?)：当前架构（(.+?)）无可用构建。",
+      "value": "[Skipped] {0}: no build for the current architecture ({1})."
+    },
+    {
+      "pattern": "\\[轮子\\] (.+?)",
+      "value": "[Wheel] {0}"
+    },
+    {
+      "pattern": "\\[跳过\\] (.+?)：(.+?) 的 Release 中没有匹配的 \\.whl。",
+      "value": "[Skipped] {0}: no matching .whl in the release for {1}."
+    },
+    {
+      "pattern": "\\[跳过\\] (.+?)：上游仓库 (.+?) 无可用 Release。",
+      "value": "[Skipped] {0}: no release is available in upstream repository {1}."
+    },
+    {
+      "pattern": "\\[跳过\\] (.+?)：可选组件处理失败。(.+?)",
+      "value": "[Skipped] {0}: optional component failed. {1}"
+    },
+    {
+      "pattern": "将从清单删除「(.+?)」，已安装的包不会卸载。",
+      "value": "Remove \"{0}\" from the catalog? Any installed package will remain installed."
+    },
+    {
+      "pattern": "(.+?)结束：成功 (.+?) 项，跳过 (.+?) 项，失败 (.+?) 项。",
+      "value": "{0} finished: {1} succeeded, {2} skipped, {3} failed."
+    },
+    {
+      "pattern": "\\[错误\\] 无法显示轮子编辑窗口：(.+?)",
+      "value": "[Error] Could not open the wheel editor: {0}"
+    },
     {
       "pattern": "      警告：写入版本失败：(.+?)",
       "value": "      Warning: failed to write version: {0}"

@@ -89,6 +89,28 @@ public class EnvCatalogTests
         Assert.True(info.IsLegacy);
     }
 
+    [Theory]
+    [InlineData("AMD Radeon RX 9060 XT", "gfx1200")]
+    [InlineData("AMD Radeon RX 7800 XT", "gfx1101")]
+    [InlineData("AMD Instinct MI325X", "gfx942")]
+    [InlineData("AMD Instinct MI350X", "gfx950")]
+    public void GpuArch_DistinguishesArchitecturesWithDifferentWheels(string model, string expected)
+        => Assert.Equal(expected, GpuArchService.Instance.Map(model).Arch);
+
+    [Fact]
+    public void GpuArch_PciIdWinsAndSupportedDiscreteCardBeatsEarlierApu()
+    {
+        var catalog = GpuArchService.Instance;
+        Assert.Equal("gfx1031", catalog.Map("AMD Radeon RX 7900", @"PCI\VEN_1002&DEV_73df&SUBSYS_0000").Arch);
+        var (name, arch) = catalog.Select([
+            new("AMD Radeon(TM) Graphics", @"PCI\VEN_1002&DEV_1681&SUBSYS_0000"),
+            new("OEM discrete GPU", @"PCI\VEN_1002&DEV_73DF&SUBSYS_0000"),
+        ]);
+        Assert.Equal("OEM discrete GPU", name);
+        Assert.Equal("gfx1031", arch.Arch);
+        Assert.False(catalog.Map("Generic VGA", @"PCI\VEN_10DE&DEV_73DF").Known);
+    }
+
     // RDNA2 家族按整合包 detect_gpu.py 的芯片划分：Navi21=gfx1030、Navi22=gfx1031、Navi23=gfx1032、Navi24=gfx1034。
     // 6800M/6800S 是 Navi 22，必须排在同为 Navi 21 的桌面 6800 之前，否则被「Radeon RX 68」抢先误判。
     [Theory]
@@ -151,10 +173,24 @@ public class EnvCatalogTests
         var sage = WheelCatalog.Instance.Wheels.First(w => w.Key == "sageattention");
         Assert.Equal("thehybrid1337/sageattention-rocm-gfx1201-win", sage.ResolveFor("gfx1201")!.GhRepo);
         Assert.Equal("patientx/sageattention-autotune", sage.ResolveFor("gfx1100")!.GhRepo); // "*" 兜底
+        Assert.Equal("py3-none-any.whl", sage.ResolveFor("gfx1031")!.AssetMatch);
         Assert.True(sage.ForceReinstall);
 
         var triton = WheelCatalog.Instance.Wheels.First(w => w.Key == "triton-windows");
         Assert.Equal("triton-windows==3.7.0.post26", triton.Spec);
+    }
+
+    [Fact]
+    public void WheelCatalog_Rdna2KitchenUsesPatientxWindowsWheelAndDoesNotMatchOtherGpus()
+    {
+        var kitchen = WheelCatalog.Instance.Wheels.First(w => w.Key == "comfy-kitchen-rdna2");
+        var rule = kitchen.ResolveFor("gfx1031")!;
+        Assert.Equal("patientx/comfy-kitchen", rule.GhRepo);
+        Assert.Contains(rule.AssetMatch!, "comfy_kitchen-0.2.43-cp312-abi3-win_amd64.whl");
+        Assert.True(kitchen.ForceReinstall);
+        Assert.NotNull(kitchen.ResolveFor("gfx1036"));
+        Assert.Null(kitchen.ResolveFor("gfx1100"));
+        Assert.Null(kitchen.ResolveFor(null));
     }
 
     [Fact]
@@ -188,9 +224,19 @@ public class EnvCatalogTests
     [InlineData("torchaudio; python_version >= '3.12'")]
     [InlineData("torch # installed separately")]
     [InlineData("rocm-sdk-core==7.0")]
+    [InlineData("rocm[devel]>=10.4")]
     [InlineData("amd-torch-device-gfx1100==7.0")]
+    [InlineData("amd_torchaudio_device_gfx1031==7.0")]
     public void RequirementsFilter_RemovesAllManagedTorchForms(string line) =>
         Assert.Empty(RequirementsFilter.Filter([line]));
+
+    [Fact]
+    public void RequirementsFilter_ProtectsKitchenOnRdna2Only()
+    {
+        string[] lines = ["comfy_kitchen==0.2.42", "comfy-kitchen @ https://example.invalid/official.whl", "comfy-kitchen-tools"];
+        Assert.Equal(["comfy-kitchen-tools"], RequirementsFilter.Filter(lines, preserveKitchen: true));
+        Assert.Equal(lines, RequirementsFilter.Filter(lines));
+    }
 
     [Fact]
     public void RequirementsFilter_FilteredFileNamedPerSource()
@@ -223,16 +269,6 @@ public class EnvCatalogTests
     public void ParseReleaseAssets_InvalidJsonTypesAreIgnored(string json) =>
         Assert.Empty(WheelService.ParseReleaseAssets(json));
 
-    [Fact]
-    public void BuildTorchUninstallList_IncludesFixedAndDynamicPrefixes()
-    {
-        var list = WheelService.BuildTorchUninstallList(new[] { "rocm-sdk-core", "amd-torch-device-gfx1100", "einops" });
-        Assert.Contains("torch", list);
-        Assert.Contains("rocm-sdk-core", list);
-        Assert.Contains("amd-torch-device-gfx1100", list);
-        Assert.DoesNotContain("einops", list);
-    }
-
     /// <summary>审查 #7 回归：无边界前缀匹配曾把 torchmetrics 拖进回滚命令，在 AMD 索引上整单解析失败。</summary>
     [Theory]
     [InlineData("torchmetrics==1.2.3", false)]      // 前缀撞车但非 torch 系
@@ -256,53 +292,26 @@ public class EnvCatalogTests
     }
 
     [Fact]
+    public void BuildTorchInstallArgs_ResolvesSdkDevelExtraTogetherWithGfx1031Wheels()
+    {
+        var args = WheelService.BuildTorchInstallArgs("gfx1031", "--python \"py\"");
+        Assert.Contains("\"torch[device-gfx1031]\"", args);
+        Assert.Contains("\"torchvision[device-gfx1031]\"", args);
+        Assert.Contains("\"rocm[devel]\"", args);
+        Assert.DoesNotContain("rocm-sdk-devel", args);
+    }
+
+    [Fact]
     public void BuildTorchInstallArgs_LegacyUsesStaging()
     {
         var args = WheelService.BuildTorchInstallArgs("gfx942", "--python \"py\"");
         Assert.Contains("rocm.nightlies.amd.com/v2-staging/gfx942-dcgpu/", args);
+        Assert.Contains("\"rocm[devel,libraries]\"", args);
     }
 
     [Fact]
     public void BuildTorchInstallArgs_NoBuildArchThrows() =>
         Assert.Throws<NotSupportedException>(() => WheelService.BuildTorchInstallArgs("gfx115x", "--python \"py\""));
-
-    // F-01：验证门必须是 --dry-run。uv 没有 pip download 子命令（0.11.19 实测退出码 2），
-    // 退回 download 会让每次 torch 更新在 [2/6] 必然失败。
-    [Theory]
-    [InlineData("gfx1100")]
-    [InlineData("gfx942")]
-    public void ToDryRunArgs_InsertsDryRunInsteadOfDownload(string arch)
-    {
-        var install = WheelService.BuildTorchInstallArgs(arch, "--python \"py\"");
-        var verify = WheelService.ToDryRunArgs(install);
-
-        Assert.StartsWith("pip install --dry-run ", verify);
-        Assert.Contains(WheelService.TorchIndexUrl(arch), verify);
-        Assert.DoesNotContain("pip download", verify);
-    }
-
-    [Fact]
-    public void ToDryRunArgs_LeavesNonInstallCommandUntouched() =>
-        Assert.Equal("pip freeze --python \"py\"", WheelService.ToDryRunArgs("pip freeze --python \"py\""));
-
-    // F-02：回滚索引必须与安装索引同源，否则 gfx942/gfx950 的快照在 nightly 里找不到。
-    [Theory]
-    [InlineData("gfx1100")]
-    [InlineData("gfx942")]
-    [InlineData("gfx950")]
-    public void BuildRollbackArgs_UsesSameIndexAsInstall(string arch)
-    {
-        var install = WheelService.BuildTorchInstallArgs(arch, "--python \"py\"");
-        var rollback = WheelService.BuildRollbackArgs(new[] { "torch==1.2.3" }, arch, "--python \"py\"");
-
-        Assert.Contains($"--index-url {WheelService.TorchIndexUrl(arch)}", install);
-        Assert.Contains($"--index-url {WheelService.TorchIndexUrl(arch)}", rollback);
-    }
-
-    [Fact]
-    public void BuildRollbackArgs_UnknownArchFallsBackToNightly() =>
-        Assert.Contains($"--index-url {WheelService.RocmNightlyIndexUrl}",
-            WheelService.BuildRollbackArgs(new[] { "torch==1.2.3" }, null, "--python \"py\""));
 
     [Fact]
     public void SelectReleaseAsset_PrefersMatchThenWhl()
@@ -362,6 +371,7 @@ public class EnvCatalogTests
         var args = RepoService.RobocopyArgs(@"C:\src", @"C:\dst");
         Assert.Contains("/XD", args);
         Assert.Contains(".venv", args);
+        Assert.Contains(VenvService.UpdatedEnvironmentsDirectory, args);
         Assert.Contains("models", args);
         Assert.Contains("/E", args);
     }

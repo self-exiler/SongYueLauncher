@@ -236,8 +236,8 @@ public static class RepoService
     /// <summary>robocopy 覆盖命令：/E + 排除目录/文件。</summary>
     public static string RobocopyArgs(string source, string target)
     {
-        var excludeDirs = "/XD .venv models output input user custom_nodes _update_temp .git";
-        var excludeFiles = $"/XF comfyui-user.bat .last_update_hash {WheelService.SnapshotFileName}";
+        var excludeDirs = $"/XD .venv {VenvService.UpdatedEnvironmentsDirectory} python_env models output input user custom_nodes _update_temp .git";
+        var excludeFiles = "/XF comfyui-user.bat .last_update_hash _pre_update_freeze.txt";
         return $"{CommandLine.Quote(source)} {CommandLine.Quote(target)} /E /XJ /SL /R:2 /W:1 {excludeDirs} {excludeFiles}";
     }
 

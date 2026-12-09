@@ -58,49 +58,88 @@ public class UpdateBoundaryTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedFreezeCannotOverwriteSnapshotOrStartUninstall()
+    public async Task FailedFreezeNeverCreatesCandidateOrUsesLegacySnapshotForRollback()
     {
         var config = Config(uvSucceeds: false); // 只查找文件，pip 参数非法而非执行安装；不联网。
-        var snapshot = WheelService.SnapshotPath(config);
-        File.WriteAllText(snapshot, "torch==last-good-version");
-        var output = new List<string>();
+        var python = config.PythonExe = TestCommand.MakeVenv(Path.Combine(_root, ".venv"));
+        var snapshot = Path.Combine(_root, "_pre_update_freeze.txt");
+        File.WriteAllText(snapshot, "torch==some-version");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            WheelService.TorchUpdateAsync(_runner, config, new ArchInfo("gfx1100", false, true, "rdna3"), output.Add));
-        Assert.Equal("torch==last-good-version", File.ReadAllText(snapshot));
-        Assert.DoesNotContain(output, line => line.Contains("卸载旧"));
+            WheelService.TorchUpdateAsync(_runner, config, Gfx1031));
+        Assert.Equal(python, config.PythonExe);
+        Assert.Equal("torch==some-version", File.ReadAllText(snapshot));
+        Assert.False(WheelService.CanRollback(config));
+        Assert.False(Directory.Exists(Path.Combine(_root, VenvService.UpdatedEnvironmentsDirectory)));
     }
 
-    [Fact]
-    public async Task SnapshotWriteFailureAbortsBeforeUninstallAndPreservesPreviousFile()
-    {
-        var config = Config(); // 专用无副作用命令桩，确保真正走到快照写入，而非提前失败。
-        var snapshot = WheelService.SnapshotPath(config);
-        File.WriteAllText(snapshot, "torch==last-good-version");
-        using var locked = new FileStream(snapshot, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var output = new List<string>();
-        Assert.False(await WheelService.TorchUpdateAsync(_runner, config,
-            new ArchInfo("gfx1100", false, true, "rdna3"), output.Add));
-        Assert.Contains(output, line => line.Contains("快照写入失败"));
-        Assert.Equal("torch==last-good-version", File.ReadAllText(snapshot));
-        Assert.DoesNotContain(output, line => line.Contains("卸载旧"));
-        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
-    }
+    private static readonly ArchInfo Gfx1031 = new("gfx1031", false, true, "rdna12");
 
-    [Fact]
-    public async Task FailedUninstallAbortsInstallationAndRetainsSnapshot()
+    [Theory]
+    [InlineData("fail-install", "安装 ROCm / PyTorch")]
+    [InlineData("fail-check", "uv pip check")]
+    [InlineData("fail-runtime", "SDK / GPU 验收")]
+    public async Task FailedStagingKeepsActiveEnvironmentAndPreviousRollback(string failure, string failedStep)
     {
         var config = Config();
+        var python = config.PythonExe = TestCommand.MakeVenv(Path.Combine(_root, ".venv"));
+        var previous = config.EnvUpdate.RocmRollback = new(_root, python, TestCommand.MakeVenv(Path.Combine(_root, "previous")));
+        File.WriteAllText(Path.Combine(_root, failure), string.Empty);
         var output = new List<string>();
-        var success = await WheelService.TorchUpdateAsync(_runner, config,
-            new ArchInfo("gfx1100", false, true, "rdna3"), line =>
-            {
-                output.Add(line);
-                if (line.StartsWith("[3/6]")) config.UvExe = SystemTool("where.exe");
-            });
-        Assert.False(success);
-        Assert.True(File.Exists(WheelService.SnapshotPath(config)), string.Join(Environment.NewLine, output));
-        Assert.Contains(output, line => line.Contains("卸载失败"));
-        Assert.DoesNotContain(output, line => line.StartsWith("[4/6]"));
+        Assert.False(await WheelService.TorchUpdateAsync(_runner, config, Gfx1031, output.Add));
+        Assert.Equal(python, config.PythonExe);
+        Assert.Equal("test fixture", File.ReadAllText(Path.Combine(_root, ".venv", "pyvenv.cfg")));
+        Assert.Same(previous, config.EnvUpdate.RocmRollback);
+        Assert.Contains(output, line => line.Contains(failedStep + "失败"));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_root, VenvService.UpdatedEnvironmentsDirectory)));
+    }
+
+    [Fact]
+    public async Task SuccessfulStagingInstallsOnlyIntoCandidateAndCanSwitchBackWithoutUv()
+    {
+        var config = Config();
+        var original = Path.Combine(_root, ".venv");
+        var python = config.PythonExe = TestCommand.MakeVenv(original);
+        var db = Path.Combine("Lib", "site-packages", "_rocm_sdk_devel", "bin");
+        config.CustomEnvVars["MIOPEN_SYSTEM_DB_PATH"] = Path.Combine(original, db);
+        config.CustomEnvVars["ROCBLAS_TENSILE_DB_PATH"] = @"D:\shared-rocblas";
+        var output = new List<string>();
+        Assert.True(await WheelService.TorchUpdateAsync(_runner, config, Gfx1031, output.Add), string.Join('\n', output));
+        Assert.NotEqual(python, config.PythonExe);
+        Assert.True(VenvService.IsVenvPython(config.PythonExe));
+        Assert.Equal(Path.Combine(LaunchEnvBuilder.VenvDirFrom(config.PythonExe), db), config.CustomEnvVars["MIOPEN_SYSTEM_DB_PATH"]);
+        Assert.Equal(@"D:\shared-rocblas", config.CustomEnvVars["ROCBLAS_TENSILE_DB_PATH"]);
+        var installs = output.Where(line => line.StartsWith("test-install:")).ToArray();
+        Assert.Equal(2, installs.Length);
+        Assert.All(installs, line => Assert.Contains(config.PythonExe, ReadResult(line)));
+        var torchArgs = ReadResult(installs[1]);
+        Assert.Contains("torch[device-gfx1031]", torchArgs);
+        Assert.Contains("rocm[devel]", torchArgs);
+        Assert.DoesNotContain("rocm-sdk-devel", torchArgs);
+        Assert.Equal(["numpy==2.0", "comfy-kitchen @ https://example.invalid/fork.whl"],
+            ReadResult(Assert.Single(output, line => line.StartsWith("test-requirements:"))));
+        Assert.Contains("test-probe:gfx1031 multiarch", output);
+
+        config.UvExe = Path.Combine(_root, "offline-uv.exe");
+        Assert.True(WheelService.TryRollback(config));
+        Assert.Equal(python, config.PythonExe);
+        Assert.True(File.Exists(python));
+        Assert.Equal(Path.Combine(original, db), config.CustomEnvVars["MIOPEN_SYSTEM_DB_PATH"]);
+        Assert.False(WheelService.CanRollback(config));
+    }
+
+    private static string[] ReadResult(string line) =>
+        System.Text.Json.JsonSerializer.Deserialize<string[]>(line[(line.IndexOf(':') + 1)..])!;
+
+    [Fact]
+    public async Task CancelledStagingDoesNotSwitchOrDeleteActiveEnvironment()
+    {
+        var config = Config();
+        var python = config.PythonExe = TestCommand.MakeVenv(Path.Combine(_root, ".venv"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WheelService.TorchUpdateAsync(_runner, config, Gfx1031,
+            line => { if (line.StartsWith("[4/5]")) _runner.Cancel(); }));
+        Assert.Equal(python, config.PythonExe);
+        Assert.True(File.Exists(python));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_root, VenvService.UpdatedEnvironmentsDirectory)));
     }
 
     [Fact]
@@ -122,6 +161,45 @@ public class UpdateBoundaryTests : IDisposable
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => WheelService.ListInstalledAsync(_runner, config));
         Assert.Contains("输出超过捕获限制", error.Message);
         Assert.True(error.Message.Length < 4096);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DedicatedWheelBatch_ContinuesAfterFailureAndHonorsSourcesAndUpdateFlag(bool update)
+    {
+        var config = Config();
+        config.PythonExe = TestCommand.MakeVenv(Path.Combine(_root, ".venv"));
+        config.EnvUpdate.PypiMirror = "https://example.invalid/simple";
+        var wheelPath = Path.Combine(_root, "local wheels", "test-1.0-py3-none-any.whl");
+        var entries = new WheelCatalogEntry[]
+        {
+            new() { DisplayName = "Broken", Spec = "test-wheel-fails" },
+            new() { DisplayName = "Other arch", ArchRules = [new() { Arch = "gfx1100", Spec = "test-unused" }] },
+            new() { DisplayName = "Pinned", Spec = "pinned==2.0" },
+            new()
+            {
+                DisplayName = "Local", ForceReinstall = true,
+                ArchRules = [new() { Arch = "gfx1201", Spec = wheelPath }, new() { Spec = "test-unused" }],
+            },
+        };
+        var output = new List<string>();
+
+        var result = await WheelService.InstallSpecialWheelsAsync(_runner, config, "gfx1201", entries, update, output.Add);
+
+        Assert.Equal((2, 1, 1), result);
+        var invocations = output.Where(line => line.StartsWith("test-wheel:")).Select(line =>
+            System.Text.Json.JsonSerializer.Deserialize<string[]>(line["test-wheel:".Length..])!).ToArray();
+        Assert.Equal(["test-wheel-fails", "pinned==2.0", wheelPath], invocations.Select(args => args[^1]));
+        Assert.All(invocations, args =>
+        {
+            Assert.Equal(update, args.Contains("--upgrade"));
+            Assert.Contains(config.PythonExe, args);
+            Assert.Contains(config.EnvUpdate.PypiMirror, args);
+            Assert.Equal("--", args[^2]);
+        });
+        Assert.Contains("--force-reinstall", invocations[^1]);
+        Assert.Contains("--no-deps", invocations[^1]);
     }
 
     [Fact]
@@ -282,6 +360,24 @@ public class UpdateBoundaryTests : IDisposable
         }));
         Assert.NotNull(filtered);
         Assert.False(File.Exists(filtered));
+    }
+
+    [Fact]
+    public async Task Rdna2DependencySyncFiltersOfficialKitchenAndConstrainsIndirectRocmDependencies()
+    {
+        var config = Config();
+        File.WriteAllText(Path.Combine(_root, "requirements.txt"),
+            "rocm[devel]\ncomfy-kitchen==0.2.42\n-r nested.txt\nnumpy\n");
+        File.WriteAllText(Path.Combine(_root, "nested.txt"), "rocm-sdk-devel>=10\n");
+        var output = new List<string>();
+        await WheelService.SyncRequirementsAsync(_runner, config, output.Add, "gfx1031");
+        Assert.Equal(["-r nested.txt", "numpy"], ReadResult(Assert.Single(output, line => line.StartsWith("test-requirements:"))));
+        var pins = ReadResult(Assert.Single(output, line => line.StartsWith("test-constraints:")));
+        Assert.Contains("comfy-kitchen==0.2.43", pins);
+        Assert.Contains("rocm-sdk-devel==10.4.0a20261205", pins);
+        Assert.Contains("torch==1.0", pins);
+        Assert.DoesNotContain("numpy==2.0", pins);
+        Assert.Empty(Directory.GetFiles(_root, ".rocm-constraints-*.txt"));
     }
 
     public void Dispose()

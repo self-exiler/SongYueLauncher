@@ -39,21 +39,9 @@ public static class ToolchainService
         };
     }
 
-    /// <summary>
-    /// GPU arch 解析（复用 WMI 名称 + 内置映射，不依赖项目文件 / venv）。
-    /// 多个 AMD 适配器（APU + 独显）时取第一个能映射到已知架构的名字——iGPU 名
-    /// 不匹配任何规则，此前取第一个 AMD 名会让识别整体失效（审查 #18）。
-    /// </summary>
-    public static ArchInfo DetectArch()
-    {
-        var names = GpuInfoService.GetAmdGpuNames();
-        foreach (var name in names)
-        {
-            var arch = GpuArchService.Instance.Map(name);
-            if (arch.Known) return arch;
-        }
-        return GpuArchService.Instance.Map(names.FirstOrDefault() ?? "未知");
-    }
+    /// <summary>安装前选出支持的 GPU；展示名称、架构和模板都来自同一块卡。</summary>
+    public static (string Name, ArchInfo Arch) DetectGpu() =>
+        GpuArchService.Instance.Select(GpuInfoService.GetAmdAdapters());
 
     private static async Task<string?> QueryVersionAsync(string? exe, string args, CancellationToken ct)
     {

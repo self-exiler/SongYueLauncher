@@ -57,6 +57,14 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
         _logRefreshTimer.Tick += OnLogRefreshTick;
         _startLogRefresh = StartLogRefresh;
         _refreshLogBatch = RefreshLogs;
+        LogText.ActualThemeChanged += (_, _) =>
+        {
+            if (!_open || _closing) return;
+            // RichEdit 的 ANSI 片段存的是具体颜色；主题切换后按新调色板回放已渲染日志。
+            _logPosition = 0;
+            _console.Clear();
+            RequestLogRefresh();
+        };
         AutomationProperties.SetName(AutoScrollToggle, "自动滚动");
         RetentionText.Text =
             $"磁盘保护：保留最近 {App.Services.Settings.LogRetainCount} 份，总大小超 {App.Services.Settings.LogRetainTotalMB} MB 从最旧开始删除";

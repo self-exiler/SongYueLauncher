@@ -58,4 +58,55 @@ public class PathHelpersTests : IDisposable
         Assert.Equal("keep", File.ReadAllText(sentinel));
         Assert.True(File.GetAttributes(sentinel).HasFlag(FileAttributes.ReadOnly));
     }
+
+    [Fact]
+    public async Task CacheClear_RemovesDefaultCacheButKeepsJunctionAndProjectData()
+    {
+        var triton = Path.Combine(_root, "triton-cache");
+        var tunable = Path.Combine(_root, "tunableop-cache");
+        var models = Path.Combine(_root, "models");
+        Directory.CreateDirectory(triton);
+        Directory.CreateDirectory(models);
+        File.WriteAllText(Path.Combine(_root, "main.py"), string.Empty);
+        File.WriteAllText(Path.Combine(triton, "kernel.bin"), "compiled");
+        var model = Path.Combine(models, "weights.bin");
+        File.WriteAllText(model, "keep");
+        var code = await ProcessService.RunCommandAsync("cmd.exe",
+            $"/c mklink /J \"{tunable}\" \"{models}\"", _root);
+        Assert.Equal(0, code);
+
+        Assert.Equal((1, 1), CacheService.ClearProjectCaches(_root, default, null));
+
+        Assert.False(Directory.Exists(triton));
+        Assert.True(Directory.Exists(tunable));
+        Assert.Equal("keep", File.ReadAllText(model));
+    }
+
+    [Fact]
+    public void AppDataCleanup_KeepsSettingsBackupsAndRecentTempWrites()
+    {
+        var config = new ConfigService(_root);
+        Directory.CreateDirectory(config.LogDirectory);
+        var pluginBackup = Directory.CreateDirectory(Path.Combine(_root, "plugin_backup")).FullName;
+        var log = Path.Combine(config.LogDirectory, "comfyui_2026-01-01.log");
+        var taskLog = Path.Combine(config.LogDirectory, "envtask_2026-01-01.log");
+        var stale = Path.Combine(_root, $"config.json.{Guid.NewGuid():N}.tmp");
+        foreach (var path in new[] { log, taskLog, stale }) File.WriteAllText(path, "cleanup");
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddHours(-2));
+
+        var keep = new[]
+        {
+            Path.Combine(_root, "config.json"),
+            Path.Combine(_root, "config.broken.2026.json"),
+            Path.Combine(_root, $"config.json.{Guid.NewGuid():N}.tmp"),
+            Path.Combine(_root, "config.json.notes.tmp"),
+            Path.Combine(config.LogDirectory, "notes.log"),
+            Path.Combine(pluginBackup, "keep.py"),
+        };
+        foreach (var path in keep) File.WriteAllText(path, "keep");
+
+        Assert.Equal((3, 0), CacheService.ClearLauncherData(config, default, null));
+        Assert.All(keep, path => Assert.Equal("keep", File.ReadAllText(path)));
+        Assert.All(new[] { log, taskLog, stale }, path => Assert.False(File.Exists(path)));
+    }
 }

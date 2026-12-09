@@ -7,6 +7,9 @@ namespace ComfyUiRocmLauncher.Core.Services;
 /// </summary>
 public static class LaunchEnvBuilder
 {
+    internal const string TritonCacheDirectoryName = "triton-cache";
+    internal const string TunableOpCacheDirectoryName = "tunableop-cache";
+
     /// <summary>固定注入层变量，自定义层不得覆盖。</summary>
     public static readonly string[] FixedKeys = { "PYTHONUTF8", "PYTHONNOUSERSITE", "PATH", "HIP_PATH", "ROCM_PATH" };
 
@@ -79,12 +82,12 @@ public static class LaunchEnvBuilder
 
         if (!env.TryGetValue("TRITON_CACHE_DIR", out var triton) || string.IsNullOrWhiteSpace(triton))
         {
-            triton = Path.Combine(comfyUiDir, "triton-cache");
+            triton = Path.Combine(comfyUiDir, TritonCacheDirectoryName);
             env["TRITON_CACHE_DIR"] = triton;
         }
         if (!env.TryGetValue("PYTORCH_TUNABLEOP_CACHE_DIR", out var tunable) || string.IsNullOrWhiteSpace(tunable))
         {
-            tunable = Path.Combine(comfyUiDir, "tunableop-cache");
+            tunable = Path.Combine(comfyUiDir, TunableOpCacheDirectoryName);
             env["PYTORCH_TUNABLEOP_CACHE_DIR"] = tunable;
         }
 
