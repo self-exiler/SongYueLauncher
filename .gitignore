@@ -64,3 +64,5 @@ installer/output/
 installer/harvest.wxs
 # 瘦身 Bundle 构建期下载的运行时缓存（约 160MB，build.ps1 下载复用）
 installer/cache/
+# 功能演示素材（8MB 视频 + PPT + 截图，约 16MB）：本地留存，不入库
+docs/demo/
