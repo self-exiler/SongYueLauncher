@@ -52,8 +52,9 @@
     "跟随 Windows 显示语言": "Use Windows display language",
     "简体中文": "Chinese (Simplified)",
     "更改将在下次启动时生效。": "Changes take effect the next time you open the launcher.",
-    "搜索页面…": "Search pages…",
+    "启动、配置并维护本机的 ComfyUI 环境。启动、停止与打开浏览器在标题栏随时可用。": "Launch, configure and maintain the local ComfyUI environment. Start, stop and open browser are always available in the title bar.",
     "启动器工具": "Launcher tools",
+    "扩展功能": "Extensions",
     "QQ 机器人": "QQ Bot",
     "用 QQ 指令运行 ComfyUI 工作流。": "Run ComfyUI workflows with QQ commands.",
     "机器人状态": "Bot status",
@@ -751,7 +752,108 @@
     "依赖：跳过，只克隆代码": "Dependencies: skip, clone code only",
     "自动安装（requirements.txt 或 install.py，走已设的 PyPI 镜像）": "install automatically (requirements.txt or install.py via the configured PyPI mirror)",
     "跳过，只克隆代码": "skip, clone code only",
-    "GitHub 镜像：直连": "GitHub mirror: direct"
+    "GitHub 镜像：直连": "GitHub mirror: direct",
+    "API 响应包含损坏的数据帧。": "The API response contained a malformed frame.",
+    "API 响应流意外中断，未收到完成标记。": "The API stream ended without a completion marker.",
+    "服务地址已更换，请重新输入对应的密钥。": "The server address has changed. Enter the key for the new server.",
+    "正在启动…": "Starting…",
+    "AppID / AppSecret 未配置": "AppID or AppSecret is missing",
+    "正在停止…": "Stopping…",
+    "ComfyUI 与开放平台均正常": "ComfyUI and QQ are both available",
+    "(无详情)": "(No details)",
+    "ComfyUI 执行完成但没有产出图片。检查工作流是否缺少 SaveImage 节点(PreviewImage 的产物不会进 history outputs)。": "ComfyUI finished without saving an image. Check for a SaveImage node. PreviewImage output is not saved in history.",
+    "ComfyUI 图片超过 16 MB。": "The ComfyUI image exceeds 16 MB.",
+    "ComfyUI 返回了不支持的图片文件名。": "ComfyUI returned an unsupported image filename.",
+    "指令 -> 工作流模板 + 提示词注入点。由管理面板生成, 也可手改。": "The editor generated these mappings between commands, workflow templates and prompt fields. You can also edit them manually.",
+    "path 用 a.b.c 语法定位到 API 格式 JSON 的字段; from 取值 prompt/negative/seed/width/height/filenamePrefix, 其余用 value 写死。": "Use a.b.c paths to select fields in the API JSON. Set from to prompt, negative, seed, width, height or filenamePrefix. Use value for constants.",
+    "指令须以字母或数字开头，可包含 - 和 _，不能使用 help。": "Start the command with a letter or digit. Hyphens and underscores are allowed. The command help is reserved.",
+    "预计用时和超时必须在 1–3600 秒之间。": "The estimate and timeout must each be between 1 and 3,600 seconds.",
+    "（按节点顺序推断，请核对）": " (inferred from node order, please verify)",
+    "正向": "Positive",
+    "正面": "Positive",
+    "正": "Positive",
+    "负向": "Negative",
+    "负面": "Negative",
+    "反向": "Negative",
+    "负": "Negative",
+    "请选择 ComfyUI 导出的 API 格式工作流，不是普通画布 JSON。": "Choose a workflow exported from ComfyUI in API format. Ordinary canvas JSON cannot be used here.",
+    "试跑指令过长。": "The test command is too long.",
+    "试跑指令没有匹配已设置的前缀。": "The test command does not start with the configured prefix.",
+    "消息不含指令前缀, 静默忽略": "Ignored a message without the command prefix",
+    "等待期间已超出消息回复窗口。": "The reply window closed while this job was waiting.",
+    "服务停止, 当前生成已中断": "Stopped the bot and canceled image generation",
+    "任务执行异常, 继续处理后续": "This job failed. Processing the next job.",
+    "图画出来了，但被 QQ 的内容审核拦了，发不出去。换个收敛一点的描述再试一次吧。": "QQ blocked the generated image during review. Try a different prompt.",
+    "图片未通过 QQ 内容审核。": "QQ blocked the image during review.",
+    "等候 ComfyUI 出图超时。": "Timed out waiting for an image from ComfyUI.",
+    "未能完成出图或发送，请联系机器人管理员查看日志。": "Could not generate or send the image. Ask the bot administrator to check the logs.",
+    "失败提示也发不出去": "Could not send the failure notice",
+    "帮助": "Help",
+    "可用指令：": "Available commands",
+    "群聊请先 @机器人，私聊直接发指令。每次返回一张图。": "Mention the bot first in a group or send a command directly in a private chat. Each request returns one image.",
+    "前面已经排满了，这单没接。等一分钟再发一次吧。": "The queue is full. Try again in a minute.",
+    "剩余回复时间不足，这次没有接单。请稍后重新发送。": "There is too little time left to reply, so this request was declined. Try again later.",
+    "群聊": "Group chat",
+    "单聊": "Private chat",
+    "上传富媒体未返回 file_info。": "The media upload did not return file_info.",
+    "连续换取新 token 仍被拒绝, 请检查 AppID / AppSecret 与开放平台机器人状态; 重试已降速": "New tokens keep being rejected. Check AppID, AppSecret and the QQ bot status. Retries are now less frequent.",
+    "鉴权失败, 正在重新获取 token": "Authentication failed. Requesting a new token.",
+    "QQ 返回了非官方或未加密的网关地址。": "QQ returned an unofficial or unencrypted gateway address.",
+    "正在连接 QQ 网关": "Connecting to the QQ gateway",
+    "QQ 网关返回了不支持的消息帧。": "The QQ gateway returned an unsupported message frame.",
+    "服务端要求重连": "The server requested a reconnect",
+    "会话失效, 丢弃 session 重新 Identify": "The session expired. Starting a new session.",
+    "QQ 机器人已就绪": "The QQ bot is ready",
+    "网关响应缺少 url。": "The gateway response is missing the URL.",
+    "请在启动器的 QQ 机器人页面填写 AppID 和 AppSecret。": "Enter AppID and AppSecret on the QQ Bot page.",
+    "获取 access_token 响应不是 JSON 对象": "The token response is not a JSON object",
+    "获取 access_token 响应缺少 access_token": "The response is missing access_token",
+    "已作废被服务端拒绝的 access_token, 下次调用将重新获取": "The rejected access token was discarded. The next request will obtain a new one.",
+    "[警告] 代码已就位，但依赖安装失败，节点可能无法加载。": "[Warning] The code is in place but dependencies failed to install. Nodes may fail to load.",
+    "请先启用至少一个 QQ 出图工作流。": "Enable at least one QQ image workflow first.",
+    "启动机器人失败。": "Could not start the bot.",
+    "请填写数字 AppID 和 AppSecret。": "Enter a numeric AppID and an AppSecret.",
+    "ComfyUI 地址须为不含凭据、查询和片段的 HTTP(S) 地址。": "Enter an HTTP or HTTPS ComfyUI address without credentials, a query string or a fragment.",
+    "工作流文件超过 4 MB。": "The workflow file exceeds 4 MB.",
+    "[1/5] 读取当前包清单（不修改旧环境）…": "[1/5] Reading installed packages without changing the current environment…",
+    "[2/5] 用当前 Python 创建独立环境 …": "[2/5] Creating a separate environment with the current Python…",
+    "创建独立环境": "Create a separate environment",
+    "uv 返回成功，但未找到新环境的解释器；当前环境未改动。": "uv reported success, but the new interpreter was missing. The current environment is unchanged.",
+    "[3/5] 恢复通用包的原版本与来源（不解析 ROCm 依赖）…": "[3/5] Restoring general packages from their original versions and sources without resolving ROCm dependencies…",
+    "恢复通用包": "Restore general packages",
+    "[4/5] 联合解析并安装 ROCm SDK / PyTorch（AMD 源直连）…": "[4/5] Resolving and installing ROCm SDK and PyTorch together, directly from AMD…",
+    "[5/5] 验证依赖、SDK 版本、hipcc 与目标 GPU 运算 …": "[5/5] Checking dependencies, SDK versions, hipcc and computation on the target GPU…",
+    "SDK / GPU 验收": "SDK and GPU checks",
+    "整合包目录未找到 requirements.txt": "No requirements.txt was found in the ComfyUI directory",
+    "请先安装 ROCm / PyTorch，避免通用依赖拉取其他 PyTorch 构建。": "Install ROCm and PyTorch first to prevent general dependencies from pulling in another PyTorch build.",
+    "[提示] RDNA2 请在「作者专用轮子」安装 comfy-kitchen（RDNA2 HIP）。": "[Tip] For RDNA2, install comfy-kitchen (RDNA2 HIP) under Custom Wheels.",
+    "无效的包名": "Invalid package name",
+    "填写搜索密钥时请同时填写搜索端点。": "Enter a search endpoint when providing a search key.",
+    "代码已就位，但依赖安装失败，详见任务输出。": "The code is in place but dependencies failed to install. See task output.",
+    "等待队列上限必须是 0–20 的整数。": "Enter a waiting queue limit between 0 and 20.",
+    "重启会停止当前机器人队列，并重新加载配置与工作流。": "Restarting stops the current queue and reloads settings and workflows.",
+    "正在启动机器人…": "Starting the bot…",
+    "已启动，等待 QQ 网关就绪。": "The bot has started. Waiting for the QQ gateway.",
+    "机器人已停止": "The bot has stopped",
+    "配置已保存，重启机器人后生效。": "Settings saved. Restart the bot to apply them.",
+    "配置已保存": "Settings saved",
+    "请先填写 AppID 和 AppSecret。": "Enter AppID and AppSecret first.",
+    "正在测试连接…": "Testing the connection…",
+    "下次连接 QQ 时需要重新填写 AppSecret。": "You will need to enter AppSecret again the next time you connect to QQ.",
+    "注入规则须为 JSON 数组。": "Injection rules must be a JSON array.",
+    "至少配置一条 from 为 prompt 的注入规则。": "At least one rule must set from to prompt.",
+    "工作流已保存，重启机器人后生效。": "Workflow saved. Restart the bot to apply it.",
+    "工作流已保存": "Workflow saved",
+    "移除 QQ 出图指令": "Remove QQ image command",
+    "移除": "Remove",
+    "工作流已移除，重启机器人后生效。": "Workflow removed. Restart the bot to apply the change.",
+    "工作流已移除": "Workflow removed",
+    "请输入试跑指令。": "Enter a command for the test run.",
+    "正在本地试跑…": "Running a local test…",
+    "试跑已结束，结果见机器人日志。": "Test finished. See the bot log for results.",
+    "ComfyUI 目录不存在": "The ComfyUI directory does not exist",
+    "插件目录已不存在，请刷新列表": "The plugin directory no longer exists. Refresh the list.",
+    "任务已不在执行槽，不能开始生成。": "The job is no longer in the execution slot and cannot start."
   },
   "templates": [
     {
@@ -1625,6 +1727,250 @@
     {
       "pattern": "GitHub 镜像：(.+?)（在「环境与更新」页设置）",
       "value": "GitHub mirror: {0} (configured on the \"Environment & Updates\" page)"
+    },
+    {
+      "pattern": "模型提前结束回答（(.+?)）。",
+      "value": "The model stopped early ({0})."
+    },
+    {
+      "pattern": "ComfyUI 连不上: (.+?)",
+      "value": "Could not connect to ComfyUI ({0})"
+    },
+    {
+      "pattern": "开放平台鉴权失败: (.+?)",
+      "value": "QQ authentication failed ({0})"
+    },
+    {
+      "pattern": "等待 ComfyUI 执行超时（(.+?)s）。",
+      "value": "ComfyUI timed out after {0} seconds."
+    },
+    {
+      "pattern": "已提交 prompt_id=(.+?), 等待执行",
+      "value": "Submitted prompt_id={0}. Waiting for ComfyUI."
+    },
+    {
+      "pattern": "已取图 (.+?) \\((.+?)KB\\)",
+      "value": "Downloaded {0} ({1} KB)"
+    },
+    {
+      "pattern": "(.+?) 缺少 commands 节点",
+      "value": "The commands node is missing in {0}"
+    },
+    {
+      "pattern": "指令 '(.+?)' 缺少 template",
+      "value": "Command '{0}' needs a template"
+    },
+    {
+      "pattern": "指令 '(.+?)' 的模板不存在: (.+?)",
+      "value": "The template for command '{0}' does not exist at {1}"
+    },
+    {
+      "pattern": "指令 '(.+?)' 有 patch 缺少 path",
+      "value": "A patch in command '{0}' is missing its path"
+    },
+    {
+      "pattern": "工作流指令重复: (.+?)",
+      "value": "Duplicate workflow command '{0}'"
+    },
+    {
+      "pattern": "patch 路径 '(.+?)' 解析失败",
+      "value": "Could not resolve patch path '{0}'"
+    },
+    {
+      "pattern": "未知来源 '(.+?)'",
+      "value": "Unknown input '{0}'"
+    },
+    {
+      "pattern": "正向提示词 -> (.+?)",
+      "value": "Positive prompt → {0}"
+    },
+    {
+      "pattern": "负向提示词 -> (.+?)（默认不改）",
+      "value": "Negative prompt → {0} (unchanged by default)"
+    },
+    {
+      "pattern": "随机种子   -> (.+?)",
+      "value": "Random seed → {0}"
+    },
+    {
+      "pattern": "出图张数   -> (.+?)",
+      "value": "Image count → {0}"
+    },
+    {
+      "pattern": "入队 (.+?) 位置=(.+?) 提示词长度=(.+?)",
+      "value": "Queued {0} in position {1} with a prompt of {2} characters"
+    },
+    {
+      "pattern": "收到，开始画「(.+?)」。预计 (.+?) 秒左右。",
+      "value": "Starting “{0}”. Estimated time is {1} seconds."
+    },
+    {
+      "pattern": "收到，排第 (.+?) 位。前面还有 (.+?) 个，预计 (.+?) 秒左右。",
+      "value": "You are number {0} in the queue, with {1} ahead. Estimated time is {2} seconds."
+    },
+    {
+      "pattern": "开始生成 (.+?) seed=(.+?)",
+      "value": "Generating {0} with seed {1}"
+    },
+    {
+      "pattern": "图片被内容审核拦下\\(code=(.+?)\\), 原图留在 (.+?)",
+      "value": "QQ blocked the image (code {0}). The original is at {1}"
+    },
+    {
+      "pattern": "有 (.+?) 张图被内容审核拦下，剩下的已经发上去了。",
+      "value": "QQ blocked {0} images during review. The rest have been sent."
+    },
+    {
+      "pattern": "完成 (.+?) 用时 (.+?)s, 出图 (.+?) 张",
+      "value": "Completed {0} in {1}s, generated {2} images"
+    },
+    {
+      "pattern": ", 被拦 (.+?) 张",
+      "value": ", blocked {0}"
+    },
+    {
+      "pattern": "生成失败 (.+?)",
+      "value": "Failed to generate {0}"
+    },
+    {
+      "pattern": "平台接口报错 code=(.+?)",
+      "value": "QQ API error code {0}"
+    },
+    {
+      "pattern": "这单失败了：(.+?)",
+      "value": "This job failed. {0}"
+    },
+    {
+      "pattern": "请在指令后输入提示词。用法：(.+?) <提示词>",
+      "value": "Add a prompt after the command. Try {0} <prompt>."
+    },
+    {
+      "pattern": "没有这条指令，请发 (.+?)help 查看已启用指令。",
+      "value": "Unknown command. Send {0}help to see enabled commands."
+    },
+    {
+      "pattern": "  (.+?) 提示词 → (.+?)（约 (.+?)s/张）",
+      "value": "  {0} <prompt> → {1} (about {2}s per image)"
+    },
+    {
+      "pattern": "图片超出回复窗口（(.+?)s），保留在本地。",
+      "value": "The reply window closed after {0}s. The image was saved locally."
+    },
+    {
+      "pattern": "图片被内容审核拦下（(.+?)），保留在本地。",
+      "value": "QQ blocked the image during review ({0}). It was saved locally."
+    },
+    {
+      "pattern": "access_token 被服务端拒绝, 缓存已作废, (.+?)s 后重新获取",
+      "value": "The server rejected the access token. Cleared the cache. Retrying in {0}s."
+    },
+    {
+      "pattern": "\\(鉴权连续失败第 (.+?) 次\\): (.+?)",
+      "value": "({0} consecutive authentication failures) {1}"
+    },
+    {
+      "pattern": "连接中断（(.+?)），(.+?)s 后重试（第 (.+?) 次）",
+      "value": "Disconnected ({0}). Retrying in {1}s (attempt {2})."
+    },
+    {
+      "pattern": "重连中\\(第 (.+?) 次\\)",
+      "value": "Reconnecting (attempt {0})"
+    },
+    {
+      "pattern": "服务端关闭连接：(.+?)",
+      "value": "The server closed the connection ({0})"
+    },
+    {
+      "pattern": "处理消息失败（(.+?)）",
+      "value": "Could not process a message ({0})"
+    },
+    {
+      "pattern": "心跳结束: (.+?)",
+      "value": "Heartbeat stopped ({0})"
+    },
+    {
+      "pattern": "QQ API 失败：HTTP (.+?), code=(.+?)",
+      "value": "QQ API request failed (HTTP {0}, code {1})"
+    },
+    {
+      "pattern": "获取 access_token 失败：code=(.+?)",
+      "value": "Could not obtain an access token (code {0})"
+    },
+    {
+      "pattern": "access_token 已刷新, 有效期 (.+?)s",
+      "value": "Access token refreshed, valid for {0}s"
+    },
+    {
+      "pattern": "expires_in 缺失或无法解析, 按 (.+?)s 兜底",
+      "value": "Could not read expires_in. Using {0}s as the default."
+    },
+    {
+      "pattern": "\\[跳过\\] 「(.+?)」仓库已变化，请重新检测更新",
+      "value": "[Skipped] The repository for “{0}” changed. Check for updates again."
+    },
+    {
+      "pattern": "试跑图片：(.+?)（(.+?) KB）",
+      "value": "Test image {0} ({1} KB)"
+    },
+    {
+      "pattern": "工作流指令已存在：(.+?)",
+      "value": "The workflow command “{0}” already exists."
+    },
+    {
+      "pattern": "\\[任务\\] (.+?)",
+      "value": "[Task] {0}"
+    },
+    {
+      "pattern": "√ 复用现有 venv：(.+?)",
+      "value": "√ Using the existing virtual environment at {0}"
+    },
+    {
+      "pattern": "不支持的 GPU 架构：(.+?)",
+      "value": "Unsupported GPU architecture {0}"
+    },
+    {
+      "pattern": "更新环境目录不能是链接：(.+?)",
+      "value": "The update environment directory cannot be a link ({0})"
+    },
+    {
+      "pattern": "√ 已切换到通过验收的环境：(.+?)",
+      "value": "√ Switched to the verified environment at {0}"
+    },
+    {
+      "pattern": "  更新前环境保留，可离线切回：(.+?)",
+      "value": "  The previous environment is available offline at {0}"
+    },
+    {
+      "pattern": "√ 已切回更新前环境：(.+?)",
+      "value": "√ Restored the previous environment at {0}"
+    },
+    {
+      "pattern": "安装项目通用依赖：(.+?)（保护 ROCm / PyTorch 基线）…",
+      "value": "Installing general dependency {0} while preserving the current ROCm and PyTorch versions…"
+    },
+    {
+      "pattern": "(.+?) 安装失败（退出码 (.+?)）",
+      "value": "Could not install {0} (exit code {1})"
+    },
+    {
+      "pattern": "将从当前虚拟环境卸载「(.+?) (.+?)」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+      "value": "Uninstall “{0} {1}” from the current virtual environment? Other packages may depend on it. This cannot be undone."
+    },
+    {
+      "pattern": "将从当前虚拟环境卸载「(.+?)」。依赖它的组件可能因此无法运行，卸载不可撤销。",
+      "value": "Uninstall “{0}” from the current virtual environment? Other packages may depend on it. This cannot be undone."
+    },
+    {
+      "pattern": "\\[警告\\] (.+?) 个插件代码已就位，但依赖安装失败。",
+      "value": "[Warning] Code was updated for {0} plugins but their dependencies failed to install."
+    },
+    {
+      "pattern": "移除「(.+?)」的注册，不会删除原工作流文件。",
+      "value": "Unregister “{0}”? The original workflow file will be kept."
+    },
+    {
+      "pattern": "无法检测插件：(.+?)",
+      "value": "Could not check the plugin: {0}"
     }
   ]
 }

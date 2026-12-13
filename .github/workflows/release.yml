@@ -25,6 +25,10 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v7
 
+      - name: 检查中英文文案与运行时样例
+        shell: pwsh
+        run: python -X utf8 -B tools/check-i18n.py --strict
+
       - name: 安装 .NET SDK
         uses: actions/setup-dotnet@v6
         with:
