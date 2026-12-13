@@ -239,6 +239,21 @@ public class EnvCatalogTests
     }
 
     [Fact]
+    public void RequirementContinuationsStayWithTheirPackage()
+    {
+        string[] lines =
+        [
+            "torch==2.9.0 \\", "    --hash=sha256:aaa \\", "    --hash=sha256:bbb",
+            "numpy==2.0 \\", "    --hash=sha256:ccc", "-r local.txt",
+            "Comfy.Kitchen[extra] \\", "    --hash=sha256:ddd",
+        ];
+        Assert.Equal(["numpy==2.0 \\", "    --hash=sha256:ccc", "-r local.txt"],
+            RequirementsFilter.Filter(lines, preserveKitchen: true));
+        Assert.True(RequirementsFilter.IsProtected("COMFY_KITCHEN", preserveKitchen: true));
+        Assert.False(RequirementsFilter.IsProtected("comfy-kitchen-tools", preserveKitchen: true));
+    }
+
+    [Fact]
     public void RequirementsFilter_FilteredFileNamedPerSource()
     {
         // 三清单（requirements / manager_requirements / agent_requirements）共用输出目录时，过滤件必须各自派生名字
@@ -279,8 +294,8 @@ public class EnvCatalogTests
     [InlineData("rocm-sdk-core==6.2.41136", true)]
     [InlineData("torchaudio==2.4.0", true)]
     [InlineData("einops==0.8.0", false)]
-    public void IsTorchFamily_PrefixBoundary_ExcludesUnrelatedPackages(string spec, bool expected) =>
-        Assert.Equal(expected, WheelService.IsTorchFamily(spec));
+    public void IsProtected_PrefixBoundary_ExcludesUnrelatedPackages(string spec, bool expected) =>
+        Assert.Equal(expected, RequirementsFilter.IsProtected(spec));
 
     [Fact]
     public void BuildTorchInstallArgs_CommonArchUsesNightlyDirect()

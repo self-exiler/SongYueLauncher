@@ -1,55 +1,81 @@
+using ComfyUiRocmLauncher.Core.Models;
+
 namespace ComfyUiRocmLauncher.Core.Services;
 
-/// <summary>
-/// 长任务调度（SRS FR-8.1）：全局单任务互斥（不排队、不并行）、取消、流式输出。
-/// 组合流程（如 torch 更新的多步骤）用 TryStart/Complete 包裹整段，内部多次 Run 共享同一取消令牌。
-/// Core 侧不依赖 UI；状态机置位（BusyEnv）由 GUI 在 BusyChanged 回调中处理。
-/// </summary>
-public sealed class TaskRunner
+/// <summary>一个操作可包含多条命令，独占期覆盖 UI 准备、子进程、取消和日志收尾。</summary>
+public sealed class TaskRunner(AppStateMachine machine, LogService log, AppConfig settings)
 {
-    private readonly object _gate = new();
     private CancellationTokenSource? _cts;
     private TaskCompletionSource? _completion;
 
     /// <summary>是否已有任务在跑（与任务槽同源，不再维护独立标志位）。</summary>
-    public bool IsBusy { get { lock (_gate) return _cts is not null; } }
-
-    /// <summary>忙碌状态变化（供 GUI 同步状态机与按钮启用）。</summary>
-    public event Action<bool>? BusyChanged;
+    public bool IsBusy { get { lock (machine.Gate) return _cts is not null; } }
 
     /// <summary>当前任务取消令牌（无任务时为 None）。</summary>
-    public CancellationToken Token { get { lock (_gate) return _cts?.Token ?? CancellationToken.None; } }
+    public CancellationToken Token { get { lock (machine.Gate) return _cts?.Token ?? CancellationToken.None; } }
 
-    /// <summary>尝试占用全局任务槽；已被占用返回 false（调用方应放弃本次操作）。</summary>
-    public bool TryStart()
+    /// <summary>已有任务或 ComfyUI 非空闲时返回 false。已受理的任务按原样传播异常和取消。</summary>
+    public async Task<bool> TryRunAsync(string label, Func<Task> body, bool writeLog = true)
     {
-        lock (_gate)
+        if (!TryStart()) return false;
+        try
         {
-            if (_cts is not null) return false;
+            if (writeLog)
+            {
+                log.StartEnvironmentSession();
+                log.ApplyRetention(settings.LogRetainCount, settings.LogRetainTotalMB);
+                log.Append($"[任务] {label}");
+            }
+            await body();
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            log.Append("[已取消] " + label);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.Append("[错误] " + ex.Message);
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                if (writeLog) log.EndSession();
+            }
+            finally { Complete(); }
+        }
+    }
+
+    internal bool TryStart()
+    {
+        lock (machine.Gate)
+        {
+            if (_cts is not null || machine.State != LaunchState.Idle) return false;
             _cts = new CancellationTokenSource();
             _completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            try { BusyChanged?.Invoke(true); }
+            try { machine.ReportEnvBusy(true); }
             catch
             {
-                _cts.Dispose();
-                _cts = null;
-                _completion.TrySetResult();
+                Complete();
                 throw;
             }
             return true;
         }
     }
 
-    /// <summary>释放任务槽。必须与成功的 TryStart 成对调用（放 finally）；未被占用时为空操作。</summary>
-    public void Complete()
+    internal void Complete()
     {
-        lock (_gate)
+        lock (machine.Gate)
         {
             if (_cts is null) return;
             var cancellation = _cts;
             var completion = _completion;
             _cts = null;
-            try { BusyChanged?.Invoke(false); }
+            _completion = null;
+            try { machine.ReportEnvBusy(false); }
             finally
             {
                 cancellation.Dispose();
@@ -58,28 +84,23 @@ public sealed class TaskRunner
         }
     }
 
-    /// <summary>取消当前任务 = 终止其子进程（Run 内部据此 Kill 进程树）。</summary>
-    public void Cancel()
-    {
-        CancellationTokenSource? cancellation;
-        lock (_gate) cancellation = _cts;
-        try { cancellation?.Cancel(); }
-        catch (ObjectDisposedException) { }
-    }
+    public void Cancel() => _ = RequestCancellation();
 
-    /// <summary>取消当前组合任务，并等待调用方的 finally 执行 Complete（含子进程和临时文件收尾）。</summary>
-    public async Task CancelAndWaitAsync()
+    /// <summary>退出时等待整个操作收尾，包括子进程、临时文件和日志。</summary>
+    public Task CancelAndWaitAsync() => RequestCancellation();
+
+    private Task RequestCancellation()
     {
         CancellationTokenSource? cancellation;
         Task completion;
-        lock (_gate)
+        lock (machine.Gate)
         {
             cancellation = _cts;
             completion = _completion?.Task ?? Task.CompletedTask;
         }
         try { cancellation?.Cancel(); }
-        catch (ObjectDisposedException) { }
-        await completion.ConfigureAwait(false);
+        catch (ObjectDisposedException) { /* 请求取消之前任务已经收尾 */ }
+        return completion;
     }
 
     /// <summary>在当前任务槽内执行一条命令，输出流式回调，返回退出码。</summary>

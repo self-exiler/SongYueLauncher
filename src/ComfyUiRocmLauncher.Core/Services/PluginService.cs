@@ -14,8 +14,11 @@ public sealed partial class PluginService
 {
     public sealed record PluginInfo(
         string Name, string Path, bool IsDirectory, bool IsDisabled,
-        bool HasGit, string? Branch, string? Commit, string? RemoteUrl,
-        bool HasRequirements, DateTimeOffset UpdatedAt);
+        bool HasGit, string? Branch, string? HeadHash, string? RemoteUrl,
+        bool HasRequirements, DateTimeOffset UpdatedAt)
+    {
+        public string? Commit => HeadHash is { Length: > 7 } full ? full[..7] : HeadHash;
+    }
 
     public sealed record BackupInfo(string BackupDir, string PluginName, DateTimeOffset UninstalledAt);
 
@@ -73,7 +76,7 @@ public sealed partial class PluginService
             }
 
             return new PluginInfo(name, path, isDir, disabled, hasGit, branch,
-                commit is { Length: > 7 } full ? full[..7] : commit, remote,
+                commit, remote,
                 isDir && File.Exists(Path.Combine(path, "requirements.txt")), updated);
         }
     }

@@ -28,18 +28,52 @@ public static class VenvService
          pythonExe.StartsWith(Path.Combine(comfyUiDir, UpdatedEnvironmentsDirectory) + Path.DirectorySeparatorChar,
              StringComparison.OrdinalIgnoreCase));
 
-    internal static void UseInterpreter(AppConfig config, string python)
+    /// <summary>解释器、随环境迁移的路径与切回记录同步生效。显式切换先写盘，失败则保留原环境。</summary>
+    public static void UseInterpreter(AppConfig config, string python, ConfigService? store = null,
+        RocmEnvironmentRollback? rollback = null)
     {
-        config.CustomEnvVars = RebaseRocmPaths(config, python);
-        config.PythonExe = python;
+        Dictionary<string, string>? rebased = null;
+        EnvUpdateSettings? environment = null;
+
+        AppConfig CreateCandidate()
+        {
+            var next = config.CopyForCommit();
+            rebased = RebaseRocmPaths(config, python);
+            environment = config.EnvUpdate.WithRollback(rollback);
+            next.PythonExe = python;
+            next.CustomEnvVars = rebased;
+            next.EnvUpdate = environment;
+            return next;
+        }
+
+        void ApplyToCurrent()
+        {
+            config.PythonExe = python;
+            config.CustomEnvVars = rebased!;
+            config.EnvUpdate = environment!;
+        }
+
+        if (store is null)
+        {
+            CreateCandidate();
+            ApplyToCurrent();
+            return;
+        }
+
+        // 候选创建、写盘和内存提交必须由 ConfigService 在同一临界区内完成；
+        // torch 更新在后台线程收尾，UI 防抖或 QQ/AI 显式保存可能同时写配置。
+        store.Commit(config, CreateCandidate, ApplyToCurrent);
     }
 
     internal static Dictionary<string, string> RebaseRocmPaths(AppConfig config, string python)
     {
         var env = AppConfig.NormalizeEnvVars(config.CustomEnvVars);
         var previous = LaunchEnvBuilder.VenvDirFrom(config.PythonExe);
-        if (previous.Length == 0) return env;
         var current = LaunchEnvBuilder.VenvDirFrom(python);
+        if (previous.Length == 0 || current.Length == 0 ||
+            !string.Equals(Path.GetFileName(Path.GetDirectoryName(config.PythonExe)), "Scripts", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetFileName(Path.GetDirectoryName(python)), "Scripts", StringComparison.OrdinalIgnoreCase))
+            return env;
         foreach (var key in new[] { "MIOPEN_SYSTEM_DB_PATH", "ROCBLAS_TENSILE_DB_PATH", "ROCBLAS_TENSILE_LIBPATH" })
         {
             if (env.TryGetValue(key, out var path) &&
@@ -49,7 +83,7 @@ public static class VenvService
         return env;
     }
 
-    public static async Task<bool> CreateAsync(TaskRunner runner, AppConfig config, Action<string>? onOutput = null)
+    public static async Task<bool> CreateAsync(TaskRunner runner, AppConfig config, Action<string>? onOutput = null, ConfigService? store = null)
     {
         var uv = ToolLocator.ResolveUv(config);
         if (string.IsNullOrWhiteSpace(config.ComfyUiDir))
@@ -58,11 +92,13 @@ public static class VenvService
             return false;
         }
 
-        var dir = Path.GetFullPath(config.ComfyUiDir);
+        var originalPython = config.PythonExe;
+        var project = config.ComfyUiDir;
+        var dir = Path.GetFullPath(project);
         var python = VenvPython(dir);
         if (IsVenvPython(python))
         {
-            UseInterpreter(config, python);
+            UseInterpreter(config, python, store);
             onOutput?.Invoke($"√ 复用现有 venv：{python}");
             return true;
         }
@@ -73,8 +109,7 @@ public static class VenvService
         }
 
         onOutput?.Invoke("[1/2] uv venv --python 3.12 …");
-        var code = await runner.Run(uv, $"venv --python 3.12 {CommandLine.Quote(Path.Combine(dir, ".venv"))}", dir, onOutput)
-            .ConfigureAwait(false);
+        var code = await runner.Run(uv, $"venv --python 3.12 {CommandLine.Quote(Path.Combine(dir, ".venv"))}", dir, onOutput);
         if (code != 0)
         {
             onOutput?.Invoke($"[错误] 创建 venv 失败（退出码 {code}）");
@@ -87,7 +122,13 @@ public static class VenvService
             return false;
         }
         // venv 一旦创建成功就回填，即使后续命令取消或抛错也不会丢掉已存在的解释器。
-        UseInterpreter(config, python);
+        runner.Token.ThrowIfCancellationRequested();
+        if (project != config.ComfyUiDir || originalPython != config.PythonExe)
+        {
+            onOutput?.Invoke("[错误] 当前项目或解释器已变更，未切换环境");
+            return false;
+        }
+        UseInterpreter(config, python, store);
         onOutput?.Invoke("[2/2] 补装构建工具链 setuptools / wheel / mpmath …");
         var arg = $"pip install setuptools wheel mpmath --python {CommandLine.Quote(python)}";
         if (!string.IsNullOrEmpty(config.EnvUpdate.PypiMirror))

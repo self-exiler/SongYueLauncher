@@ -67,6 +67,9 @@ public sealed class AppConfig : IJsonOnDeserialized
         };
     }
 
+    /// <summary>同步提交使用的浅副本。调用方仅替换顶层属性，不能修改共享的子对象。</summary>
+    internal AppConfig CopyForCommit() => (AppConfig)MemberwiseClone();
+
     void IJsonOnDeserialized.OnDeserialized()
     {
         ComfyUiDir ??= string.Empty;
@@ -115,6 +118,13 @@ public sealed class EnvUpdateSettings : IJsonOnDeserialized
     /// <summary>上一套环境仍在原处。仅当项目和当前解释器都匹配时，才可切回。</summary>
     public RocmEnvironmentRollback? RocmRollback { get; set; }
 
+    internal EnvUpdateSettings WithRollback(RocmEnvironmentRollback? rollback)
+    {
+        var copy = (EnvUpdateSettings)MemberwiseClone();
+        copy.RocmRollback = rollback;
+        return copy;
+    }
+
     void IJsonOnDeserialized.OnDeserialized()
     {
         RepoUrl ??= string.Empty;
@@ -135,6 +145,13 @@ public sealed class QqBotPreferences : IJsonOnDeserialized
     public string ComfyBaseUrl { get; set; } = string.Empty;
     public string CommandPrefix { get; set; } = "/";
     public int MaxWaiting { get; set; } = 2;
+
+    public QqBotPreferences WithoutSecret()
+    {
+        var copy = (QqBotPreferences)MemberwiseClone();
+        copy.AppSecretCipher = string.Empty;
+        return copy;
+    }
 
     void IJsonOnDeserialized.OnDeserialized()
     {
@@ -180,6 +197,24 @@ public sealed class AiApiSettings : IJsonOnDeserialized
     /// <summary>BaseUrl 与 Key 密文都齐备才算已配置。</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(BaseUrl) && !string.IsNullOrWhiteSpace(ApiKeyCipher);
+
+    /// <summary>测试连接和保存共用同一凭据规则。只允许在相同协议、主机和端口下沿用密钥。</summary>
+    public string SavedKeyFor(string address) => KeyForOrigin(BaseUrl, address, ApiKeyCipher);
+
+    public string SavedSearchKeyFor(string address) =>
+        string.IsNullOrWhiteSpace(address) ? "" : KeyForOrigin(SearchEndpoint, address, SearchApiKeyCipher);
+
+    private static string KeyForOrigin(string original, string proposed, string cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return "";
+        if (Uri.TryCreate(original, UriKind.Absolute, out var previous) &&
+            Uri.TryCreate(proposed, UriKind.Absolute, out var next) &&
+            next.Scheme is "https" or "http" && next.UserInfo.Length == 0 &&
+            previous.Scheme == next.Scheme && previous.Port == next.Port &&
+            string.Equals(previous.IdnHost, next.IdnHost, StringComparison.OrdinalIgnoreCase))
+            return cipher;
+        throw new InvalidOperationException("服务地址已更换，请重新输入对应的密钥。");
+    }
 
     void IJsonOnDeserialized.OnDeserialized()
     {

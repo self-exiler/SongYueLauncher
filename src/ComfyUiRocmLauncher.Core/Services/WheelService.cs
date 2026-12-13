@@ -23,9 +23,6 @@ public static class WheelService
     public static string TorchIndexUrl(string arch) =>
         arch is "gfx942" or "gfx950" ? LegacyStagingIndexUrl(arch) : RocmNightlyIndexUrl;
 
-    private static readonly string[] TorchFixed = { "torch", "torchvision", "torchaudio" };
-    private static readonly string[] TorchPrefixes = { "rocm-", "amd-torch-", "amd-torchvision-", "amd-torchaudio-" };
-
     private static readonly HttpClient Http = CreateHttp();
 
     private static HttpClient CreateHttp()
@@ -34,15 +31,6 @@ public static class WheelService
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ComfyUiRocmLauncher");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
-    }
-
-    /// <summary>识别由 AMD 安装步骤统一管理的包；不把 torchmetrics 等名前缀相近的包算进去。</summary>
-    public static bool IsTorchFamily(string nameOrSpec)
-    {
-        var name = nameOrSpec.Trim();
-        var cut = name.IndexOfAny(['=', '[', ' ', '\t', '<', '>', ';', '!', '~', '@', '#']);
-        var pkg = Regex.Replace(cut < 0 ? name : name[..cut], "[-_.]+", "-").ToLowerInvariant();
-        return pkg == "rocm" || TorchFixed.Contains(pkg) || TorchPrefixes.Any(p => pkg.StartsWith(p, StringComparison.Ordinal));
     }
 
     /// <summary>按 arch 组装 torch 安装命令（FR-8.5，AMD 源直连）。gfx1250/gfx115x 无可用构建。</summary>
@@ -106,6 +94,15 @@ public static class WheelService
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return SelectReleaseAsset(ParseReleaseAssets(json), assetMatch);
     }
+
+    // 专用轮子和通用依赖可能跨多条命令。固定解释器和镜像，避免在同一次操作中切换环境。
+    private static AppConfig PackageTarget(AppConfig config) => new()
+    {
+        ComfyUiDir = config.ComfyUiDir,
+        PythonExe = config.PythonExe,
+        UvExe = ToolLocator.ResolveUv(config),
+        EnvUpdate = new() { GithubMirror = config.EnvUpdate.GithubMirror, PypiMirror = config.EnvUpdate.PypiMirror },
+    };
 
     private static string PythonArg(AppConfig config) => $"--python {CommandLine.Quote(config.PythonExe)}";
     private static string PypiIndex(AppConfig config) => MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror);
@@ -177,7 +174,8 @@ public static class WheelService
     }
 
     /// <summary>在独立 venv 安装和验收；只在成功时切换解释器，旧环境不卸载、不移动。</summary>
-    public static async Task<bool> TorchUpdateAsync(TaskRunner runner, AppConfig config, ArchInfo arch, Action<string>? onOutput = null)
+    public static async Task<bool> TorchUpdateAsync(TaskRunner runner, AppConfig config, ArchInfo arch,
+        Action<string>? onOutput = null, ConfigService? store = null)
     {
         if (!arch.Known || !arch.IsAvailable || arch.Arch is null)
         {
@@ -205,25 +203,27 @@ public static class WheelService
             EnvUpdate = new() { PypiMirror = config.EnvUpdate.PypiMirror },
         };
         var installArgs = BuildTorchInstallArgs(arch.Arch, PythonArg(candidate));
+        var originalEnv = AppConfig.NormalizeEnvVars(config.CustomEnvVars);
         var token = runner.Token;
 
         onOutput?.Invoke("[1/5] 读取当前包清单（不修改旧环境）…");
-        var before = await RunUvCaptureAsync(runner, candidate, $"pip freeze --python {CommandLine.Quote(originalPython)}")
-            .ConfigureAwait(false);
-        var retained = before.Where(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#') &&
-            !IsTorchFamily(line)).ToArray();
-        token.ThrowIfCancellationRequested();
         var input = Path.Combine(candidateDir, "retained-requirements.txt");
         var pins = Path.Combine(candidateDir, "retained-constraints.txt");
         var activated = false;
         var ownsCandidate = false;
-        try
+
+        // 后台只操作独立环境。回到调用方上下文后重新核对验收输入，再提交解释器。
+        async Task<bool> PrepareAsync()
         {
+            var before = await RunUvCaptureAsync(runner, candidate, $"pip freeze --python {CommandLine.Quote(originalPython)}")
+                .ConfigureAwait(false);
+            var retained = before.Where(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#') &&
+                !RequirementsFilter.IsProtected(line)).ToArray();
+            token.ThrowIfCancellationRequested();
             var directory = Directory.CreateDirectory(parent);
             if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidOperationException($"更新环境目录不能是链接：{parent}");
             ownsCandidate = true;
-
             onOutput?.Invoke("[2/5] 用当前 Python 创建独立环境 …");
             var code = await RunUvAsync(runner, candidate,
                 $"venv --no-project --no-config --no-python-downloads --python {CommandLine.Quote(originalPython)} {CommandLine.Quote(candidateDir)}",
@@ -242,7 +242,7 @@ public static class WheelService
                     onOutput).ConfigureAwait(false);
                 if (code != 0) return UpdateFailed("恢复通用包", code, onOutput);
                 var restored = await InstalledVersionsAsync(runner, candidate).ConfigureAwait(false);
-                constraints = WriteConstraints(pins, restored.Where(kv => !IsTorchFamily(kv.Key)));
+                constraints = WriteConstraints(pins, restored.Where(kv => !RequirementsFilter.IsProtected(kv.Key)));
             }
 
             onOutput?.Invoke("[4/5] 联合解析并安装 ROCm SDK / PyTorch（AMD 源直连）…");
@@ -255,14 +255,25 @@ public static class WheelService
             code = await RocmRuntimeService.VerifyAsync(runner, candidate, arch, onOutput).ConfigureAwait(false);
             if (code != 0) return UpdateFailed("SDK / GPU 验收", code, onOutput);
 
+            return true;
+        }
+
+        try
+        {
+            if (!await PrepareAsync()) return false;
             token.ThrowIfCancellationRequested();
             if (!SamePath(project, config.ComfyUiDir) || !SamePath(originalPython, config.PythonExe))
             {
                 onOutput?.Invoke("[错误] 当前项目或解释器已变更，未切换环境");
                 return false;
             }
-            VenvService.UseInterpreter(config, candidatePython);
-            config.EnvUpdate.RocmRollback = new(project, candidatePython, originalPython);
+            if (originalEnv.Count != config.CustomEnvVars.Count ||
+                originalEnv.Any(item => !config.CustomEnvVars.TryGetValue(item.Key, out var value) || value != item.Value))
+            {
+                onOutput?.Invoke("[错误] 验收期间环境变量已变更，未切换环境");
+                return false;
+            }
+            VenvService.UseInterpreter(config, candidatePython, store, new(project, candidatePython, originalPython));
             activated = true;
             onOutput?.Invoke($"√ 已切换到通过验收的环境：{candidatePython}");
             onOutput?.Invoke($"  更新前环境保留，可离线切回：{originalPython}");
@@ -289,15 +300,14 @@ public static class WheelService
         config.EnvUpdate.RocmRollback is { } previous && SamePath(config.ComfyUiDir, previous.ComfyUiDir) &&
         SamePath(config.PythonExe, previous.UpdatedPythonExe) && VenvService.IsVenvPython(previous.PreviousPythonExe);
 
-    public static bool TryRollback(AppConfig config, Action<string>? onOutput = null)
+    public static bool TryRollback(AppConfig config, Action<string>? onOutput = null, ConfigService? store = null)
     {
         if (!CanRollback(config))
         {
             onOutput?.Invoke("[错误] 当前项目没有可切回的更新前环境");
             return false;
         }
-        VenvService.UseInterpreter(config, config.EnvUpdate.RocmRollback!.PreviousPythonExe);
-        config.EnvUpdate.RocmRollback = null;
+        VenvService.UseInterpreter(config, config.EnvUpdate.RocmRollback!.PreviousPythonExe, store);
         onOutput?.Invoke($"√ 已切回更新前环境：{config.PythonExe}");
         return true;
     }
@@ -330,13 +340,7 @@ public static class WheelService
             throw new InvalidOperationException("venv 未就绪，请先创建 .venv 并确认 Python 解释器路径。");
 
         // 用户可切换页面修改路径或镜像；同一批任务始终使用发起时的环境。
-        var batchConfig = new AppConfig
-        {
-            ComfyUiDir = config.ComfyUiDir,
-            PythonExe = config.PythonExe,
-            UvExe = ToolLocator.ResolveUv(config),
-            EnvUpdate = new() { GithubMirror = config.EnvUpdate.GithubMirror, PypiMirror = config.EnvUpdate.PypiMirror },
-        };
+        var batchConfig = PackageTarget(config);
         var upgrade = update ? "--upgrade " : string.Empty;
         var commonArgs = PypiIndex(batchConfig) + PythonArg(batchConfig);
         var succeeded = 0;
@@ -409,12 +413,15 @@ public static class WheelService
     }
 
     /// <summary>整合包根目录的项目通用依赖清单（SRS FR-8.6）：按序安装，除主清单外缺失即跳过。</summary>
-    public static readonly string[] RequirementFiles = ["requirements.txt", "manager_requirements.txt", "agent_requirements.txt"];
+    private static readonly string[] RequirementFiles = ["requirements.txt", "manager_requirements.txt", "agent_requirements.txt"];
 
     /// <summary>同步通用依赖，同时用已装版本约束间接依赖，防止替换 ROCm 或 RDNA2 专用轮子。</summary>
     public static async Task<IReadOnlyList<string>> SyncRequirementsAsync(
         TaskRunner runner, AppConfig config, Action<string>? onOutput = null, string? arch = null)
     {
+        if (!Directory.Exists(config.ComfyUiDir))
+            throw new DirectoryNotFoundException("ComfyUI 目录不存在");
+        config = PackageTarget(config);
         var files = RequirementFiles
             .Select(f => Path.Combine(config.ComfyUiDir, f))
             .ToArray();
@@ -426,12 +433,11 @@ public static class WheelService
 
         // WMI 未识别时，也不覆盖已经存在的 comfy-kitchen（可能是离线安装的 RDNA2 fork）。
         var rdna2 = GpuArchService.IsRdna2(arch);
-        var preserveKitchen = rdna2 || (arch is null && before.ContainsKey("comfy-kitchen"));
+        var preserveKitchen = rdna2 || (arch is null && before.Keys.Any(RequirementsFilter.IsKitchen));
         var pins = Path.Combine(config.ComfyUiDir, $".rocm-constraints-{Guid.NewGuid():N}.txt");
         try
         {
-            var constraint = WriteConstraints(pins, before.Where(kv => IsTorchFamily(kv.Key) ||
-                (preserveKitchen && string.Equals(kv.Key, "comfy-kitchen", StringComparison.OrdinalIgnoreCase))));
+            var constraint = WriteConstraints(pins, before.Where(kv => RequirementsFilter.IsProtected(kv.Key, preserveKitchen)));
             foreach (var req in files.Where(File.Exists))
             {
                 var name = Path.GetFileName(req);
@@ -454,21 +460,32 @@ public static class WheelService
         finally { TryDeleteFile(pins); }
 
         var after = await InstalledVersionsAsync(runner, config).ConfigureAwait(false);
-        if (rdna2 && !after.ContainsKey("comfy-kitchen"))
+        if (rdna2 && !after.Keys.Any(RequirementsFilter.IsKitchen))
             onOutput?.Invoke("[提示] RDNA2 请在「作者专用轮子」安装 comfy-kitchen（RDNA2 HIP）。");
         return DiffPackages(before, after);
     }
 
     /// <summary>通用 PyPI：安装输入（包名 / ==版本 / whl URL）。</summary>
-    public static async Task<int> InstallGenericAsync(TaskRunner runner, AppConfig config, string spec, Action<string>? onOutput = null) =>
-        await RunUvAsync(runner, config, $"pip install {CommandLine.Quote(spec)} {PypiIndex(config)}{PythonArg(config)}", onOutput)
-            .ConfigureAwait(false);
+    public static Task<int> InstallGenericAsync(TaskRunner runner, AppConfig config, string spec, Action<string>? onOutput = null)
+        => InstallPackageAsync(runner, config, spec, "", onOutput);
 
-    public static async Task<int> UninstallAsync(TaskRunner runner, AppConfig config, string package, Action<string>? onOutput = null) =>
-        await RunUvAsync(runner, config, $"pip uninstall {CommandLine.Quote(package)} {PythonArg(config)}", onOutput)
-            .ConfigureAwait(false);
+    /// <summary>更新单个包。空版本只放宽目标包的版本限制，保留其他包的解析偏好。</summary>
+    public static Task<int> UpdateGenericAsync(TaskRunner runner, AppConfig config, string name, string? version,
+        Action<string>? onOutput = null)
+    {
+        if (!Regex.IsMatch(name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\z"))
+            throw new ArgumentException("无效的包名", nameof(name));
+        return string.IsNullOrWhiteSpace(version)
+            ? InstallPackageAsync(runner, config, name, $"--upgrade-package {name} ", onOutput)
+            : InstallPackageAsync(runner, config, $"{name}=={version.Trim()}", "", onOutput);
+    }
 
-    public static async Task<IReadOnlyList<string>> ListInstalledAsync(TaskRunner runner, AppConfig config) =>
-        await RunUvCaptureAsync(runner, config, $"pip list {PythonArg(config)}").ConfigureAwait(false);
+    private static Task<int> InstallPackageAsync(TaskRunner runner, AppConfig config, string spec, string options, Action<string>? onOutput)
+        => RunUvAsync(runner, config, $"pip install {options}{PypiIndex(config)}{PythonArg(config)} -- {CommandLine.Quote(spec)}", onOutput);
 
+    public static Task<int> UninstallAsync(TaskRunner runner, AppConfig config, string package, Action<string>? onOutput = null)
+        => RunUvAsync(runner, config, $"pip uninstall {PythonArg(config)} -- {CommandLine.Quote(package)}", onOutput);
+
+    public static Task<IReadOnlyList<string>> ListInstalledAsync(TaskRunner runner, AppConfig config)
+        => RunUvCaptureAsync(runner, config, $"pip list {PythonArg(config)}");
 }

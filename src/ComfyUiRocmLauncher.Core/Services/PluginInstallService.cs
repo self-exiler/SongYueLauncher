@@ -3,6 +3,9 @@ using ComfyUiRocmLauncher.Core.Models;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
+/// <summary>代码落盘后依赖仍可能失败。此时保留插件并提示用户，避免将半完成计入成功数。</summary>
+public enum PluginOperationResult { Failed, DependenciesFailed, Completed }
+
 /// <summary>
 /// 插件安装（SRS FR-10 方案 B）：git clone 到 custom_nodes/&lt;仓库名&gt; + 自动装依赖。
 /// 纯解析函数（地址净化 / 镜像 / 目录名）与执行分离，前者可单测、后者走 TaskRunner 单任务槽。
@@ -52,35 +55,35 @@ public static class PluginInstallService
     /// 安装一个插件：校验 → clone（浅克隆 → 完整克隆，始终验证 TLS）→ 结构提示 → 装依赖。
     /// 只在克隆完成后移入目标位置；失败或取消仅清理本次的临时目录，不动已有插件。
     /// </summary>
-    public static async Task<bool> InstallAsync(
+    public static async Task<PluginOperationResult> InstallAsync(
         TaskRunner runner, AppConfig config, string url, bool installDeps, Action<string>? onOutput = null)
     {
         url = url.Trim();
         if (!IsClonableUrl(url))
         {
             onOutput?.Invoke("[错误] 地址无效：请粘贴 https:// 开头的仓库地址（或 git@host:author/repo.git）");
-            return false;
+            return PluginOperationResult.Failed;
         }
 
         var comfyDir = config.ComfyUiDir;
         if (string.IsNullOrWhiteSpace(comfyDir) || !Directory.Exists(comfyDir))
         {
             onOutput?.Invoke("[错误] ComfyUI 目录不存在，请先在主页「路径设置」中填写");
-            return false;
+            return PluginOperationResult.Failed;
         }
 
         var git = ToolLocator.FindGit(config);
         if (git is null)
         {
             onOutput?.Invoke("[错误] 未找到 git，请先在「环境与更新」页安装（winget install Git.Git）");
-            return false;
+            return PluginOperationResult.Failed;
         }
 
         var target = Path.Combine(PluginService.CustomNodesDir(config), RepoName(url));
         if (Directory.Exists(target) || File.Exists(target) || Directory.Exists(target + ".disabled") || File.Exists(target + ".disabled"))
         {
             onOutput?.Invoke($"[错误] 插件目录已存在：{target}\n       如需重装，请先在插件列表里卸载（或禁用后由「卸载备份」清理）");
-            return false;
+            return PluginOperationResult.Failed;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -92,7 +95,7 @@ public static class PluginInstallService
         Directory.CreateDirectory(staging);
         try
         {
-            if (!await CloneWithFallbackAsync(runner, git, cloneUrl, staging, onOutput).ConfigureAwait(false)) return false;
+            if (!await CloneWithFallbackAsync(runner, git, cloneUrl, staging, onOutput).ConfigureAwait(false)) return PluginOperationResult.Failed;
             if (cloneUrl != url)
             {
                 onOutput?.Invoke($"[i] 还原 origin 为真实地址：{url}");
@@ -112,12 +115,29 @@ public static class PluginInstallService
         if (!installDeps)
         {
             onOutput?.Invoke("√ 安装完成（已跳过依赖安装）");
-            return true;
+            return PluginOperationResult.Completed;
         }
 
-        var depsOk = await InstallDepsAsync(runner, config, target, onOutput).ConfigureAwait(false);
-        onOutput?.Invoke(depsOk ? "√ 安装完成，重启 ComfyUI 后生效" : "√ 代码已就位，但依赖安装失败——节点可能加载不了，见上方输出");
-        return true;
+        var result = await CompleteDependenciesAsync(runner, config, target, onOutput).ConfigureAwait(false);
+        if (result == PluginOperationResult.Completed) onOutput?.Invoke("√ 安装完成，重启 ComfyUI 后生效");
+        return result;
+    }
+
+    internal static async Task<PluginOperationResult> CompleteDependenciesAsync(
+        TaskRunner runner, AppConfig config, string directory, Action<string>? onOutput)
+    {
+        try
+        {
+            if (await InstallDepsAsync(runner, config, directory, onOutput).ConfigureAwait(false))
+                return PluginOperationResult.Completed;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or InvalidOperationException)
+        {
+            onOutput?.Invoke("[错误] " + ex.Message);
+        }
+        onOutput?.Invoke("[警告] 代码已就位，但依赖安装失败，节点可能无法加载。");
+        return PluginOperationResult.DependenciesFailed;
     }
 
     /// <summary>

@@ -43,6 +43,17 @@ internal static class TestCommand
             Console.WriteLine("test-probe:" + string.Join(' ', targets));
             return File.Exists("fail-runtime") ? 1 : 0;
         }
+        // 只模拟插件更新的命令，不启动 Git、uv 或连接远端。
+        if (args is ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=15", .. var remaining])
+            args = remaining;
+        if (args is ["fetch", "--prune", "--", _, _] && File.Exists("plugin-fixture"))
+            return Environment.GetEnvironmentVariable("GIT_DIR") == Path.GetFullPath(".git") ? 0 : 3;
+        if (args is ["merge", "--ff-only", "refs/remotes/__launcher/fetch"] && File.Exists("plugin-fixture"))
+        {
+            File.WriteAllText(Path.Combine(".git", "refs", "heads", "main"), GitHash);
+            File.WriteAllText("requirements.txt", "fixture==1");
+            return 0;
+        }
         if (args is ["ls-remote", "--", _, var reference])
         {
             if (Environment.GetEnvironmentVariable("GIT_TERMINAL_PROMPT") != "0" ||

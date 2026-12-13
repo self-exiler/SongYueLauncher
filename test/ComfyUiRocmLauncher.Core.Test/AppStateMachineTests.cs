@@ -52,10 +52,13 @@ public class AppStateMachineTests
 
 public class TaskRunnerTests
 {
+    private static TaskRunner CreateRunner(AppStateMachine? machine = null) =>
+        new(machine ?? new AppStateMachine(), new LogService(Path.GetTempPath()), new AppConfig());
+
     [Fact]
     public void TryStart_EnforcesSingleSlotAndBusyFlagMatches()
     {
-        var runner = new TaskRunner();
+        var runner = CreateRunner();
 
         Assert.True(runner.TryStart());
         Assert.True(runner.IsBusy);
@@ -70,7 +73,7 @@ public class TaskRunnerTests
     [Fact]
     public void Complete_WithoutStart_DoesNotLeakSlot()
     {
-        var runner = new TaskRunner();
+        var runner = CreateRunner();
 
         runner.Complete(); // 未占用时为空操作，不得重复 Release
         Assert.False(runner.IsBusy);
@@ -79,22 +82,23 @@ public class TaskRunnerTests
     }
 
     [Fact]
-    public void BusyChanged_FiresOnStartAndComplete()
+    public void StateChanged_FiresOnStartAndComplete()
     {
-        var runner = new TaskRunner();
-        var seen = new List<bool>();
-        runner.BusyChanged += seen.Add;
+        var machine = new AppStateMachine();
+        var runner = CreateRunner(machine);
+        var seen = new List<LaunchState>();
+        machine.StateChanged += seen.Add;
 
         runner.TryStart();
         runner.Complete();
 
-        Assert.Equal(new[] { true, false }, seen);
+        Assert.Equal(new[] { LaunchState.BusyEnv, LaunchState.Idle }, seen);
     }
 
     [Fact]
     public async Task CancelAndWait_WaitsForWholeOperationCleanup()
     {
-        var runner = new TaskRunner();
+        var runner = CreateRunner();
         Assert.True(runner.TryStart());
         var token = runner.Token;
         var waiting = runner.CancelAndWaitAsync();
@@ -111,7 +115,7 @@ public class TaskRunnerTests
     [Fact]
     public async Task ConcurrentCompleteAndCancelDoNotDoubleReleaseOrReadDisposedToken()
     {
-        var runner = new TaskRunner();
+        var runner = CreateRunner();
         Assert.True(runner.TryStart());
         var waiting = runner.CancelAndWaitAsync();
         await Task.WhenAll(Enumerable.Range(0, 100).Select(i => Task.Run(() =>
@@ -129,7 +133,7 @@ public class TaskRunnerTests
     [Fact]
     public async Task CancelAndWait_WithoutAnOperationCompletesImmediately()
     {
-        var runner = new TaskRunner();
+        var runner = CreateRunner();
         await runner.CancelAndWaitAsync().WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(runner.IsBusy);
     }

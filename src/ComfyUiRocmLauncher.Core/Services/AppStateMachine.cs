@@ -8,6 +8,8 @@ namespace ComfyUiRocmLauncher.Core.Services;
 /// </summary>
 public sealed class AppStateMachine
 {
+    // 启动与环境任务在同一临界区检查 Idle 并提交状态，不能各持一把锁。
+    internal object Gate { get; } = new();
     private bool _envBusy;
 
     /// <summary>

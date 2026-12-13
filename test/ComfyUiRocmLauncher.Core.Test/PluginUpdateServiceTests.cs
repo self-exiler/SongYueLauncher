@@ -1,3 +1,4 @@
+using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
 
 namespace ComfyUiRocmLauncher.Core.Test;
@@ -53,11 +54,36 @@ public class PluginUpdateServiceTests
         Assert.Equal(expected, PluginUpdateService.StripMirror(url, mirror));
 
     [Fact]
-    public void 检测结论可失效_更新后不会继续显示可更新()
+    public async Task 目录消失只失败该插件_其余插件继续检测()
     {
-        // ForgetAll 只要求可安全重复调用（更新成功后 GUI 会清缓存重测）
-        PluginUpdateService.ForgetAll();
-        PluginUpdateService.Forget(@"D:\comfy\custom_nodes\whatever");
-        PluginUpdateService.ForgetAll();
+        var root = Path.Combine(Path.GetTempPath(), "plugin-check-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var config = new AppConfig { GitExe = TestCommand.ExecutablePath };
+            var runner = new TaskRunner(new AppStateMachine(), new LogService(root), config);
+            var available = Path.Combine(root, "available");
+            Directory.CreateDirectory(available);
+            var missing = new PluginService.PluginInfo(
+                "missing", Path.Combine(root, "missing"), true, false, true, "main",
+                new string('a', 40), "https://example.invalid/missing.git", false, DateTimeOffset.UtcNow);
+            var present = missing with
+            {
+                Name = "present",
+                Path = available,
+                RemoteUrl = "https://example.invalid/present.git",
+            };
+
+            var results = await new PluginUpdateService().CheckAllAsync(runner, config, [missing, present]);
+
+            Assert.Equal(2, results.Count);
+            Assert.Contains("目录已不存在", results[missing.Path].Error);
+            Assert.Null(results[present.Path].Error);
+            Assert.True(results[present.Path].HasUpdate);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }

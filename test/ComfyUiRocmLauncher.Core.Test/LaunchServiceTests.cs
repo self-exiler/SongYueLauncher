@@ -178,6 +178,8 @@ public class LaunchServiceTests : IDisposable
             Assert.True(await _launch.StartAsync(config, TimeSpan.FromSeconds(3)));
             Assert.Equal(LaunchState.Running, _machine.State);
             // TCP 就绪端口由本测试提供；就绪不代表子进程的 .NET 运行时已冷启动并写出首行。
+            Assert.Equal($"http://127.0.0.1:{readyPort}", _launch.GetBrowserUrl(config));
+
             string payload;
             try { payload = await output.Task.WaitAsync(TimeSpan.FromSeconds(20)); }
             catch (TimeoutException ex)
@@ -201,6 +203,7 @@ public class LaunchServiceTests : IDisposable
             Assert.Contains(_log.Snapshot(), line => line.StartsWith($"[启动器] spawn: {TestCommand.ExecutablePath} "));
         }
         finally { await _launch.StopAsync(); }
+        Assert.Equal($"http://127.0.0.1:{closedPort}", _launch.GetBrowserUrl(config));
     }
 
     [Fact]

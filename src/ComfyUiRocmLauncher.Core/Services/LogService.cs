@@ -1,4 +1,5 @@
 using AiDiagnostics.Runtime;
+using System.Text.RegularExpressions;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -79,9 +80,13 @@ public sealed class LogService
     }
 
     /// <summary>开启唯一会话文件；磁盘不可写时报告警告并退回内存缓冲，返回 null。</summary>
-    public string? StartSession()
+    public string? StartSession() => StartSession("comfyui");
+
+    internal void StartEnvironmentSession() => StartSession("envtask");
+
+    private string? StartSession(string prefix)
     {
-        var file = Path.Combine(LogDirectory, $"comfyui_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_{Guid.NewGuid():N}.log");
+        var file = Path.Combine(LogDirectory, $"{prefix}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_{Guid.NewGuid():N}.log");
         string? closeError;
         string? warning = null;
         lock (_fileLock)
@@ -105,8 +110,19 @@ public sealed class LogService
         return null;
     }
 
+    // Git / uv 诊断可能回显带身份信息或签名查询参数的下载 URL。
+    // 进入内存、磁盘、界面与诊断文本之前统一处理，不改实际传给命令的地址。
+    private const RegexOptions UrlOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+    private static readonly Regex UrlUserInfo = new(@"(https?://)[^\s/?#]+@", UrlOptions);
+    private static readonly Regex UrlParameters = new(@"(https?://[^\s?#]+)[?#]\S+", UrlOptions);
+
     public void Append(string line)
     {
+        if (line.Contains("://", StringComparison.Ordinal))
+        {
+            line = UrlUserInfo.Replace(line, "$1***@");
+            line = UrlParameters.Replace(line, "$1?***");
+        }
         lock (_bufferLock)
         {
             _buffer.Enqueue(line);
@@ -166,7 +182,9 @@ public sealed class LogService
             lock (_fileLock)
             {
                 if (!Directory.Exists(LogDirectory)) return 0;
-                var files = new DirectoryInfo(LogDirectory).EnumerateFiles("comfyui_*.log")
+                var files = new DirectoryInfo(LogDirectory).EnumerateFiles("*.log")
+                    .Where(f => f.Name.StartsWith("comfyui_", StringComparison.OrdinalIgnoreCase)
+                        || f.Name.StartsWith("envtask_", StringComparison.OrdinalIgnoreCase))
                     .OrderBy(f => f.CreationTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
                 var remaining = files.Count;
                 var total = files.Sum(SafeLength);

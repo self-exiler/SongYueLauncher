@@ -24,9 +24,9 @@ public static class GpuInfoService
             foreach (var obj in controllers)
             {
                 using var controller = obj;
-                var name = obj["Name"]?.ToString();
+                var name = controller["Name"]?.ToString();
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                var pnpId = obj["PNPDeviceID"]?.ToString();
+                var pnpId = controller["PNPDeviceID"]?.ToString();
                 if (pnpId?.StartsWith(@"PCI\VEN_1002&", StringComparison.OrdinalIgnoreCase) == true ||
                     name.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||
                     name.Contains("ATI", StringComparison.OrdinalIgnoreCase) ||

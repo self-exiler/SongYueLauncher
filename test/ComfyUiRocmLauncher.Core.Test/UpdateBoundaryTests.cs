@@ -6,12 +6,13 @@ namespace ComfyUiRocmLauncher.Core.Test;
 public class UpdateBoundaryTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "crl-update-" + Guid.NewGuid().ToString("N"));
-    private readonly TaskRunner _runner = new();
+    private readonly TaskRunner _runner;
     private static string SystemTool(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), name);
 
     public UpdateBoundaryTests()
     {
         Directory.CreateDirectory(_root);
+        _runner = new TaskRunner(new AppStateMachine(), new LogService(_root), Config());
         Assert.True(_runner.TryStart());
     }
 
@@ -127,6 +128,99 @@ public class UpdateBoundaryTests : IDisposable
         Assert.False(WheelService.CanRollback(config));
     }
 
+    [Fact]
+    public async Task ChangedEnvironmentDuringVerificationPreservesUserEdits()
+    {
+        var config = Config();
+        var original = config.PythonExe = TestCommand.MakeVenv(Path.Combine(_root, ".venv"));
+        config.CustomEnvVars["USER_EDIT"] = "old";
+        var updated = await WheelService.TorchUpdateAsync(_runner, config, Gfx1031, line =>
+        {
+            if (line.StartsWith("[5/5]")) config.CustomEnvVars["USER_EDIT"] = "new";
+        });
+        Assert.False(updated);
+        Assert.Equal(original, config.PythonExe);
+        Assert.Equal("new", config.CustomEnvVars["USER_EDIT"]);
+        Assert.Null(config.EnvUpdate.RocmRollback);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_root, VenvService.UpdatedEnvironmentsDirectory)));
+    }
+
+    [Fact]
+    public void FailedEnvironmentCommitDoesNotChangeInterpreterPathsOrRollback()
+    {
+        var config = Config();
+        var original = config.PythonExe = VenvService.VenvPython(_root);
+        var existing = config.EnvUpdate.RocmRollback = new(_root, original, "previous");
+        var previousDb = config.CustomEnvVars["ROCBLAS_TENSILE_LIBPATH"] = Path.Combine(_root, ".venv", "libs");
+        var store = new ConfigService(_root);
+        Directory.CreateDirectory(Path.Combine(_root, "config.json"));
+        var selected = Path.Combine(_root, "new", "Scripts", "python.exe");
+        Assert.True(Record.Exception(() => VenvService.UseInterpreter(config, selected, store))
+            is IOException or UnauthorizedAccessException);
+        Assert.Same(existing, config.EnvUpdate.RocmRollback);
+        Assert.Equal(original, config.PythonExe);
+        Assert.Equal(previousDb, config.CustomEnvVars["ROCBLAS_TENSILE_LIBPATH"]);
+        Directory.Delete(Path.Combine(_root, "config.json"));
+        VenvService.UseInterpreter(config, selected, store);
+        var restored = store.Load();
+        Assert.Equal(selected, restored.PythonExe);
+        Assert.Equal(Path.Combine(_root, "new", "libs"), restored.CustomEnvVars["ROCBLAS_TENSILE_LIBPATH"]);
+        Assert.Null(restored.EnvUpdate.RocmRollback);
+    }
+
+    [Theory]
+    [InlineData(false, "", "numpy", false)]
+    [InlineData(true, "", "numpy", true)]
+    [InlineData(true, " 1.2.3 ", "numpy==1.2.3", false)]
+    public async Task GenericPackageOperationsPreserveIntentAndIndex(bool update, string version, string spec, bool upgrade)
+    {
+        var config = Config();
+        config.EnvUpdate.PypiMirror = "https://pypi.example/simple";
+        var lines = new List<string>();
+        var code = update
+            ? await WheelService.UpdateGenericAsync(_runner, config, "numpy", version, lines.Add)
+            : await WheelService.InstallGenericAsync(_runner, config, "numpy", lines.Add);
+        Assert.Equal(0, code);
+        var args = ReadResult(Assert.Single(lines, line => line.StartsWith("test-wheel:")));
+        Assert.Equal(upgrade, args.Contains("--upgrade-package"));
+        if (upgrade) Assert.Equal("numpy", args[Array.IndexOf(args, "--upgrade-package") + 1]);
+        Assert.Equal("--", args[^2]);
+        Assert.Equal(spec, args[^1]);
+        Assert.Contains(config.PythonExe, args);
+        Assert.Contains(config.EnvUpdate.PypiMirror, args);
+    }
+
+    [Fact]
+    public async Task PluginCacheUsesFullRevisionAndIsInvalidatedEvenWhenDependenciesFail()
+    {
+        var config = Config();
+        config.GitExe = TestCommand.ExecutablePath;
+        config.PythonExe = Path.Combine(_root, "missing-python.exe");
+        var root = PluginService.CustomNodesDir(config);
+        var folder = Path.Combine(root, "fixture");
+        var git = Path.Combine(folder, ".git");
+        Directory.CreateDirectory(Path.Combine(git, "refs", "heads"));
+        File.WriteAllText(Path.Combine(folder, "plugin-fixture"), "");
+        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\nurl = https://example.invalid/repo.git\n");
+        File.WriteAllText(Path.Combine(git, "HEAD"), "ref: refs/heads/main\n");
+        File.WriteAllText(Path.Combine(git, "refs", "heads", "main"), new string('a', 40));
+        var plugin = Assert.Single(PluginService.Scan(root));
+        var updates = new PluginUpdateService();
+        await updates.CheckAllAsync(_runner, config, [plugin]);
+        Assert.True(updates.HasUpdate(plugin));
+        Assert.False(updates.HasUpdate(plugin with { HeadHash = "aaaaaaa" + new string('b', 33) }));
+        await updates.CheckAllAsync(_runner, config, [plugin]);
+        Assert.False(updates.HasUpdate(plugin with { Branch = "dev" }));
+        await updates.CheckAllAsync(_runner, config, [plugin]);
+        Assert.False(updates.HasUpdate(plugin with { RemoteUrl = "https://different.example/repo" }));
+        await updates.CheckAllAsync(_runner, config, [plugin]);
+
+        var result = await updates.UpdateAsync(_runner, config, plugin, force: false, reinstallDeps: true);
+        Assert.Equal(PluginOperationResult.DependenciesFailed, result);
+        Assert.False(updates.HasUpdate(plugin));
+        Assert.Equal(TestCommand.GitHash, Assert.Single(PluginService.Scan(root)).HeadHash);
+    }
+
     private static string[] ReadResult(string line) =>
         System.Text.Json.JsonSerializer.Deserialize<string[]>(line[(line.IndexOf(':') + 1)..])!;
 
@@ -226,14 +320,14 @@ public class UpdateBoundaryTests : IDisposable
     {
         var config = Config();
         config.GitExe = Path.Combine(_root, "missing-git.exe");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => PluginUpdateService.CheckAllAsync(_runner, config, []));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new PluginUpdateService().CheckAllAsync(_runner, config, []));
     }
 
     [Fact]
     public async Task CancelledPluginUpdateDetectionDoesNotReturnAFalseSuccessfulEmptyResult()
     {
         _runner.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PluginUpdateService.CheckAllAsync(_runner, Config(), []));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new PluginUpdateService().CheckAllAsync(_runner, Config(), []));
     }
 
     [Fact]
@@ -360,6 +454,29 @@ public class UpdateBoundaryTests : IDisposable
         }));
         Assert.NotNull(filtered);
         Assert.False(File.Exists(filtered));
+    }
+
+    [Fact]
+    public async Task SyncKeepsOneInterpreterAndMirrorWhenTheLiveSettingsChange()
+    {
+        var config = Config();
+        var python = config.PythonExe;
+        var mirror = config.EnvUpdate.PypiMirror = "https://original.example/simple";
+        File.WriteAllText(Path.Combine(_root, "requirements.txt"), "numpy");
+        var output = new List<string>();
+        await WheelService.SyncRequirementsAsync(_runner, config, line =>
+        {
+            output.Add(line);
+            if (!line.StartsWith("安装项目通用依赖")) return;
+            config.PythonExe = "other-python";
+            config.UvExe = Path.Combine(_root, "missing-uv");
+            config.EnvUpdate.PypiMirror = "https://changed.example/simple";
+        });
+        var args = ReadResult(Assert.Single(output, line => line.StartsWith("test-install:")));
+        Assert.Contains(python, args);
+        Assert.Contains(mirror, args);
+        Assert.DoesNotContain(config.PythonExe, args);
+        Assert.DoesNotContain(config.EnvUpdate.PypiMirror, args);
     }
 
     [Fact]

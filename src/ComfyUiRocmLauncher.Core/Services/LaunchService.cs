@@ -13,7 +13,8 @@ public sealed class LaunchService
     private readonly ProcessService _process = new();
     private readonly CliArgsCatalog _catalog = CliArgsCatalog.Instance;
     private readonly AppStateMachine _stateMachine;
-    private readonly object _gate = new();
+    private object Gate => _stateMachine.Gate;
+    private string? _sessionUrl;
     private CancellationTokenSource? _startCancellation;
     private Task<bool>? _startTask;
     private Task? _stopTask;
@@ -30,7 +31,7 @@ public sealed class LaunchService
         // ComfyUI 崩溃或被外部关闭时复位状态，避免 UI 停留在"运行中"
         _process.Exited += () =>
         {
-            lock (_gate)
+            lock (Gate)
             {
                 // Starting 由启动任务收尾，Stopping 由停止任务收尾；不能提前释放启动入口。
                 if (State == LaunchState.Running)
@@ -50,13 +51,23 @@ public sealed class LaunchService
 
     public event Action<string>? OutputReceived;
 
-    private void SetState(LaunchState state) => _stateMachine.ReportLaunch(state);
+    /// <summary>运行中的进程使用启动时地址。空闲时才预览尚未生效的编辑值。</summary>
+    public string GetBrowserUrl(AppConfig config)
+    {
+        lock (Gate) return _sessionUrl ?? ArgsBuilder.DeriveBrowserUrl(config.Args, config.ExtraArgs);
+    }
+
+    private void SetState(LaunchState state)
+    {
+        if (state == LaunchState.Idle) _sessionUrl = null;
+        _stateMachine.ReportLaunch(state);
+    }
 
     /// <summary>启动 ComfyUI；返回是否检测到就绪。失败时状态复位为 Idle 并重抛。</summary>
     public Task<bool> StartAsync(AppConfig config, TimeSpan readyTimeout, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_gate)
+        lock (Gate)
         {
             if (_stateMachine.State != LaunchState.Idle || _startTask is { IsCompleted: false }
                 || _stopTask is { IsCompleted: false }) return Task.FromResult(false);
@@ -73,29 +84,31 @@ public sealed class LaunchService
                 LogRetainCount = config.LogRetainCount,
                 LogRetainTotalMB = config.LogRetainTotalMB,
             };
+            var address = ArgsBuilder.DeriveBrowserUrl(startConfig.Args, startConfig.ExtraArgs);
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _sessionUrl = address;
             _startCancellation = cancellation;
             // 准备阶段有同步文件操作，放到后台；任务先登记，状态事件中的 Stop 也能等它收尾。
-            _startTask = Task.Run(() => StartOperationAsync(startConfig, readyTimeout, cancellation, cancellationToken));
+            _startTask = Task.Run(() => StartOperationAsync(startConfig, address, readyTimeout, cancellation, cancellationToken));
             SetState(LaunchState.Starting);
             return _startTask;
         }
     }
 
-    private async Task<bool> StartOperationAsync(AppConfig config, TimeSpan readyTimeout,
+    private async Task<bool> StartOperationAsync(AppConfig config, string address, TimeSpan readyTimeout,
         CancellationTokenSource cancellation, CancellationToken callerToken)
     {
         try
         {
-            lock (_gate) cancellation.Token.ThrowIfCancellationRequested();
-            return await StartCoreAsync(config, readyTimeout, cancellation.Token).ConfigureAwait(false);
+            lock (Gate) cancellation.Token.ThrowIfCancellationRequested();
+            return await StartCoreAsync(config, address, readyTimeout, cancellation.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            lock (_gate) SetState(LaunchState.Stopping);
+            lock (Gate) SetState(LaunchState.Stopping);
             await _process.StopAsync().ConfigureAwait(false);
             Log.EndSession();
-            lock (_gate)
+            lock (Gate)
             {
                 if (_stopTask is not { IsCompleted: false }) SetState(LaunchState.Idle);
             }
@@ -106,7 +119,7 @@ public sealed class LaunchService
         }
         finally
         {
-            lock (_gate)
+            lock (Gate)
             {
                 _startCancellation = null;
                 cancellation.Dispose();
@@ -114,7 +127,7 @@ public sealed class LaunchService
         }
     }
 
-    private async Task<bool> StartCoreAsync(AppConfig config, TimeSpan readyTimeout, CancellationToken cancellationToken)
+    private async Task<bool> StartCoreAsync(AppConfig config, string address, TimeSpan readyTimeout, CancellationToken cancellationToken)
     {
         var comfyDir = config.ComfyUiDir;
         var mainPy = Path.Combine(comfyDir, "main.py");
@@ -156,7 +169,7 @@ public sealed class LaunchService
         OutputReceived += Handler;
         try
         {
-            lock (_gate)
+            lock (Gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var logFile = Log.StartSession();
@@ -166,8 +179,8 @@ public sealed class LaunchService
                 _process.Start(config.PythonExe, arguments, comfyDir, env, cancellationToken);
             }
 
-            var ready = await WaitForReadyAsync(config, readyTimeout, readySignal.Task, cancellationToken).ConfigureAwait(false);
-            lock (_gate)
+            var ready = await WaitForReadyAsync(new Uri(address), readyTimeout, readySignal.Task, cancellationToken).ConfigureAwait(false);
+            lock (Gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (State != LaunchState.Starting) return false;
@@ -181,7 +194,7 @@ public sealed class LaunchService
             }
             // HasExited 不代表输出已读完；等待退出观察任务后再关日志和释放启动入口。
             await _process.StopAsync().ConfigureAwait(false);
-            lock (_gate)
+            lock (Gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Log.Append("[启动器] 进程在启动过程中已退出");
@@ -198,7 +211,7 @@ public sealed class LaunchService
 
     public Task StopAsync()
     {
-        lock (_gate)
+        lock (Gate)
         {
             if (_stopTask is { IsCompleted: false }) return _stopTask;
             if (State is not (LaunchState.Starting or LaunchState.Running or LaunchState.Stopping)
@@ -213,7 +226,7 @@ public sealed class LaunchService
 
     private async Task StopCoreAsync(Task? starting)
     {
-        lock (_gate) { } // 等 StopAsync 发布状态和取消，避免与同步状态回调重入竞争。
+        lock (Gate) { } // 等 StopAsync 发布状态和取消，避免与同步状态回调重入竞争。
         if (starting is not null)
         {
             try { await starting.ConfigureAwait(false); }
@@ -227,7 +240,7 @@ public sealed class LaunchService
         await _process.StopAsync().ConfigureAwait(false);
         Log.EndSession();
         Log.Append("[启动器] 进程已退出");
-        lock (_gate) SetState(LaunchState.Idle);
+        lock (Gate) SetState(LaunchState.Idle);
     }
 
     private async Task<string?> RunRocmSdkStepsAsync(AppConfig config, CancellationToken cancellationToken)
@@ -260,10 +273,9 @@ public sealed class LaunchService
         return root;
     }
 
-    private async Task<bool> WaitForReadyAsync(AppConfig config, TimeSpan timeout, Task readySignal,
+    private async Task<bool> WaitForReadyAsync(Uri address, TimeSpan timeout, Task readySignal,
         CancellationToken cancellationToken)
     {
-        var address = new Uri(ArgsBuilder.DeriveBrowserUrl(config.Args, config.ExtraArgs));
         var clock = Stopwatch.StartNew();
         while (timeout == Timeout.InfiniteTimeSpan || clock.Elapsed < timeout)
         {

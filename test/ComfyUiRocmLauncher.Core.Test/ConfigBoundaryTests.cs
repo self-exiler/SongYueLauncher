@@ -16,6 +16,141 @@ public class ConfigBoundaryTests : IDisposable
     }
 
     [Fact]
+    public void FailedExplicitSaveCannotLeakIntoTheNextAutosave()
+    {
+        Directory.CreateDirectory(_root);
+        var store = new ConfigService(_root);
+        var live = new AppConfig
+        {
+            QqBot = new() { AppId = "42", AppSecretCipher = "old-qq" },
+            AiApi = new() { BaseUrl = "https://old.example", ApiKeyCipher = "old-api" },
+        };
+        var blockedPath = Path.Combine(_root, "config.json");
+        Directory.CreateDirectory(blockedPath); // 无需依赖平台文件锁，原子替换目录一定失败。
+        var cleared = live.QqBot.WithoutSecret();
+        var next = new AiApiSettings { BaseUrl = "https://new.example", ApiKeyCipher = "new-api" };
+        Assert.True(Record.Exception(() => store.SaveQqBot(live, cleared)) is IOException or UnauthorizedAccessException);
+        Assert.True(Record.Exception(() => store.SaveAiApi(live, next)) is IOException or UnauthorizedAccessException);
+        Assert.Equal("old-qq", live.QqBot.AppSecretCipher);
+        Assert.Equal("old-api", live.AiApi.ApiKeyCipher);
+
+        Directory.Delete(blockedPath);
+        live.Language = "en-US";
+        store.Save(live);
+        Assert.Equal("old-qq", store.Load().QqBot.AppSecretCipher);
+        Assert.Equal("old-api", store.Load().AiApi.ApiKeyCipher);
+        store.SaveQqBot(live, cleared);
+        store.SaveAiApi(live, next);
+        var saved = store.Load();
+        Assert.Empty(saved.QqBot.AppSecretCipher);
+        Assert.Equal("42", saved.QqBot.AppId);
+        Assert.Equal("new-api", saved.AiApi.ApiKeyCipher);
+        Assert.Equal("en-US", saved.Language);
+    }
+
+    [Fact]
+    public async Task ConcurrentExplicitSavesKeepBothSectionsOnDiskAndInMemory()
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            var root = Path.Combine(_root, "sections-" + i);
+            Directory.CreateDirectory(root);
+            var store = new ConfigService(root);
+            var live = new AppConfig();
+            using var gate = new Barrier(2);
+
+            var ai = Task.Run(() =>
+            {
+                gate.SignalAndWait();
+                store.SaveAiApi(live, new AiApiSettings { BaseUrl = "https://ai.example", ApiKeyCipher = "ai" });
+            });
+            var qq = Task.Run(() =>
+            {
+                gate.SignalAndWait();
+                store.SaveQqBot(live, new QqBotPreferences { AppId = "42", AppSecretCipher = "qq" });
+            });
+            await Task.WhenAll(ai, qq);
+
+            var saved = store.Load();
+            Assert.Equal("ai", saved.AiApi.ApiKeyCipher);
+            Assert.Equal("qq", saved.QqBot.AppSecretCipher);
+            Assert.Equal("ai", live.AiApi.ApiKeyCipher);
+            Assert.Equal("qq", live.QqBot.AppSecretCipher);
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentInterpreterCommitAndQqSaveKeepBothChanges()
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            var root = Path.Combine(_root, "interpreter-" + i);
+            Directory.CreateDirectory(root);
+            var store = new ConfigService(root);
+            var original = Path.Combine(root, ".venv", "Scripts", "python.exe");
+            var selected = Path.Combine(root, "candidate", "Scripts", "python.exe");
+            var live = new AppConfig
+            {
+                PythonExe = original,
+                CustomEnvVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["MIOPEN_SYSTEM_DB_PATH"] = Path.Combine(root, ".venv", "Lib", "site-packages", "bin"),
+                },
+            };
+            using var gate = new Barrier(2);
+
+            var interpreter = Task.Run(() =>
+            {
+                gate.SignalAndWait();
+                VenvService.UseInterpreter(live, selected, store);
+            });
+            var qq = Task.Run(() =>
+            {
+                gate.SignalAndWait();
+                store.SaveQqBot(live, new QqBotPreferences { AppId = "42", AppSecretCipher = "qq" });
+            });
+            await Task.WhenAll(interpreter, qq);
+
+            var saved = store.Load();
+            var expected = Path.Combine(root, "candidate", "Lib", "site-packages", "bin");
+            Assert.Equal(selected, saved.PythonExe);
+            Assert.Equal(expected, saved.CustomEnvVars["MIOPEN_SYSTEM_DB_PATH"]);
+            Assert.Equal("qq", saved.QqBot.AppSecretCipher);
+            Assert.Equal(selected, live.PythonExe);
+            Assert.Equal(expected, live.CustomEnvVars["MIOPEN_SYSTEM_DB_PATH"]);
+            Assert.Equal("qq", live.QqBot.AppSecretCipher);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://other.example/v1")]
+    [InlineData("http://api.example/v1")]
+    [InlineData("https://api.example:8443/")]
+    [InlineData("https://other.example@api.example/")]
+    public void CredentialsCannotFollowAnotherOrigin(string address)
+    {
+        var settings = new AiApiSettings
+        {
+            BaseUrl = "https://api.example/v1", ApiKeyCipher = "api",
+            SearchEndpoint = "https://api.example/search", SearchApiKeyCipher = "search",
+        };
+        Assert.Throws<InvalidOperationException>(() => settings.SavedKeyFor(address));
+        Assert.Throws<InvalidOperationException>(() => settings.SavedSearchKeyFor(address));
+        Assert.Equal("api", settings.SavedKeyFor("https://API.example:443/v2"));
+        Assert.Equal("search", settings.SavedSearchKeyFor("https://api.example/s"));
+        Assert.Empty(settings.SavedSearchKeyFor(""));
+    }
+
+    [Fact]
+    public void NullDocumentIsBackedUpBeforeDefaultsCanBeSaved()
+    {
+        var live = Load("null");
+        new ConfigService(_root).Save(live);
+        var preserved = Assert.Single(Directory.GetFiles(_root, "config.broken.*.json"));
+        Assert.Equal("null", File.ReadAllText(preserved));
+    }
+
+    [Fact]
     public void Load_NullNodes_RestoresDefaultsWithoutLosingValidFields()
     {
         var config = Load("""
