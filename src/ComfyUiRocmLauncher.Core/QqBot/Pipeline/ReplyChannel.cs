@@ -44,7 +44,7 @@ public sealed class QqReplyChannel : IReplyChannel
     {
         if (!WithinWindow(target, out var age))
         {
-            Log.Warn("reply", $"文本超出回复窗口：{age:0}s > {WindowFor(target.Kind)}s");
+            Log.Warn("reply", $"文本超出回复窗口：{age:0}s > {_pipeline.WindowFor(target.Kind)}s");
             return;
         }
 
@@ -120,13 +120,10 @@ public sealed class QqReplyChannel : IReplyChannel
 
     private static string Brief(Exception ex) => ex is QqApiException api ? api.Message : ex.GetType().Name;
 
-    private int WindowFor(ChatKind kind) =>
-        kind == ChatKind.Group ? _pipeline.PassiveWindowSeconds : _pipeline.DirectWindowSeconds;
-
     private bool WithinWindow(MessageTarget target, out double age)
     {
         age = target.AgeSeconds;
-        return age <= WindowFor(target.Kind);
+        return age < _pipeline.WindowFor(target.Kind);
     }
 
     internal static string KindLabel(ChatKind kind) => kind == ChatKind.Group ? "群聊" : "单聊";

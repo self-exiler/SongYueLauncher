@@ -28,6 +28,16 @@ public sealed class QqBotTests : IDisposable
         Patches = QqBotWorkspace.DetectPatches(Template),
     };
 
+    [Theory]
+    [InlineData("", "http://127.0.0.1:8188")]
+    [InlineData("https://explicit.example:8443/", "https://explicit.example:8443")]
+    public void ExplicitAddressTakesPriorityOverTheCurrentSession(string address, string expected)
+    {
+        var options = new QqBotPreferences { ComfyBaseUrl = address };
+        var runtime = QqBotWorkspace.RuntimeSettings(options, "", "http://127.0.0.1:8188");
+        Assert.Equal(expected, runtime.Comfy.BaseUrl);
+    }
+
     [Fact]
     public void ImportAndRemoveUsePrivateCopiesAndKeepOriginalFiles()
     {
@@ -83,7 +93,7 @@ public sealed class QqBotTests : IDisposable
             }
         }));
         var settings = new BotSettings { Comfy = new ComfySettings { PollIntervalMs = 1 }, Pipeline = new PipelineSettings { MaxWaiting = 0 } };
-        var pipeline = new BotPipeline(settings, Workspace.Load(), new JobQueue(), new ComfyClient(http, settings.Comfy, _root), channel);
+        var pipeline = new BotPipeline(settings, Workspace.Load(), new JobQueue(settings.Pipeline), new ComfyClient(http, settings.Comfy, _root), channel);
         using var run = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         var worker = pipeline.WorkerLoopAsync(run.Token);
         try
@@ -93,6 +103,119 @@ public sealed class QqBotTests : IDisposable
             var image = Assert.Single(Directory.GetFiles(Workspace.OutputDirectory));
             Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(image));
             Assert.Equal(Workspace.OutputDirectory, Path.GetDirectoryName(image));
+        }
+        finally { await run.CancelAsync(); await worker; }
+    }
+
+    private static RenderJob Job(string command, int seconds, int age = 0, ChatKind kind = ChatKind.Group) => new()
+    {
+        Kind = kind, ConversationOpenId = "room", MessageId = Guid.NewGuid().ToString("N"),
+        ReceivedAt = DateTimeOffset.UtcNow.AddSeconds(-age),
+        Workflow = new WorkflowDefinition { Command = command, EstimatedSeconds = seconds },
+        Prompt = "test", Seed = 1,
+    };
+
+    [Fact]
+    public async Task MessageAgeReducesTheReplyBudgetBeforeAnyGpuWork()
+    {
+        Workspace.SaveWorkflow(null, Definition(), true);
+        var settings = new BotSettings();
+        var channel = new ReplyRecorder();
+        var queue = new JobQueue(settings.Pipeline);
+        using var http = new HttpClient(new Stub((_, _) => throw new InvalidOperationException("unexpected request")));
+        var pipeline = new BotPipeline(settings, Workspace.Load(), queue, new ComfyClient(http, settings.Comfy, _root), channel);
+        var received = DateTimeOffset.UtcNow.AddSeconds(-250);
+        var message = new ChatMessage("id", ChatKind.Group, "room", "user", "/draw cat", received);
+        await pipeline.HandleMessageAsync(message, CancellationToken.None);
+        Assert.Contains("剩余回复时间不足", Assert.Single(channel.Events));
+        Assert.Equal(0, queue.WaitingCount);
+
+        await pipeline.HandleMessageAsync(message with { Kind = ChatKind.C2C }, CancellationToken.None);
+        Assert.Equal("ack", channel.Events.Last());
+        Assert.Equal(1, queue.WaitingCount);
+    }
+
+    [Fact]
+    public async Task QueueEstimatesUseEachWorkflowAndTheActualSwitchOrder()
+    {
+        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 });
+        var first = Job("a", 60);
+        var different = Job("b", 90);
+        var preferred = Job("a", 30);
+        Assert.Equal(60, queue.Enqueue(first).EstimatedSeconds);
+        var next = queue.Enqueue(different);
+        Assert.Equal(2, next.Position);
+        Assert.Equal(175, next.EstimatedSeconds);
+        var priority = queue.Enqueue(preferred);
+        Assert.Equal(2, priority.Position);
+        Assert.Equal(90, priority.EstimatedSeconds);
+        Assert.NotNull(queue.Enqueue(Job("a", 1)).Rejection);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        foreach (var expected in new[] { first, preferred, different })
+        {
+            var dequeued = await queue.DequeueAsync(timeout.Token);
+            Assert.Same(expected, dequeued);
+            queue.StartRunning(dequeued);
+            queue.Complete();
+        }
+        Assert.Equal(0, queue.WaitingCount);
+    }
+
+    [Fact]
+    public async Task FasterNewJobsCannotConsumeAnEarlierMessagesRemainingWindow()
+    {
+        var queue = new JobQueue(new PipelineSettings());
+        Assert.Null(queue.Enqueue(Job("a", 105)).Rejection);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var running = await queue.DequeueAsync(timeout.Token);
+        queue.StartRunning(running);
+        try
+        {
+            // 第一张还需约 105s，切换占 25s，下一张 95s，群聊可用预算为 240s。
+            var waiting = queue.Enqueue(Job("b", 95));
+            Assert.Null(waiting.Rejection);
+            Assert.NotNull(queue.Enqueue(Job("a", 45)).Rejection);
+            Assert.Equal(1, queue.WaitingCount);
+        }
+        finally { queue.Complete(); }
+    }
+
+    [Fact]
+    public async Task ClaimedJobDoesNotCountDownBeforeAcknowledgement()
+    {
+        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 });
+        Assert.Null(queue.Enqueue(Job("a", 60)).Rejection);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var claimed = await queue.DequeueAsync(timeout.Token);
+
+        // 回执仍在发送：执行槽已占用，但 60 秒生成估时不能从出队时刻开始消耗。
+        await Task.Delay(1200);
+        var next = queue.Enqueue(Job("b", 90));
+        Assert.Null(next.Rejection);
+        Assert.Equal(2, next.Position);
+        Assert.Equal(175, next.EstimatedSeconds);
+
+        queue.StartRunning(claimed);
+        queue.Complete();
+    }
+
+    [Fact]
+    public async Task TrialReportsItsOwnFailureAndDoesNotWaitForOtherJobs()
+    {
+        Workspace.SaveWorkflow(null, Definition(), true);
+        var settings = new BotSettings();
+        using var http = new HttpClient(new Stub((_, _) => Task.FromResult(Json("{}"))));
+        var pipeline = new BotPipeline(settings, Workspace.Load(), new JobQueue(settings.Pipeline),
+            new ComfyClient(http, settings.Comfy, _root), new ReplyRecorder());
+        using var run = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var worker = pipeline.WorkerLoopAsync(run.Token);
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.SimulateAsync("/draw cat", run.Token));
+            Assert.Contains("prompt_id", error.Message);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.SimulateAsync("no prefix", run.Token));
+            await pipeline.SimulateAsync("/help", run.Token);
         }
         finally { await run.CancelAsync(); await worker; }
     }
@@ -119,7 +242,7 @@ public sealed class QqBotTests : IDisposable
         store.Save(cfg);
         var loaded = store.Load();
         Assert.Equal("opaque", loaded.QqBot.AppSecretCipher);
-        Assert.Equal("http://127.0.0.1:9001", QqBotWorkspace.RuntimeSettings(loaded, "fixture secret").Comfy.BaseUrl);
+        Assert.Equal("http://127.0.0.1:9001", QqBotWorkspace.RuntimeSettings(loaded.QqBot, "fixture secret", ArgsBuilder.DeriveBrowserUrl(loaded.Args, loaded.ExtraArgs)).Comfy.BaseUrl);
         Assert.DoesNotContain("fixture secret", File.ReadAllText(Path.Combine(_root, "config.json")));
     }
 

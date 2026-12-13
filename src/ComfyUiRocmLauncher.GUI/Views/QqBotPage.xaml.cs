@@ -52,7 +52,6 @@ public sealed partial class QqBotPage : Page
         var settings = App.Services.Settings.QqBot;
         AppIdBox.Text = settings.AppId;
         AddressBox.Text = settings.ComfyBaseUrl;
-        AddressBox.PlaceholderText = ArgsBuilder.DeriveBrowserUrl(App.Services.Settings.Args, App.Services.Settings.ExtraArgs);
         PrefixBox.Text = settings.CommandPrefix;
         WaitingBox.Text = settings.MaxWaiting.ToString(CultureInfo.InvariantCulture);
         ProductionSwitch.IsOn = settings.Production;
@@ -78,18 +77,13 @@ public sealed partial class QqBotPage : Page
     }
 
     private static BotSettings BuildRuntime(QqBotPreferences options, string secret)
-    {
-        var app = App.Services.Settings;
-        return QqBotWorkspace.RuntimeSettings(new AppConfig { QqBot = options, Args = app.Args, ExtraArgs = app.ExtraArgs }, secret);
-    }
+        => QqBotWorkspace.RuntimeSettings(options, secret, App.Services.BrowserUrl);
 
     private BotSettings SavePreferences()
     {
         var options = ReadPreferences(protect: true);
         var runtime = BuildRuntime(options, DpapiProtector.Unprotect(options.AppSecretCipher));
-        App.Services.Settings.QqBot = options;
-        App.Services.Save();
-        App.Services.FlushSave();
+        App.Services.ConfigService.SaveQqBot(App.Services.Settings, options);
         LoadPreferences();
         return runtime;
     }
@@ -111,6 +105,8 @@ public sealed partial class QqBotPage : Page
     private void RefreshStatus()
     {
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
+        var address = App.Services.BrowserUrl;
+        if (AddressBox.PlaceholderText != address) AddressBox.PlaceholderText = address;
         StatusText.Text = Bot.State == BotState.Running
             ? $"{Localizer.T(Bot.StatusText)} · {Localizer.T("排队")} {Bot.WaitingCount} · {Localizer.T("指令")} {Bot.EnabledCommandCount}"
             : Localizer.T(Bot.StatusText);
@@ -136,8 +132,11 @@ public sealed partial class QqBotPage : Page
     {
         if (_busy || App.Services.ShutdownToken.IsCancellationRequested) return;
         _busy = true;
-        RefreshStatus();
-        try { await action(); }
+        try
+        {
+            RefreshStatus();
+            await action();
+        }
         catch (OperationCanceledException) { NoticeText.Text = "已取消"; }
         catch (Exception ex) { NoticeText.Text = ex.Message; }
         finally { _busy = false; RefreshStatus(); }
@@ -181,9 +180,8 @@ public sealed partial class QqBotPage : Page
     private async void ClearSecret_Click(object sender, RoutedEventArgs e) => await RunAsync(async () =>
     {
         if (Bot.IsActive || !await UiHelpers.ConfirmAsync(XamlRoot, "清除已保存密钥", "下次连接 QQ 时需要重新填写 AppSecret。", "清除")) return;
-        App.Services.Settings.QqBot.AppSecretCipher = string.Empty;
-        App.Services.Save();
-        App.Services.FlushSave();
+        var current = App.Services.Settings;
+        App.Services.ConfigService.SaveQqBot(current, current.QqBot.WithoutSecret());
         LoadPreferences();
     });
 

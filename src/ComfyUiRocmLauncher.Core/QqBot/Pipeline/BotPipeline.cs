@@ -32,15 +32,23 @@ public sealed class BotPipeline
         _channel = channel;
     }
 
-    public async Task HandleMessageAsync(ChatMessage message, CancellationToken ct)
+    public Task HandleMessageAsync(ChatMessage message, CancellationToken ct)
+        => SubmitAsync(message, trial: false, ct);
+
+    private async Task SubmitAsync(ChatMessage message, bool trial, CancellationToken ct)
     {
-        if (message.Content.Length > 4096) return;
-        var window = message.Kind == ChatKind.Group ? _settings.Pipeline.PassiveWindowSeconds : _settings.Pipeline.DirectWindowSeconds;
-        if (DateTimeOffset.UtcNow - message.ReceivedAt >= TimeSpan.FromSeconds(window)) return;
+        if (message.Content.Length > 4096)
+        {
+            if (trial) throw new InvalidOperationException("试跑指令过长。");
+            return;
+        }
+        if (DateTimeOffset.UtcNow - message.ReceivedAt >= TimeSpan.FromSeconds(_settings.Pipeline.WindowFor(message.Kind)))
+            return;
         var parsed = CommandParser.Parse(message.Content, _registry, _settings.Pipeline.CommandPrefix);
 
         if (parsed.Ignored)
         {
+            if (trial) throw new InvalidOperationException("试跑指令没有匹配已设置的前缀。");
             Log.Debug("job", "消息不含指令前缀, 静默忽略");
             return;
         }
@@ -62,21 +70,13 @@ public sealed class BotPipeline
 
         if (parsed.Error is not null)
         {
+            if (trial) throw new InvalidOperationException(parsed.Error);
             await _channel.SendTextAsync(target, parsed.Error, ct).ConfigureAwait(false);
             return;
         }
 
         var workflow = parsed.Workflow!;
 
-        var budgetError = CheckBudget(workflow, message.Kind);
-        if (budgetError is not null)
-        {
-            await _channel.SendTextAsync(target, budgetError, ct).ConfigureAwait(false);
-            return;
-        }
-
-        // 任务对象本身就是回执的发送目标 —— 否则回执和后续的图片/失败提示会各用一套
-        // 从 0 开始的 msg_seq, 在同一个 msg_id 下撞车, 官方会直接拒发。
         var job = new RenderJob
         {
             Kind = message.Kind,
@@ -86,59 +86,28 @@ public sealed class BotPipeline
             Workflow = workflow,
             Prompt = parsed.Prompt,
             Seed = Random.Shared.NextInt64(0, long.MaxValue),
+            TrialCompletion = trial ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null,
         };
 
-        if (!_queue.TryEnqueue(job, _settings.Pipeline.MaxWaiting, out var position))
+        var admission = _queue.Enqueue(job);
+        if (admission.Rejection is { } rejection)
         {
-            await _channel.SendTextAsync(target, "前面已经排满了，这单没接。等一分钟再发一次吧。", ct).ConfigureAwait(false);
+            if (trial) throw new InvalidOperationException(rejection);
+            await _channel.SendTextAsync(target, rejection, ct).ConfigureAwait(false);
             return;
         }
 
+        var position = admission.Position;
         Log.Info("job", $"入队 {workflow.Command} 位置={position} 提示词长度={job.Prompt.Length}");
-
         var ack = position == 1
-            ? $"收到，开始画「{workflow.Command}」。预计 {workflow.EstimatedSeconds} 秒左右。"
-            : $"收到，排第 {position} 位。前面还有 {position - 1} 个，预计 {workflow.EstimatedSeconds * position} 秒左右。";
-
+            ? $"收到，开始画「{workflow.Command}」。预计 {admission.EstimatedSeconds} 秒左右。"
+            : $"收到，排第 {position} 位。前面还有 {position - 1} 个，预计 {admission.EstimatedSeconds} 秒左右。";
         try { await _channel.SendTextAsync(job, ack, ct).ConfigureAwait(false); }
         finally { job.Acknowledged.TrySetResult(); }
+        if (job.TrialCompletion is { } completion)
+            await completion.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 排队前先算时间预算。这是本项目最重要的一道闸:
-    /// 与其让用户等 6 分钟然后什么都收不到, 不如当场告诉他排不下。
-    /// </summary>
-    private string? CheckBudget(WorkflowDefinition workflow, ChatKind kind)
-    {
-        var settings = _settings.Pipeline;
-        var waiting = _queue.WaitingCount;
-        // WaitingCount 只数"排队中", 不含正在跑的那一单。多群同时发消息时, 后到的群
-        // 看到的 waiting=0 但前面其实还有 1 单在跑, 旧算法会把预算算短一整单。
-        var running = _queue.HasRunningJob ? 1 : 0;
-        var last = _queue.LastWorkflowCommand;
-
-        var switchCost = last is not null &&
-                         !string.Equals(last, workflow.Command, StringComparison.OrdinalIgnoreCase)
-            ? settings.WorkflowSwitchSeconds
-            : 0;
-
-        var perJob = workflow.EstimatedSeconds + switchCost;
-        var needed = (waiting + running + 1) * perJob;
-
-        // 群聊 5 分钟 / 单聊 60 分钟, 预算按会话类型取
-        var window = kind == ChatKind.Group ? settings.PassiveWindowSeconds : settings.DirectWindowSeconds;
-        var budget = window - settings.SafetyMarginSeconds;
-
-        if (needed <= budget) return null;
-
-        Log.Warn("job", $"时间预算不足, 拒绝入队: 需要 {needed}s > 预算 {budget}s " +
-                        $"(排队 {waiting} + 在跑 {running}, 每单 {perJob}s)");
-        return kind == ChatKind.Group
-            ? $"这单接不了了：前面还有 {waiting} 个，加上你要 {needed} 秒，超过群消息 5 分钟的回传窗口。等一两分钟再试。"
-            : $"这单接不了了：前面还有 {waiting} 个，加上你要 {needed} 秒，超时了。等一会儿再试。";
-    }
-
-    /// <summary>串行执行队列, 直到取消。</summary>
     public async Task WorkerLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -156,17 +125,24 @@ public sealed class BotPipeline
             try
             {
                 await job.Acknowledged.Task.WaitAsync(ct).ConfigureAwait(false);
+                if (job.AgeSeconds >= _settings.Pipeline.WindowFor(job.Kind))
+                    throw new TimeoutException("等待期间已超出消息回复窗口。");
+                // 回执完成前不消耗生成估时；确认仍可回复后才登记实际开始时间。
+                _queue.StartRunning(job);
                 await RunJobAsync(job, ct).ConfigureAwait(false);
+                job.TrialCompletion?.TrySetResult();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // 重启/停止打断了正在生成的这一单, 正常收摊, 别把异常抛到循环外
+                job.TrialCompletion?.TrySetCanceled(ct);
                 Log.Info("job", "服务停止, 当前生成已中断");
                 break;
             }
             catch (Exception ex)
             {
                 // RunJobAsync 内部已经上报过错误, 这里只兜底保证 worker 不退出
+                job.TrialCompletion?.TrySetException(ex);
                 Log.Error("job", "任务执行异常, 继续处理后续", ex);
             }
             finally
@@ -187,10 +163,7 @@ public sealed class BotPipeline
             Content: content,
             ReceivedAt: DateTimeOffset.UtcNow);
 
-        await HandleMessageAsync(message, ct).ConfigureAwait(false);
-
-        while (_queue.HasWork)
-            await Task.Delay(150, ct).ConfigureAwait(false);
+        await SubmitAsync(message, trial: true, ct).ConfigureAwait(false);
     }
 
     private async Task RunJobAsync(RenderJob job, CancellationToken ct)
@@ -246,6 +219,7 @@ public sealed class BotPipeline
         }
         catch (Exception ex)
         {
+            if (job.TrialCompletion is not null) throw; // 本地试跑由调用页展示错误，线上继续使用简短回执。
             Log.Error("job", $"生成失败 {job.Workflow.Command}", ex);
 
             // 别把 HTTP 原始报文(带 trace_id / 接口地址)贴进群里, 只给错误码和人话

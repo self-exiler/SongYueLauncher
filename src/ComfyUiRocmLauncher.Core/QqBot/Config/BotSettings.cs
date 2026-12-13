@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using QqComfyBot.Qq;
 
 namespace QqComfyBot.Config;
 
@@ -37,6 +38,8 @@ public sealed class PipelineSettings
     public int WorkflowSwitchSeconds { get; init; } = 25;
     public int MaxImagesPerJob { get; init; } = 1;
     public string CommandPrefix { get; init; } = "/";
+
+    internal int WindowFor(ChatKind kind) => kind == ChatKind.Group ? PassiveWindowSeconds : DirectWindowSeconds;
 }
 
 [JsonSerializable(typeof(global::QqComfyBot.Qq.DispatchFrame))]

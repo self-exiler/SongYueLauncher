@@ -74,7 +74,7 @@ public sealed class BotHost : IAsyncDisposable
             var tokens = new TokenProvider(_apiHttp, _settings.Qq);
             var chatApi = new ChatApi(_apiHttp, tokens, _settings);
             var comfy = new ComfyClient(_comfyHttp, _settings.Comfy, _root);
-            _queue = new JobQueue();
+            _queue = new JobQueue(_settings.Pipeline);
 
             var channel = new QqReplyChannel(chatApi, _settings.Pipeline);
             var pipeline = new BotPipeline(_settings, _registry, _queue, comfy, channel);

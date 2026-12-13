@@ -15,15 +15,6 @@ public sealed class QqApiException : InvalidOperationException
     /// <summary>富媒体信息转存失败, 官方建议重试。</summary>
     public const int MediaTransferFailed = 40034004;
 
-    /// <summary>回复消息 msg_id 已过期。</summary>
-    public const int MsgIdExpired = 40034005;
-
-    /// <summary>被动回复时间或次数超限。</summary>
-    public const int ReplyWindowExceeded = 40034128;
-
-    /// <summary>消息被去重(msg_id + msg_seq 撞车)。</summary>
-    public const int MessageDeduped = 40054005;
-
     /// <summary>AccessToken 无效或过期(/gateway、消息接口都会返回)。</summary>
     public const int AccessTokenInvalid = 11244;
 

@@ -11,11 +11,10 @@ public sealed class QqBotWorkspace(string directory)
     public string OutputDirectory => Path.Combine(DirectoryPath, "output");
     public WorkflowRegistry Load() => WorkflowRegistry.Load(DirectoryPath);
 
-    public static BotSettings RuntimeSettings(AppConfig config, string secret)
+    public static BotSettings RuntimeSettings(QqBotPreferences options, string secret, string defaultAddress)
     {
-        var options = config.QqBot;
         var address = options.ComfyBaseUrl.Trim();
-        if (address.Length == 0) address = ArgsBuilder.DeriveBrowserUrl(config.Args, config.ExtraArgs);
+        if (address.Length == 0) address = defaultAddress;
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
             uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.Host.Length == 0)
             throw new InvalidOperationException("ComfyUI 地址须为不含凭据、查询和片段的 HTTP(S) 地址。");

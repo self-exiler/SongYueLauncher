@@ -67,12 +67,9 @@ public sealed class QqBotService(string root)
     public async Task SimulateAsync(BotSettings settings, string message, CancellationToken ct)
     {
         var registry = Workspace.Load();
-        var command = CommandParser.Parse(message, registry, settings.Pipeline.CommandPrefix);
-        if (command.Ignored) throw new InvalidOperationException("试跑指令没有匹配已设置的前缀。");
-        if (command.Error is { } error) throw new InvalidOperationException(error);
         Log.Configure(Workspace.DirectoryPath);
         using var http = BotHost.CreateComfyHttpClient();
-        var pipeline = new BotPipeline(settings, registry, new JobQueue(), new ComfyClient(http, settings.Comfy, Workspace.DirectoryPath),
+        var pipeline = new BotPipeline(settings, registry, new JobQueue(settings.Pipeline), new ComfyClient(http, settings.Comfy, Workspace.DirectoryPath),
             new LocalReplyChannel());
         using var run = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var worker = pipeline.WorkerLoopAsync(run.Token);
