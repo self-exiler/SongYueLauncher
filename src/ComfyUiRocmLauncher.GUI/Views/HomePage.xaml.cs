@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.Services;
@@ -11,8 +12,10 @@ namespace ComfyUiRocmLauncher.GUI.Views;
 /// <summary>主页（SRS FR-1 + FR-7）：路径设置、启动控制（含 GPU 模板与导出脚本）、状态显示、快捷目录。</summary>
 public sealed partial class HomePage : Page
 {
+    /// <summary>磁贴固定宽度：单行排布，超出可视宽度时由外层 ScrollViewer 左右滚动。</summary>
+    private const double TileWidth = 264;
+
     private bool _syncing;
-    private bool _stopPending;
     private bool _verifying;
     private CancellationTokenSource? _quickDirsRefresh;
     private Task<string>? _versionRequest;
@@ -24,12 +27,11 @@ public sealed partial class HomePage : Page
         var tileContent = (DataTemplate)FeatureTiles.Resources["FeatureTileContent"];
         foreach (var page in GalleryPageInfo.Features)
         {
-            var tile = new Button { Content = page, ContentTemplate = tileContent, Style = tileStyle };
+            var tile = new Button { Content = page, ContentTemplate = tileContent, Style = tileStyle, Width = TileWidth };
             AutomationProperties.SetName(tile, page.Title);
             tile.Click += FeatureTile_Click;
-            FeatureTiles.Children.Add(tile);
+            TileRow.Children.Add(tile);
         }
-        FeatureTiles.SizeChanged += (_, e) => ArrangeTiles(e.NewSize.Width);
         SizeChanged += (_, e) =>
         {
             HeroContent.Padding = HomeBody.Padding = ThemeHelper.PagePadding(e.NewSize.Width);
@@ -42,20 +44,27 @@ public sealed partial class HomePage : Page
 
     private AppConfig Settings => App.Services.Settings;
 
-    // 少量固定入口按可用宽度排列，不需要虚拟化。
-    private void ArrangeTiles(double width)
+    /// <summary>
+    /// 标题栏「启动」前的草稿提交：把仍停在文本框里、尚未失焦的路径写进配置，并在解释器留空时补上默认 venv。
+    /// 页面未加载（用户在其他页）时草稿已在 Unloaded 里提交过，不再重复回写，避免用过期文本覆盖配置。
+    /// </summary>
+    internal void CommitLaunchDrafts()
     {
-        var columns = width >= 800 ? 4 : width >= 348 ? 2 : 1;
-        if (FeatureTiles.ColumnDefinitions.Count == columns) return;
-        FeatureTiles.ColumnDefinitions.Clear();
-        FeatureTiles.RowDefinitions.Clear();
-        for (var i = 0; i < columns; i++) FeatureTiles.ColumnDefinitions.Add(new ColumnDefinition());
-        for (var i = 0; i < FeatureTiles.Children.Count; i++)
-        {
-            if (i % columns == 0) FeatureTiles.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetColumn((FrameworkElement)FeatureTiles.Children[i], i % columns);
-            Grid.SetRow((FrameworkElement)FeatureTiles.Children[i], i / columns);
-        }
+        if (!IsLoaded) return;
+        CommitProjectDirectory();
+        if (string.IsNullOrWhiteSpace(PythonBox.Text))
+            PythonBox.Text = VenvService.VenvPython(Settings.ComfyUiDir);
+        CommitPython();
+    }
+
+    /// <summary>单行磁贴横向滚动：滚轮默认只滚纵向，这里把增量转给横向偏移；整行放得下时不拦截页面滚动。</summary>
+    private void FeatureTiles_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (FeatureTiles.ScrollableWidth <= 0) return;
+        var delta = e.GetCurrentPoint(FeatureTiles).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        FeatureTiles.ChangeView(FeatureTiles.HorizontalOffset - delta, null, null);
+        e.Handled = true;
     }
 
     private void FeatureTile_Click(object sender, RoutedEventArgs e)
@@ -71,12 +80,13 @@ public sealed partial class HomePage : Page
         {
             ComfyDirBox.Text = Settings.ComfyUiDir;
             if (string.IsNullOrWhiteSpace(Settings.PythonExe) && !string.IsNullOrWhiteSpace(Settings.ComfyUiDir))
-                Settings.PythonExe = VenvService.VenvPython(Settings.ComfyUiDir);
+                VenvService.UseInterpreter(Settings, VenvService.VenvPython(Settings.ComfyUiDir));
             PythonBox.Text = Settings.PythonExe;
         }
         finally { _syncing = false; }
 
         App.Services.StateChanged += OnStateChanged;
+        App.Services.BeforeFlushSave += CommitPendingPaths;
         RefreshState();
         RefreshSelectedTab();
     }
@@ -159,6 +169,8 @@ public sealed partial class HomePage : Page
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        CommitPendingPaths();
+        App.Services.BeforeFlushSave -= CommitPendingPaths;
         App.Services.StateChanged -= OnStateChanged;
         _quickDirsRefresh?.Cancel();
         _versionRequest = null;
@@ -167,6 +179,8 @@ public sealed partial class HomePage : Page
     private void OnStateChanged(LaunchState state) => DispatcherQueue.TryEnqueue(() =>
     {
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
+        if (state == LaunchState.Idle && !PythonPathCard.IsEnabled)
+            PythonBox.Text = Settings.PythonExe;
         RefreshState();
         if (state == LaunchState.Idle && HomeTabs.SelectedItem == StatusTab) _ = RefreshVersionAsync();
     });
@@ -175,9 +189,6 @@ public sealed partial class HomePage : Page
     {
         var state = App.Services.State;
         RunStateText.Text = LaunchStates.Text(state);
-        StartButton.IsEnabled = state == LaunchState.Idle;
-        StopButton.IsEnabled = !_stopPending && state is LaunchState.Starting or LaunchState.Running or LaunchState.Stopping;
-        BrowserButton.IsEnabled = state == LaunchState.Running;
         RefreshTemplateActions();
         ComfyPathCard.IsEnabled = state == LaunchState.Idle;
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
@@ -235,28 +246,51 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private void ComfyDirBox_TextChanged(object sender, TextChangedEventArgs e)
+    /// <summary>页面卸载或应用立即落盘前，提交仍停留在文本框里的路径草稿。</summary>
+    private void CommitPendingPaths()
+    {
+        if (_syncing || App.Services.State != LaunchState.Idle) return;
+        try
+        {
+            CommitProjectDirectory();
+            CommitPython();
+        }
+        catch (Exception ex)
+        {
+            // 提交钩子不能阻断窗口关闭或配置落盘；错误仍进入统一日志。
+            App.Services.Log.Append("[错误] " + ex.Message);
+        }
+    }
+
+    private void ComfyDirBox_LostFocus(object sender, RoutedEventArgs e) => CommitProjectDirectory();
+
+    private void PythonBox_LostFocus(object sender, RoutedEventArgs e) => CommitPython();
+
+    private void CommitProjectDirectory()
     {
         if (_syncing) return;
-        var useDefaultPython = string.IsNullOrWhiteSpace(Settings.PythonExe) ||
-            VenvService.IsProjectPython(Settings.ComfyUiDir, Settings.PythonExe);
-        Settings.ComfyUiDir = ComfyDirBox.Text.Trim();
+        var directory = ComfyDirBox.Text.Trim();
+        if (directory == Settings.ComfyUiDir) return;
+        // 以文本框草稿判断解释器是否仍由项目目录管理；否则关闭/卸载时提交目录会覆盖尚未失焦的自定义解释器。
+        var draftedPython = PythonBox.Text.Trim();
+        var useDefaultPython = string.IsNullOrWhiteSpace(draftedPython) ||
+            VenvService.IsProjectPython(Settings.ComfyUiDir, draftedPython);
+        Settings.ComfyUiDir = directory;
         if (useDefaultPython)
         {
-            Settings.PythonExe = string.IsNullOrWhiteSpace(Settings.ComfyUiDir)
-                ? string.Empty : VenvService.VenvPython(Settings.ComfyUiDir);
-            _syncing = true;
-            try { PythonBox.Text = Settings.PythonExe; }
-            finally { _syncing = false; }
+            PythonBox.Text = directory.Length == 0 ? string.Empty : VenvService.VenvPython(directory);
+            VenvService.UseInterpreter(Settings, PythonBox.Text);
         }
         App.Services.Save();
         if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
     }
 
-    private void PythonBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void CommitPython()
     {
         if (_syncing) return;
-        Settings.PythonExe = PythonBox.Text.Trim();
+        var python = PythonBox.Text.Trim();
+        if (python == Settings.PythonExe) return;
+        VenvService.UseInterpreter(Settings, python);
         App.Services.Save();
         if (TemplatePreview.IsExpanded) PopulateTemplatePreview();
     }
@@ -264,13 +298,17 @@ public sealed partial class HomePage : Page
     private async void BrowseComfyDir_Click(object sender, RoutedEventArgs e)
     {
         var path = await UiHelpers.PickFolderAsync();
-        if (path is not null && IsLoaded && App.Services.State == LaunchState.Idle) ComfyDirBox.Text = path;
+        if (path is null || !IsLoaded || App.Services.State != LaunchState.Idle) return;
+        ComfyDirBox.Text = path;
+        CommitProjectDirectory();
     }
 
     private async void BrowsePython_Click(object sender, RoutedEventArgs e)
     {
         var path = await UiHelpers.PickFileAsync(".exe");
-        if (path is not null && IsLoaded && App.Services.State == LaunchState.Idle) PythonBox.Text = path;
+        if (path is null || !IsLoaded || App.Services.State != LaunchState.Idle) return;
+        PythonBox.Text = path;
+        CommitPython();
     }
 
     private async void VerifyPython_Click(object sender, RoutedEventArgs e)
@@ -309,46 +347,6 @@ public sealed partial class HomePage : Page
         }
         finally { _verifying = false; }
     }
-
-    private async void Start_Click(object sender, RoutedEventArgs e)
-    {
-        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
-
-        try
-        {
-            if (string.IsNullOrWhiteSpace(Settings.PythonExe))
-                PythonBox.Text = VenvService.VenvPython(Settings.ComfyUiDir);
-            // 就绪后不代开浏览器：自动打开只由启动参数 --auto-launch 决定（SRS v1.17）
-            await App.Services.Launch.StartAsync(Settings, TimeSpan.FromSeconds(180), App.Services.ShutdownToken);
-        }
-        catch (Exception ex)
-        {
-            // LaunchService 失败时已自行复位为 Idle，这里只提示
-            App.Services.Log.Append($"[错误] 启动失败：{ex.Message}");
-            await UiHelpers.ShowErrorAsync(XamlRoot, "启动失败", ex.Message);
-        }
-    }
-
-    private async void Stop_Click(object sender, RoutedEventArgs e)
-    {
-        if (_stopPending) return;
-        _stopPending = true;
-        RefreshState();
-        try { await App.Services.Launch.StopAsync(); }
-        catch (Exception ex)
-        {
-            App.Services.Log.Append($"[错误] 停止失败：{ex.Message}");
-            await UiHelpers.ShowErrorAsync(XamlRoot, "停止失败", ex.Message);
-        }
-        finally
-        {
-            _stopPending = false;
-            if (IsLoaded) RefreshState();
-        }
-    }
-
-    private void OpenBrowser_Click(object sender, RoutedEventArgs e) =>
-        UiHelpers.OpenUrl(ArgsBuilder.DeriveBrowserUrl(Settings.Args, Settings.ExtraArgs));
 
     private void QuickDir_Click(object sender, RoutedEventArgs e)
     {

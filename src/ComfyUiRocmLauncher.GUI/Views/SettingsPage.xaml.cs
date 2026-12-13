@@ -79,36 +79,31 @@ public sealed partial class SettingsPage : Page
         if (!CanClear || !await UiHelpers.ConfirmAsync(XamlRoot, title, message, title)) return;
 
         var services = App.Services;
-        if (!CanClear || !services.Tasks.TryStart()) return;
-        ApplyGuards();
-        CleanupStatus.Visibility = Visibility.Visible;
-        CancelClearButton.Visibility = Visibility.Visible;
-        CancelClearButton.IsEnabled = true;
-        CleanupStatusText.Text = title + " 进行中…";
+        if (!CanClear) return;
         try
         {
-            var token = services.Tasks.Token;
-            var (cleared, failed) = await Task.Run(() => cleanup(token), token);
-            var summary = cleared == 0 && failed == 0
-                ? "没有需要清理的项目。"
-                : $"{title}结束：已清理 {cleared} 项，失败 {failed} 项。";
-            CleanupStatusText.Text = summary;
-            services.Log.Append(summary);
+            // 清理启动器历史日志时，不在待清理目录内开启新的日志文件。
+            await services.Tasks.TryRunAsync(title, async () =>
+            {
+                ApplyGuards();
+                CleanupStatus.Visibility = Visibility.Visible;
+                CancelClearButton.Visibility = Visibility.Visible;
+                CancelClearButton.IsEnabled = true;
+                CleanupStatusText.Text = title + " 进行中…";
+                var token = services.Tasks.Token;
+                var (cleared, failed) = await Task.Run(() => cleanup(token), token);
+                var summary = cleared == 0 && failed == 0
+                    ? "没有需要清理的项目。"
+                    : $"{title}结束：已清理 {cleared} 项，失败 {failed} 项。";
+                CleanupStatusText.Text = summary;
+                services.Log.Append(summary);
+            }, writeLog: false);
         }
-        catch (OperationCanceledException)
-        {
-            CleanupStatusText.Text = "[已取消] " + title;
-            services.Log.Append(CleanupStatusText.Text);
-        }
-        catch (Exception ex)
-        {
-            CleanupStatusText.Text = "[错误] 清理失败：" + ex.Message;
-            services.Log.Append(CleanupStatusText.Text);
-        }
+        catch (OperationCanceledException) { CleanupStatusText.Text = "[已取消] " + title; }
+        catch (Exception ex) { CleanupStatusText.Text = "[错误] 清理失败：" + ex.Message; }
         finally
         {
             CancelClearButton.Visibility = Visibility.Collapsed;
-            services.Tasks.Complete();
             ApplyGuards();
         }
     }

@@ -89,43 +89,35 @@ public sealed partial class EnvUpdatePage : Page
     // ---------- 通用任务执行 ----------
     private async Task RunOpAsync(string label, Func<Task> body)
     {
-        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle)
-        {
-            Append("[提示] 当前状态不可发起环境任务（ComfyUI 运行中或已有任务）");
-            return;
-        }
-        if (!App.Services.Tasks.TryStart())
-        {
-            Append("[提示] 已有任务在运行");
-            return;
-        }
-
-        CancelButton.IsEnabled = true;
-        ConsoleHintText.Text = label + " 进行中…";
-        ApplyGuards();
+        var services = App.Services;
+        if (services.ShutdownToken.IsCancellationRequested) return;
+        var started = false;
         try
         {
-            await body();
+            if (!await services.Tasks.TryRunAsync(label, async () =>
+            {
+                started = true;
+                CancelButton.IsEnabled = true;
+                ConsoleHintText.Text = label + " 进行中…";
+                ApplyGuards();
+                await body();
+                ConsoleHintText.Text = label + " 结束";
+            }))
+                Append("[提示] 当前状态不可发起环境任务（ComfyUI 运行中或已有任务）");
         }
-        catch (OperationCanceledException)
-        {
-            Append("[已取消] " + label);
-        }
-        catch (Exception ex)
-        {
-            Append("[错误] " + ex.Message);
-        }
+        catch (OperationCanceledException) { ConsoleHintText.Text = "[已取消] " + label; }
+        catch (Exception ex) { ConsoleHintText.Text = "[错误] " + ex.Message; }
         finally
         {
-            App.Services.Tasks.Complete();
-            CancelButton.IsEnabled = false;
-            ConsoleHintText.Text = label + " 结束";
-            RefreshStatus();
-            ApplyGuards();
+            if (started)
+            {
+                CancelButton.IsEnabled = false;
+                RefreshStatus();
+                ApplyGuards();
+            }
         }
     }
 
-    // ---------- 标签一：工具链 ----------
     private async Task DetectToolsAsync(CancellationToken cancellationToken = default)
     {
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
@@ -305,17 +297,8 @@ public sealed partial class EnvUpdatePage : Page
     {
         await RunOpAsync("创建 venv", async () =>
         {
-            var previousPython = Settings.PythonExe;
-            try
-            {
-                if (await VenvService.CreateAsync(App.Services.Tasks, Settings, Append))
-                    Append($"解释器已写入配置：{Settings.PythonExe}");
-            }
-            finally
-            {
-                // 后续构建工具安装即使被取消，也要保存已经成功创建的解释器。
-                if (Settings.PythonExe != previousPython) App.Services.Save();
-            }
+            if (await VenvService.CreateAsync(App.Services.Tasks, Settings, Append, App.Services.ConfigService))
+                Append($"解释器已写入配置：{Settings.PythonExe}");
         });
     }
 
@@ -329,22 +312,16 @@ public sealed partial class EnvUpdatePage : Page
         if (_arch is not { } arch) return;
         await RunOpAsync("torch 更新", async () =>
         {
-            if (await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append)) SaveActiveEnvironment();
+            await WheelService.TorchUpdateAsync(App.Services.Tasks, Settings, arch, Append, App.Services.ConfigService);
         });
     }
 
     private async void Rollback_Click(object sender, RoutedEventArgs e) =>
         await RunOpAsync("切回更新前环境", () =>
         {
-            if (WheelService.TryRollback(Settings, Append)) SaveActiveEnvironment();
+            WheelService.TryRollback(Settings, Append, App.Services.ConfigService);
             return Task.CompletedTask;
         });
-
-    private static void SaveActiveEnvironment()
-    {
-        App.Services.Save();
-        App.Services.FlushSave();
-    }
 
     private async void ListRocmDevices_Click(object sender, RoutedEventArgs e) =>
         await RunOpAsync("列出 ROCm GPU", async () =>
@@ -433,10 +410,10 @@ public sealed partial class EnvUpdatePage : Page
         _updateFlyout?.Hide();
         if (!RowOpsAllowed()) return;
 
-        var spec = string.IsNullOrWhiteSpace(versionBox.Text) ? row.Name : $"{row.Name}=={versionBox.Text.Trim()}";
+        var version = versionBox.Text;
         await RunOpAsync($"更新 {row.Name}", async () =>
         {
-            EnsureCommandSucceeded(await WheelService.InstallGenericAsync(App.Services.Tasks, Settings, spec, Append), $"更新 {row.Name}");
+            EnsureCommandSucceeded(await WheelService.UpdateGenericAsync(App.Services.Tasks, Settings, row.Name, version, Append), $"更新 {row.Name}");
             var lines = await WheelService.ListInstalledAsync(App.Services.Tasks, Settings);
             ShowPackageTable(lines);
         });

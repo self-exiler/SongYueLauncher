@@ -106,55 +106,53 @@ public sealed partial class PluginsPage : Page
 
     private async Task RunInstallAsync(string url)
     {
-        var installed = false;
+        var installed = PluginOperationResult.Failed;
         var ran = await RunExclusiveAsync("安装", async () =>
             installed = await PluginInstallService.InstallAsync(
                 App.Services.Tasks, Settings, url, AutoDepsToggle.IsOn, Append));
+        Refresh(); // 依赖安装被取消时，代码可能已经就位。
         if (!ran) return;
-
-        PluginOpText.Text = installed ? "√ 安装流程结束，重启 ComfyUI 后生效" : "× 安装未完成，详见任务输出";
-        if (installed) InstallUrlBox.Text = string.Empty;
-        Refresh();
+        PluginOpText.Text = installed switch
+        {
+            PluginOperationResult.Completed => "√ 安装流程结束，重启 ComfyUI 后生效",
+            PluginOperationResult.DependenciesFailed => "代码已就位，但依赖安装失败，详见任务输出。",
+            _ => "× 安装未完成，详见任务输出",
+        };
+        if (installed != PluginOperationResult.Failed) InstallUrlBox.Text = string.Empty;
     }
 
-    /// <summary>安装/检测/更新/批量卸载共用外壳：占用全局单任务槽（与「环境与更新」页同一互斥契约），异常与取消都落到输出区。</summary>
-    /// <returns>false 表示任务槽被占用、本次根本没跑（调用方据此不要再报「未完成」）。</returns>
     private async Task<bool> RunExclusiveAsync(string label, Func<Task> body)
     {
-        // 确认框等待期间状态可能变化，所有异步写操作在占槽前重新校验。
         if (!GuardIdle()) return false;
-        if (!App.Services.Tasks.TryStart())
-        {
-            PluginOpText.Text = "[提示] 已有任务在运行，请稍后再试。";
-            return false;
-        }
-
-        CancelButton.IsEnabled = true;
-        ConsoleHintText.Text = label + "进行中…";
-        ApplyBusyState();
+        var started = false;
         try
         {
-            // 不 ConfigureAwait(false)：body 里的 Append 与末尾刷新都要回到 UI 线程碰控件
-            await body();
+            var ran = await App.Services.Tasks.TryRunAsync(label, async () =>
+            {
+                started = true;
+                CancelButton.IsEnabled = true;
+                ConsoleHintText.Text = label + "进行中…";
+                ApplyBusyState();
+                await body();
+            });
+            if (!ran) PluginOpText.Text = "[提示] 已有任务在运行，请稍后再试。";
+            return ran;
         }
         catch (OperationCanceledException)
         {
-            Append("[已取消] " + label + "（已完成的步骤保持原样，可重新执行）");
             PluginOpText.Text = "已取消" + label + "，已完成的步骤保持原样。";
         }
-        catch (Exception ex)
-        {
-            Append("[错误] " + ex.Message);
-            PluginOpText.Text = "[错误] " + ex.Message;
-        }
+        catch (Exception ex) { PluginOpText.Text = "[错误] " + ex.Message; }
         finally
         {
-            App.Services.Tasks.Complete();
-            CancelButton.IsEnabled = false;
-            ConsoleHintText.Text = string.Empty;
-            ApplyBusyState();
+            if (started)
+            {
+                CancelButton.IsEnabled = false;
+                ConsoleHintText.Text = string.Empty;
+                ApplyBusyState();
+            }
         }
-        return true;
+        return false;
     }
 
     private static string? Short(string? hash) => hash is { Length: > 7 } h ? h[..7] : hash;
@@ -165,8 +163,7 @@ public sealed partial class PluginsPage : Page
 
     // ---------- 插件列表 ----------
 
-    /// <summary>检测结论按插件路径缓存于 Core（带 TTL），页面只留最近一次的展示副本。</summary>
-    private readonly Dictionary<string, PluginUpdateService.CheckResult> _updates = new(StringComparer.OrdinalIgnoreCase);
+    private static PluginUpdateService Updates => App.Services.PluginUpdates;
     private readonly Dictionary<string, CheckBox> _checks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -185,7 +182,6 @@ public sealed partial class PluginsPage : Page
         PluginListHost.Children.Clear();
         _actionButtons.Clear();
         _checks.Clear();
-        foreach (var stale in _updates.Keys.Where(k => !Directory.Exists(k)).ToList()) _updates.Remove(stale);
 
         if (!Directory.Exists(PluginService.CustomNodesDir(Settings)))
         {
@@ -201,7 +197,7 @@ public sealed partial class PluginsPage : Page
                 || (p.RemoteUrl?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
 
-        var updatable = _plugins.Count(p => _updates.TryGetValue(p.Path, out var u) && u.HasUpdate);
+        var updatable = _plugins.Count(p => Updates.HasUpdate(p));
         var baseCount = shown.Count == _plugins.Count
             ? $"共 {_plugins.Count} 个插件（{_plugins.Count(p => p.IsDisabled)} 已禁用）"
             : $"命中 {shown.Count} / {_plugins.Count} 个插件";
@@ -263,7 +259,7 @@ public sealed partial class PluginsPage : Page
         _actionButtons.Add(toggle);
         _actionButtons.Add(uninstall);
 
-        var hasUpdate = _updates.TryGetValue(p.Path, out var check) && check.HasUpdate;
+        var hasUpdate = Updates.HasUpdate(p);
         var actions = new ActionWrapPanel();
         if (p.IsDisabled) actions.Children.Add(Badge("已禁用", "SystemFillColorCautionBrush"));
         if (hasUpdate)
@@ -366,16 +362,13 @@ public sealed partial class PluginsPage : Page
 
         await RunExclusiveAsync("检测更新", async () =>
         {
-            _updates.Clear();
             Append($"[检测] git ls-remote 询问 {gitPlugins} 个插件的远端最新提交（只问不下载，4 路并发）…");
-            var results = await PluginUpdateService.CheckAllAsync(App.Services.Tasks, Settings, _plugins, (name, r) =>
+            var results = await Updates.CheckAllAsync(App.Services.Tasks, Settings, _plugins, (name, r) =>
             {
                 Append(r.Error is not null
                     ? $"      {name}：检测失败 — {r.Error}"
                     : $"      {name}：{(r.HasUpdate ? "可更新 → " + Short(r.RemoteHash) : "已是最新")}");
-                return Task.CompletedTask;
             });
-            foreach (var kv in results) _updates[kv.Key] = kv.Value;
             var updatable = results.Values.Count(r => r.HasUpdate);
             var failed = results.Values.Count(r => r.Error is not null);
             Append($"[检测] 完成：{updatable} 个可更新" + (failed > 0 ? $"，{failed} 个询问失败（网络或镜像不支持 info/refs）" : ""));
@@ -387,7 +380,7 @@ public sealed partial class PluginsPage : Page
     private async void BatchUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (!GuardIdle()) return;
-        var targets = _plugins.Where(p => _updates.TryGetValue(p.Path, out var u) && u.HasUpdate).ToList();
+        var targets = _plugins.Where(p => Updates.HasUpdate(p)).ToList();
         if (targets.Count == 0)
         {
             PluginOpText.Text = "没有可更新的插件——先点「检测更新」。";
@@ -413,17 +406,19 @@ public sealed partial class PluginsPage : Page
 
         var force = choice == UpdateChoice.Force;
         var okCount = 0;
+        var depsFailed = 0;
         await RunExclusiveAsync(batch ? "批量更新" : "更新插件", async () =>
         {
             foreach (var plugin in targets)
             {
                 App.Services.Tasks.Token.ThrowIfCancellationRequested();
-                var ok = await PluginUpdateService.UpdateAsync(
+                var result = await Updates.UpdateAsync(
                     App.Services.Tasks, Settings, plugin, force, reinstallDeps: AutoDepsToggle.IsOn, Append);
-                if (ok) okCount++;
+                if (result == PluginOperationResult.Completed) okCount++;
+                if (result == PluginOperationResult.DependenciesFailed) depsFailed++;
             }
             Append($"{(batch ? "[批量更新]" : "[更新]")} 完成：成功 {okCount} / {targets.Count}");
-            PluginUpdateService.ForgetAll();
+            if (depsFailed > 0) Append($"[警告] {depsFailed} 个插件代码已就位，但依赖安装失败。");
         });
         Refresh();
     }

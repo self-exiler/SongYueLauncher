@@ -1,4 +1,5 @@
 using ComfyUiRocmLauncher.Core.Ai;
+using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.GUI.Helpers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -125,25 +126,33 @@ internal sealed class AiApiSettingsDialog
         try
         {
             // 加密全部成功后才修改共享配置，失败或取消不会留下半份新配置。
-            var apiKeyCipher = string.IsNullOrWhiteSpace(_apiKey.Password)
-                ? cfg.ApiKeyCipher : DpapiProtector.Protect(_apiKey.Password);
-            var searchKeyCipher = string.IsNullOrWhiteSpace(_searchKey.Password)
-                ? cfg.SearchApiKeyCipher : DpapiProtector.Protect(_searchKey.Password);
+            var searchEndpoint = _searchEndpoint.Text.Trim();
+            if (searchEndpoint.Length != 0 &&
+                (!Uri.TryCreate(searchEndpoint, UriKind.Absolute, out var searchUri)
+                 || searchUri.Scheme is not ("http" or "https") || searchUri.UserInfo.Length != 0))
+                throw new InvalidOperationException("搜索端点不是合法的 http/https 地址，请在「API 设置」中修正");
+            if (searchEndpoint.Length == 0 && !string.IsNullOrWhiteSpace(_searchKey.Password))
+                throw new InvalidOperationException("填写搜索密钥时请同时填写搜索端点。");
 
-            cfg.BaseUrl = url;
-            cfg.ApiKeyCipher = apiKeyCipher;
-            cfg.Model = _model.Text.Trim();
-            cfg.SearchEndpoint = _searchEndpoint.Text.Trim();
-            cfg.SearchApiKeyCipher = searchKeyCipher;
-            cfg.EnableTools = _tools.IsOn;
-            cfg.AnswerTimeoutMs = minutes * 60_000;
-            App.Services.Save();
-
+            var next = new AiApiSettings
+            {
+                BaseUrl = url,
+                ApiKeyCipher = string.IsNullOrWhiteSpace(_apiKey.Password)
+                    ? cfg.SavedKeyFor(url) : DpapiProtector.Protect(_apiKey.Password),
+                Model = _model.Text.Trim(),
+                SearchEndpoint = searchEndpoint,
+                SearchApiKeyCipher = string.IsNullOrWhiteSpace(_searchKey.Password)
+                    ? cfg.SavedSearchKeyFor(searchEndpoint) : DpapiProtector.Protect(_searchKey.Password),
+                EnableTools = _tools.IsOn,
+                ModelsTimeoutMs = cfg.ModelsTimeoutMs,
+                AnswerTimeoutMs = minutes * 60_000,
+            };
+            App.Services.ConfigService.SaveAiApi(App.Services.Settings, next);
             Saved = true;
             _dialog.Hide();
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidOperationException
-            or ArgumentException or PlatformNotSupportedException)
+            or ArgumentException or PlatformNotSupportedException or IOException or UnauthorizedAccessException)
         {
             SetStatus("保存设置失败：" + ex.Message, false);
         }
@@ -161,7 +170,7 @@ internal sealed class AiApiSettingsDialog
             var cfg = App.Services.Settings.AiApi;
             var key = !string.IsNullOrWhiteSpace(_apiKey.Password)
                 ? _apiKey.Password
-                : DpapiProtector.Unprotect(cfg.ApiKeyCipher);
+                : DpapiProtector.Unprotect(cfg.SavedKeyFor(_baseUrl.Text.Trim()));
             var (ok, message) = await ComfyUiAiService.TestConnectionAsync(_baseUrl.Text.Trim(), key, cancellationToken: cts.Token);
             if (_closed || cts.IsCancellationRequested) return;
             SetStatus(message, ok);

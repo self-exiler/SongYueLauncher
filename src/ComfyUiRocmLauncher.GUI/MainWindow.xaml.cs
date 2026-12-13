@@ -53,6 +53,9 @@ public sealed partial class MainWindow : Window
         {
             if (page == GalleryPageInfo.Features[0])
                 NavView.MenuItems.Add(new NavigationViewItemHeader { Content = Localizer.T("启动器工具") });
+            // QQ 机器人属于扩展能力：与环境变量等启动器工具分组显示。
+            if (page.PageType == typeof(QqBotPage))
+                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = Localizer.T("扩展功能") });
             var menu = page == GalleryPageInfo.Settings ? NavView.FooterMenuItems : NavView.MenuItems;
             menu.Add(new NavigationViewItem
             {
@@ -329,6 +332,7 @@ public sealed partial class MainWindow : Window
     private void RootFrame_Navigated(object sender, NavigationEventArgs e)
     {
         _page = GalleryPageInfo.All.First(p => p.PageType == e.SourcePageType);
+        if (RootFrame.Content is HomePage home) _home = home;
         NavView.SelectedItem = NavView.MenuItems.Concat(NavView.FooterMenuItems)
             .OfType<NavigationViewItem>().First(i => Equals(i.Tag, _page));
         if (NavView.DisplayMode != NavigationViewDisplayMode.Expanded) NavView.IsPaneOpen = false;
@@ -348,46 +352,11 @@ public sealed partial class MainWindow : Window
         PageColumn.MaxWidth = home ? double.PositiveInfinity : (double)resources["GalleryContentMaxWidth"];
     }
 
-    private static IEnumerable<GalleryPageInfo> FindPages(string query) => GalleryPageInfo.All.Where(p =>
-        p.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-        p.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase));
-
     private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var compact = e.NewSize.Width < 720;
-        AppTitleBar.Title = compact ? string.Empty : Title;
-        PageSearch.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        CompactSearchButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        if (!compact && CompactSearchFlyout.IsOpen) CompactSearchFlyout.Hide();
+        // 窄窗口下让出标题栏宽度给启动按钮与状态徽章
+        AppTitleBar.Title = e.NewSize.Width < 720 ? string.Empty : Title;
     }
-
-    private void PageSearch_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-            sender.ItemsSource = FindPages(sender.Text.Trim()).ToList();
-    }
-
-    private void PageSearch_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
-    {
-        var query = args.QueryText.Trim();
-        if (query.Length == 0 || (args.ChosenSuggestion as GalleryPageInfo ?? FindPages(query).FirstOrDefault()) is not { } page) return;
-        NavigateTo(page);
-        sender.Text = string.Empty;
-        sender.IsSuggestionListOpen = false;
-        if (sender == CompactPageSearch) CompactSearchFlyout.Hide();
-    }
-
-    private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (CompactSearchButton.Visibility == Visibility.Visible)
-        {
-            CompactSearchFlyout.ShowAt(CompactSearchButton);
-            args.Handled = true;
-        }
-        else args.Handled = PageSearch.Focus(FocusState.Keyboard);
-    }
-
-    private void CompactSearchFlyout_Opened(object sender, object e) => CompactPageSearch.Focus(FocusState.Keyboard);
 
     private void RefreshHeader()
     {
@@ -400,9 +369,58 @@ public sealed partial class MainWindow : Window
         // 徽章对读屏只是「已停止」这样的裸文本，补上语义前缀
         AutomationProperties.SetName(StateBadge, "运行状态：" + text);
 
+        StartButton.IsEnabled = state == LaunchState.Idle;
+        StopButton.IsEnabled = !_stopPending && state is LaunchState.Starting or LaunchState.Running or LaunchState.Stopping;
+        BrowserButton.IsEnabled = state == LaunchState.Running;
+
         _outputDrawer?.SetState(state);
         RefreshOutputIndicator();
     }
+
+    // ---------- 启动控制（标题栏，任何页面可用） ----------
+
+    private bool _stopPending;
+
+    /// <summary>主页实例（导航缓存常驻）：标题栏「启动」前要提交它文本框里尚未失焦的路径草稿。</summary>
+    private HomePage? _home;
+
+    private async void Start_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
+
+        try
+        {
+            _home?.CommitLaunchDrafts();
+            // 就绪后不代开浏览器：自动打开只由启动参数 --auto-launch 决定（SRS v1.17）
+            await App.Services.Launch.StartAsync(App.Services.Settings, TimeSpan.FromSeconds(180), App.Services.ShutdownToken);
+        }
+        catch (Exception ex)
+        {
+            // LaunchService 失败时已自行复位为 Idle，这里只提示
+            App.Services.Log.Append($"[错误] 启动失败：{ex.Message}");
+            await UiHelpers.ShowErrorAsync((Content as FrameworkElement)?.XamlRoot, "启动失败", ex.Message);
+        }
+    }
+
+    private async void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_stopPending) return;
+        _stopPending = true;
+        RefreshHeader();
+        try { await App.Services.Launch.StopAsync(); }
+        catch (Exception ex)
+        {
+            App.Services.Log.Append($"[错误] 停止失败：{ex.Message}");
+            await UiHelpers.ShowErrorAsync((Content as FrameworkElement)?.XamlRoot, "停止失败", ex.Message);
+        }
+        finally
+        {
+            _stopPending = false;
+            if (!_closed) RefreshHeader();
+        }
+    }
+
+    private void OpenBrowser_Click(object sender, RoutedEventArgs e) => UiHelpers.OpenUrl(App.Services.BrowserUrl);
 
     // ---------- 任务输出抽屉（覆盖式，右侧滑出） ----------
 

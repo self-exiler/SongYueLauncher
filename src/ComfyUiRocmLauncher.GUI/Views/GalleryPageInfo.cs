@@ -2,7 +2,7 @@ using ComfyUiRocmLauncher.Core.Localization;
 
 namespace ComfyUiRocmLauncher.GUI.Views;
 
-/// <summary>标题栏搜索、导航、主页入口和详情页头共用同一目录。</summary>
+/// <summary>导航、主页入口和详情页头共用同一目录。</summary>
 public sealed class GalleryPageInfo(Type pageType, string title, string description, string glyph)
 {
     public Type PageType { get; } = pageType;

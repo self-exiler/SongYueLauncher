@@ -31,8 +31,7 @@ public sealed class AppServices : IDisposable
 
         Launch = new LaunchService(Log, Machine);
 
-        Tasks = new TaskRunner();
-        Tasks.BusyChanged += Machine.ReportEnvBusy;
+        Tasks = new TaskRunner(Machine, Log, Settings);
 
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _saveTimer.Interval = TimeSpan.FromMilliseconds(400);
@@ -46,8 +45,11 @@ public sealed class AppServices : IDisposable
 
     public LaunchService Launch { get; }
 
+    public string BrowserUrl => Launch.GetBrowserUrl(Settings);
+
     /// <summary>环境任务调度器（全局单任务互斥，供环境与更新页使用）。</summary>
     public TaskRunner Tasks { get; }
+    public PluginUpdateService PluginUpdates { get; } = new();
 
     /// <summary>首次打开 AI 分析时创建客户端，请求仍读取最新配置。</summary>
     public ComfyUiAiService Ai => _ai ??= new(() => AiApiOptionsFactory.From(Settings));
@@ -72,6 +74,9 @@ public sealed class AppServices : IDisposable
 
     public event Action? ThemeChanged;
 
+    /// <summary>立即落盘前给仍持有未失焦草稿的页面一次提交机会。</summary>
+    public event Action? BeforeFlushSave;
+
     public void SetTheme(string theme)
     {
         var previous = Settings.Theme;
@@ -95,6 +100,9 @@ public sealed class AppServices : IDisposable
     public void FlushSave()
     {
         _saveTimer.Stop();
+        // 文本框改为失焦提交后，关闭窗口时焦点可能仍停在输入框；先让页面提交草稿，再统一落盘。
+        BeforeFlushSave?.Invoke();
+        _saveTimer.Stop(); // 提交草稿会重新启动防抖定时器，本次立即保存后不再重复排队。
         if (!_savePending) return;
         try
         {
@@ -148,6 +156,7 @@ public sealed class AppServices : IDisposable
         _ai?.Dispose();
         Log.EndSession();
         StateChanged = null;
+        BeforeFlushSave = null;
         _lifetime.Dispose();
     }
 }

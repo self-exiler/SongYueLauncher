@@ -6,24 +6,14 @@
       NavigationCacheMode="Required">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
-            <!-- Gallery landing header: product identity, primary action and real navigation tiles. -->
+            <!-- Gallery landing header: product identity and real navigation tiles. -->
             <Grid x:Name="HeroContent" Background="{ThemeResource GalleryHeroBrush}" Padding="{StaticResource GalleryPagePadding}"
                   RowDefinitions="Auto,Auto" RowSpacing="24">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <StackPanel Spacing="4" VerticalAlignment="Center">
                         <TextBlock Text="ComfyUI · AMD ROCm" Style="{StaticResource BodyTextBlockStyle}" />
                         <TextBlock Text="松月启动器" Style="{StaticResource TitleLargeTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                        <TextBlock Text="启动、配置并维护本机的 ComfyUI 环境。" Style="{StaticResource GalleryDescriptionStyle}" />
-                        <controls:ActionWrapPanel Margin="0,12,0,0">
-                            <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}" Click="Start_Click" MinWidth="96" AutomationProperties.Name="启动">
-                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE768;" FontSize="14" /><TextBlock Text="启动" /></StackPanel>
-                            </Button>
-                            <Button x:Name="StopButton" Click="Stop_Click" IsEnabled="False" AutomationProperties.Name="停止">
-                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE71A;" FontSize="14" /><TextBlock Text="停止" /></StackPanel>
-                            </Button>
-                            <Button x:Name="BrowserButton" Content="打开浏览器" Click="OpenBrowser_Click" IsEnabled="False"
-                                    ToolTipService.ToolTip="启动后可停止；自动打开浏览器请在「启动参数」中启用 --auto-launch" />
-                        </controls:ActionWrapPanel>
+                        <TextBlock Text="启动、配置并维护本机的 ComfyUI 环境。启动、停止与打开浏览器在标题栏随时可用。" Style="{StaticResource GalleryDescriptionStyle}" />
                     </StackPanel>
                     <!-- Original moon and ridgeline illustration; decorative only. -->
                     <Viewbox x:Name="HeroArt" Grid.Column="1" Width="224" IsHitTestVisible="False"
@@ -42,8 +32,11 @@
                         </Canvas>
                     </Viewbox>
                 </Grid>
-                <Grid x:Name="FeatureTiles" Grid.Row="1" RowSpacing="12" ColumnSpacing="12">
-                    <Grid.Resources>
+                <!-- 功能磁贴固定单行：宽度不够时左右滚动，不再折成多行。 -->
+                <ScrollViewer x:Name="FeatureTiles" Grid.Row="1" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                              PointerWheelChanged="FeatureTiles_PointerWheelChanged">
+                    <ScrollViewer.Resources>
                         <DataTemplate x:Key="FeatureTileContent" x:DataType="views:GalleryPageInfo">
                             <Grid RowDefinitions="Auto,*" RowSpacing="12">
                                 <FontIcon Glyph="{x:Bind Glyph}" FontSize="24" HorizontalAlignment="Left" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
@@ -54,8 +47,9 @@
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
-                    </Grid.Resources>
-                </Grid>
+                    </ScrollViewer.Resources>
+                    <StackPanel x:Name="TileRow" Orientation="Horizontal" Spacing="12" />
+                </ScrollViewer>
             </Grid>
 
             <Grid x:Name="HomeBody" Padding="{StaticResource GalleryPagePadding}">
@@ -71,7 +65,7 @@
                     <StackPanel Visibility="{x:Bind PathsTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
                         <controls:GalleryExample x:Name="ComfyPathCard" Header="ComfyUI 目录">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBox x:Name="ComfyDirBox" AutomationProperties.Name="ComfyUI 目录" PlaceholderText="整合包解压目录（需含 main.py）" TextChanged="ComfyDirBox_TextChanged" />
+                                <TextBox x:Name="ComfyDirBox" AutomationProperties.Name="ComfyUI 目录" PlaceholderText="整合包解压目录（需含 main.py）" LostFocus="ComfyDirBox_LostFocus" />
                                 <Button Grid.Column="1" Content="浏览…" Click="BrowseComfyDir_Click" />
                             </Grid>
                         </controls:GalleryExample>
@@ -79,7 +73,7 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="留空时默认取 ComfyUI 目录下 .venv 的解释器" Style="{StaticResource SecondaryTextStyle}" />
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                                    <TextBox x:Name="PythonBox" AutomationProperties.Name="Python 解释器" PlaceholderText="&lt;ComfyUI目录&gt;\.venv\Scripts\python.exe" TextChanged="PythonBox_TextChanged" />
+                                    <TextBox x:Name="PythonBox" AutomationProperties.Name="Python 解释器" PlaceholderText="&lt;ComfyUI目录&gt;\.venv\Scripts\python.exe" LostFocus="PythonBox_LostFocus" />
                                     <Button Grid.Column="1" Content="浏览…" Click="BrowsePython_Click" />
                                     <Button Grid.Column="2" Content="验证" Click="VerifyPython_Click" />
                                 </Grid>
