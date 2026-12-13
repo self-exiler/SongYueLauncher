@@ -17,6 +17,26 @@ internal sealed class SseRoundResult
 
     /// <summary>是否已读到 <c>[DONE]</c>。</summary>
     public bool Done { get; set; }
+
+    public string? FinishReason { get; set; }
+    public bool InvalidFrame { get; set; }
+
+    // 只根据本轮内容判断成功。前一轮的工具预告不能替代最终回答。
+    public void Validate(bool streaming)
+    {
+        if (Error is not null) return;
+        if (InvalidFrame)
+            Error = "API 响应包含损坏的数据帧。";
+        else if (FinishReason is "length" or "content_filter")
+            Error = $"模型提前结束回答（{FinishReason}）。";
+        else if (streaming && !Done && FinishReason is not ("stop" or "tool_calls"))
+            Error = "API 响应流意外中断，未收到完成标记。";
+        else if ((FinishReason == "tool_calls" && ToolCalls.Count == 0) ||
+                 ToolCalls.Any(call => string.IsNullOrWhiteSpace(call.Id) || string.IsNullOrWhiteSpace(call.Name)))
+            Error = "API 返回了不完整的工具调用。";
+        else if (ToolCalls.Count == 0 && string.IsNullOrWhiteSpace(Content.ToString()))
+            Error = "API 没有返回可解析的回答内容。请检查模型是否支持当前请求（可在「API 设置」里测试连接或更换模型）。";
+    }
 }
 
 /// <summary>一个尚未拼完的 tool_call。</summary>
@@ -44,7 +64,7 @@ internal static class SseParser
     /// </summary>
     public static void ParseFrame(string payload, SseRoundResult result, Action<string>? onContent = null)
     {
-        if (result.Error is not null || string.IsNullOrWhiteSpace(payload)) return;
+        if (result.Done || result.Error is not null || string.IsNullOrWhiteSpace(payload)) return;
         if (payload.Length > MaxFrameChars)
         {
             result.Error = "API 响应帧过大，已停止解析。";
@@ -63,7 +83,9 @@ internal static class SseParser
         }
         catch (JsonException)
         {
-            return; // 半行 / 非 JSON 帧：留待后续帧，不进回答区
+            // 保留已收到的正文，整轮验证时拒绝使用不完整的工具调用。
+            if (payload.TrimStart().StartsWith('{')) result.InvalidFrame = true;
+            return;
         }
 
         using (doc)
@@ -81,6 +103,8 @@ internal static class SseParser
 
             var first = choices[0];
             if (first.ValueKind != JsonValueKind.Object) return;
+            // 部分兼容端点的最后一帧只有 finish_reason，无 delta。
+            result.FinishReason = ReadString(first, "finish_reason") ?? result.FinishReason;
             var delta = first.TryGetProperty("delta", out var d) ? d
                 : first.TryGetProperty("message", out var m) ? m
                 : default;
@@ -105,6 +129,49 @@ internal static class SseParser
                     AccumulateToolCall(call, result);
                     if (result.Error is not null) break;
                 }
+            }
+        }
+    }
+
+    public static async Task ReadResponseAsync(HttpContent content, SseRoundResult result,
+        Action<string> onContent, CancellationToken cancellationToken)
+    {
+        var streaming = content.Headers.ContentType?.MediaType?.Contains("event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        if (streaming)
+        {
+            await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            await ReadSseAsync(reader, result, onContent, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // 部分兼容端点忽略 stream=true，直接返回完整 JSON。
+            await content.LoadIntoBufferAsync(MaxFrameChars, cancellationToken).ConfigureAwait(false);
+            ParseFrame(await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false), result, onContent);
+        }
+        result.Validate(streaming);
+    }
+
+    private static async Task ReadSseAsync(StreamReader reader, SseRoundResult result,
+        Action<string> onContent, CancellationToken cancellationToken)
+    {
+        var buffer = new char[4096];
+        var line = new StringBuilder();
+        void ParseLine()
+        {
+            if (line.Length >= 5 && line.ToString(0, 5) == "data:")
+                ParseFrame(line.ToString(5, line.Length - 5).Trim(), result, onContent);
+            line.Clear();
+        }
+        while (!result.Done && result.Error is null)
+        {
+            var count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (count == 0) { ParseLine(); break; }
+            for (var i = 0; i < count && !result.Done && result.Error is null; i++)
+            {
+                if (buffer[i] is '\n' or '\r') ParseLine();
+                else if (line.Length < MaxFrameChars + 5) line.Append(buffer[i]);
+                else result.Error = "API 响应帧过大，已停止接收。";
             }
         }
     }

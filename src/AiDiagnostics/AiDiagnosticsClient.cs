@@ -87,10 +87,6 @@ public sealed class AiDiagnosticsClient : IDisposable
             {
                 throw new InvalidOperationException($"/v1/models 返回了非 JSON 响应：{FirstLine(body)}");
             }
-            catch (InvalidOperationException)
-            {
-                throw; // data 数组缺失等契约错误保留原文
-            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -134,7 +130,6 @@ public sealed class AiDiagnosticsClient : IDisposable
             var tools = request.UseTools && options.EnableTools ? ToolCatalog.Build(options) : [];
             var useTools = tools.Count > 0;
             using var executor = useTools ? new CompositeToolExecutor(options, _http, _fetchHandler) : null;
-            var degraded = false;
             var maxRounds = Math.Clamp(options.MaxToolRounds, 1, 8);
 
             var messages = new JsonArray
@@ -144,19 +139,21 @@ public sealed class AiDiagnosticsClient : IDisposable
             };
 
             var round = 0;
-            while (round < maxRounds)
+            while (true)
             {
-                var body = BuildRequestBody(options, request.ModelId, messages, useTools ? tools : null);
+                var finalRound = round >= maxRounds;
+                var allowTools = useTools && !finalRound;
+                var body = BuildRequestBody(options, request.ModelId, messages, allowTools ? tools : null);
                 var roundResult = new SseRoundResult();
-                onStatus?.Invoke(round == 0 ? "正在等待模型回应…" : "正在整理查证结果…");
+                onStatus?.Invoke(finalRound ? "工具轮次已用尽，正在整理最终回答…"
+                    : round == 0 ? "正在等待模型回应…" : "正在整理查证结果…");
 
                 var outcome = await PostChatAsync(options, body, OnContent, roundResult, timeout.Token)
                     .ConfigureAwait(false);
 
-                if (outcome == PostOutcome.ToolUnsupported && useTools && !degraded)
+                if (outcome == PostOutcome.ToolUnsupported && allowTools)
                 {
                     // 上游不支持 tools：去掉 tools 用同一组 messages 重发本轮，整次分析不因此失败
-                    degraded = true;
                     useTools = false;
                     continue;
                 }
@@ -166,14 +163,11 @@ public sealed class AiDiagnosticsClient : IDisposable
                     break;
                 }
                 if (roundResult.ToolCalls.Count == 0) break; // 正常产出正文，结束
-                if (!useTools)
+                if (!allowTools)
                 {
-                    failure = "当前请求未允许联网工具，已拒绝模型返回的工具调用。";
-                    break;
-                }
-                if (roundResult.ToolCalls.Any(call => string.IsNullOrWhiteSpace(call.Id) || string.IsNullOrWhiteSpace(call.Name)))
-                {
-                    failure = "API 返回了不完整的工具调用。";
+                    failure = finalRound
+                        ? "工具轮次已用尽，已拒绝收尾轮返回的工具调用。"
+                        : "当前请求未允许联网工具，已拒绝模型返回的工具调用。";
                     break;
                 }
 
@@ -193,18 +187,6 @@ public sealed class AiDiagnosticsClient : IDisposable
                 }
 
                 round++;
-                if (round >= maxRounds)
-                {
-                    // 工具轮次用尽：禁用 tools 再收尾一次，强制模型依据已有素材给出正文
-                    var finalBody = BuildRequestBody(options, request.ModelId, messages, null);
-                    var finalResult = new SseRoundResult();
-                    onStatus?.Invoke("工具轮次已用尽，正在整理最终回答…");
-                    var finalOutcome = await PostChatAsync(options, finalBody, OnContent, finalResult, timeout.Token)
-                        .ConfigureAwait(false);
-                    if (finalOutcome != PostOutcome.Ok) failure = finalResult.Error ?? "API 请求失败。";
-                    else if (finalResult.ToolCalls.Count > 0)
-                        failure = "工具轮次已用尽，已拒绝收尾轮返回的工具调用。";
-                }
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -221,13 +203,11 @@ public sealed class AiDiagnosticsClient : IDisposable
         }
 
         var text = content.ToString().Trim();
-        if (failure is { Length: > 0 }) return new AiAnswer(false, PartialOr(failure, text));
-        return text.Length > 0
+        return failure is null
             ? new AiAnswer(true, text)
-            : new AiAnswer(false, "API 没有返回可解析的回答内容。请检查模型是否支持当前请求（可在「API 设置」里测试连接或更换模型）。");
+            : new AiAnswer(false, PartialOr(failure, text));
     }
 
-    /// <summary>构造 chat/completions 请求体；messages 每次深拷贝，避免 JsonNode 复用父节点报错。</summary>
     internal static string BuildRequestBody(
         AiApiOptions options, string modelId, JsonArray messages, IReadOnlyList<ToolDefinition>? tools)
     {
@@ -298,48 +278,10 @@ public sealed class AiDiagnosticsClient : IDisposable
             return PostOutcome.Failed;
         }
 
-        var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
-        if (mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
-        {
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            await ReadSseAsync(reader, result, onContent, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            // 部分网关忽略 stream=true，直接回一个完整 JSON
-            await response.Content.LoadIntoBufferAsync(SseParser.MaxFrameChars, cancellationToken).ConfigureAwait(false);
-            var raw = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            SseParser.ParseFrame(raw, result, onContent);
-        }
+        await SseParser.ReadResponseAsync(response.Content, result, onContent, cancellationToken).ConfigureAwait(false);
         return result.Error is null ? PostOutcome.Ok : PostOutcome.Failed;
     }
 
-    private static async Task ReadSseAsync(StreamReader reader, SseRoundResult result,
-        Action<string> onContent, CancellationToken cancellationToken)
-    {
-        var buffer = new char[4096];
-        var line = new StringBuilder();
-        void ParseLine()
-        {
-            if (line.Length >= 5 && line.ToString(0, 5) == "data:")
-                SseParser.ParseFrame(line.ToString(5, line.Length - 5).Trim(), result, onContent);
-            line.Clear();
-        }
-        while (!result.Done && result.Error is null)
-        {
-            var count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-            if (count == 0) { ParseLine(); break; }
-            for (var i = 0; i < count && !result.Done && result.Error is null; i++)
-            {
-                if (buffer[i] == '\n') ParseLine();
-                else if (line.Length < SseParser.MaxFrameChars + 5) line.Append(buffer[i]);
-                else result.Error = "API 响应帧过大，已停止接收。";
-            }
-        }
-    }
-
-    /// <summary>把 HTTP 状态与响应体折算成可读的中文失败原因。</summary>
     internal static string FormatHttpError(HttpStatusCode code, string body)
     {
         var detail = ReadErrorMessage(body) ?? FirstLine(body);

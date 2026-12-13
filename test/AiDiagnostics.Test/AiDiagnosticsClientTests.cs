@@ -142,6 +142,60 @@ public class AiDiagnosticsClientTests
     }
 
     [Fact]
+    public async Task TruncatedToolRoundCannotInvokeTools()
+    {
+        _handler.Respond = (_, _) => Sse(
+            Data("""{"choices":[{"delta":{"content":"预告","tool_calls":[{"index":0,"id":"c","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com\"}"}}]}}]}"""));
+        using var client = CreateClient();
+        var answer = await client.AskAsync(Request());
+        Assert.False(answer.Success);
+        Assert.Contains("意外中断", answer.Text);
+        Assert.Contains("预告", answer.Text);
+        Assert.Single(_handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("length")]
+    [InlineData("content_filter")]
+    public async Task IncompleteFinishPreservesPartialTextEvenWithDone(string reason)
+    {
+        _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"content":"partial"}}]}"""),
+            Data(JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = reason } } })), "data: [DONE]");
+        using var client = CreateClient();
+        var answer = await client.AskAsync(Request());
+        Assert.False(answer.Success);
+        Assert.Contains(reason, answer.Text);
+        Assert.Contains("partial", answer.Text);
+    }
+
+    [Fact]
+    public async Task ExplicitStopCanFinishWithoutDone()
+    {
+        _handler.Respond = (_, _) => Sse(Data("""{"choices":[{"delta":{"content":"OK"}}]}"""),
+            Data("""{"choices":[{"finish_reason":"stop"}]}"""));
+        using var client = CreateClient();
+        var answer = await client.AskAsync(Request());
+        Assert.True(answer.Success);
+        Assert.Equal("OK", answer.Text);
+    }
+
+    [Fact]
+    public async Task ToolPreambleCannotSubstituteForEmptyFinalAnswer()
+    {
+        _handler.Respond = (req, n) => req.RequestUri!.Host == "example.com"
+            ? Json(HttpStatusCode.OK, "doc")
+            : n == 0
+                ? Sse(Data("""{"choices":[{"delta":{"content":"查证中","tool_calls":[{"index":0,"id":"c","function":{"name":"webfetch","arguments":"{\"url\":\"https://example.com\"}"}}]},"finish_reason":"tool_calls"}]}"""))
+                : Sse("data: [DONE]");
+        using var client = CreateClient(maxToolRounds: 1);
+        var answer = await client.AskAsync(Request());
+        Assert.False(answer.Success);
+        Assert.Contains("没有返回可解析的回答内容", answer.Text);
+        Assert.Contains("查证中", answer.Text);
+        Assert.Equal(3, _handler.Calls.Count);
+    }
+
+    [Fact]
     public async Task AskAsync_NonStreamingJsonResponse_IsHandled()
     {
         _handler.Respond = (_, _) => Json(HttpStatusCode.OK,
@@ -395,15 +449,17 @@ public class AiDiagnosticsClientTests
     // ---------- 解析器 / 工具与 URL 边界 ----------
 
     [Fact]
-    public void SseParser_TruncatedFrame_IsIgnored()
+    public void TruncatedFrameRetainsPreviousTextAndInvalidatesTheRound()
     {
         var result = new SseRoundResult();
 
         SseParser.ParseFrame("""{"choices":[{"delta":{"content":"OK"}}]}""", result);
         SseParser.ParseFrame("""{"choices":[{"delta":{"content":"BROKEN""", result);
 
+        SseParser.ParseFrame("[DONE]", result);
+        result.Validate(streaming: true);
         Assert.Equal("OK", result.Content.ToString());
-        Assert.Null(result.Error);
+        Assert.NotNull(result.Error);
     }
 
     [Fact]
