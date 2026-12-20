@@ -70,18 +70,18 @@ VS 2022 17.x / VS 2026 均可，菜单： **分析 → 性能探查器**（快�
 |---|---|---|
 | 启动总入口 | `GUI/App.xaml.cs:21` `OnLaunched` | 全部同步：`new AppServices()` → `Localizer.Initialize` → `new MainWindow()` → `Activate()` |
 | 配置加载 | `GUI/Services/AppServices.cs:17` 构造函数 | `ConfigService.Load()` 同步读磁盘；400ms 防抖保存定时器 |
-| 主窗口构造 | `GUI/MainWindow.xaml.cs:21` 构造函数 | `RestoreWindowState`、`NavigateToTag`、`InitTray` 全部同步；第 73 行 `UiLocalizer.Attach` |
-| 首页加载 | `GUI/Views/HomePage.xaml.cs:26` `OnLoaded` | 同步跑 `ToolLocator.FindUv()` 扫 PATH、`GpuInfoService.GetAmdGpuName()`、`DetectArch()`、多次 `Directory.Exists` |
+| 主窗口构造 | `GUI/MainWindow.xaml.cs:21` 构造函数 | `RestoreWindowState`、`InitTray`、导航初始化；页面布局与本地化会在窗口生命周期中异步更新 |
+| 首页加载 | `GUI/Views/HomePage.xaml.cs` `OnLoaded` | 工具链、GPU 名称和目录状态检查；应区分首次加载与页面缓存复用 |
 | i18n 翻译 | `Core/Localization/Localizer.cs:105` `T()` | 英文模式逐条正则模板 `Regex.Match`（113–124） |
 | i18n 树遍历 | `GUI/Helpers/UiLocalizer.cs:49/86/109` | 启动时同步全树遍历；`LayoutUpdated` 80ms 防抖 + 1s 定时复查；反射读写 15 类属性 |
 | 日志入口 | `Core/Services/ProcessService.cs:30` | stdout/stderr 逐行回调，线程池线程 |
 | 日志落地 | `Core/Services/LogService.cs:72` `Append()` | 5000 行环形缓冲 + `StreamWriter` 同步写盘（AutoFlush=false） |
-| 日志上屏 | `GUI/Views/OutputDrawer.xaml.cs:190` `OnLineAppended` | **每行一次** `DispatcherQueue.TryEnqueue` + `ScrollToEnd()`，无批量合并 |
-| ANSI 渲染 | `GUI/Helpers/BoundedAnsiConsole.cs:27` `AppendLine` | 每行 `AnsiParser.Parse`（List/StringBuilder）+ 每片段 `new Run` + `new LineBreak`；3000 行后 `Inlines.RemoveAt(0)` 搬移 |
+| 日志上屏 | `GUI/Views/OutputDrawer.xaml.cs` `OnLineAppended` | 先进入批处理队列，再按批次刷新；测量批次大小与 UI 线程耗时 |
+| ANSI 渲染 | `GUI/Helpers/BoundedAnsiConsole.cs:32` | 每行解析并追加 Run/LineBreak；达到上限后维护有界内容，测量高日志量下的分配 |
 | AI 门面 | `Core/Ai/ComfyUiAiService.cs:59` `AskAsync` | 组装 prompt + `UseTools=true` |
 | AI HTTP/SSE | `AiDiagnostics/AiDiagnosticsClient.cs:241` `PostChatAsync` | `SendAsync(ResponseHeadersRead)` 在 258；SSE 逐行 `ReadLineAsync` 在 279 |
 | AI 工具循环 | `AiDiagnostics/AiDiagnosticsClient.cs:130` | `while (round < maxRounds)`，每轮 `messages.DeepClone()`（206） |
-| AI 流式上屏 | `GUI/Views/AiAnalysisDialog.xaml.cs:218` `OnDelta` | **每 chunk 一次** Enqueue + `_answerChunks.ToString()` 全量重建（225） |
+| AI 流式上屏 | `GUI/Views/AiAnalysisDialog.xaml.cs:250` `OnDelta` | 回调先合并到缓冲区，再按 DispatcherQueue 批次刷新；测量合并频率和回答文本重建成本 |
 
 > 现状：生产代码里没有任何 Stopwatch / EventSource / ActivitySource / ILogger 打点，只有 `LogService` 一条文本日志管线。所以首字节时间这类指标只能靠时间线对照或临时打点（见附录）。
 

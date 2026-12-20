@@ -78,8 +78,8 @@ AppSecret 使用当前 Windows 用户的 DPAPI 加密。不读取旧 QQ 项目�
 
 ## 已知限制
 
-- 环境安装/更新流程中的外部副作用（clone、robocopy、pip、winget 提权等）依赖真实网络与本机环境，需在具备 ROCm 的 Windows 机器上实测。
-- custom_nodes（自定义节点）的安装与更新不在本启动器范围，交由 ComfyUI-Manager 或用户自行处理。
+- **已知限制**：环境安装/更新流程中的外部副作用（clone、robocopy、pip、winget 提权等）依赖真实网络与本机环境，需在具备 ROCm 的 Windows 机器上实测。
+- **插件范围**：启动器提供 custom_nodes 插件的扫描、安装、启停、更新、卸载备份与恢复；插件自身的运行时兼容性和第三方模型管理仍由 ComfyUI / 用户负责。
 
 ## 致谢
 
