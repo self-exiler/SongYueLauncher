@@ -107,6 +107,27 @@ public class EnvAndConfigTests : IDisposable
     }
 
     [Fact]
+    public void EnsureCacheDirs_ResolvesRelativeValuesAgainstComfyUiDir()
+    {
+        var dir = Path.Combine(_tempRoot, "comfy-relative");
+        Directory.CreateDirectory(dir);
+        var env = new Dictionary<string, string>
+        {
+            ["TRITON_CACHE_DIR"] = "cache\\triton",
+            ["PYTORCH_TUNABLEOP_CACHE_DIR"] = "cache/tunable",
+        };
+
+        var created = LaunchEnvBuilder.EnsureCacheDirs(dir, env);
+
+        var triton = Path.Combine(dir, "cache", "triton");
+        var tunable = Path.Combine(dir, "cache", "tunable");
+        Assert.Equal(Path.GetFullPath(triton), env["TRITON_CACHE_DIR"]);
+        Assert.Equal(Path.GetFullPath(tunable), env["PYTORCH_TUNABLEOP_CACHE_DIR"]);
+        Assert.Contains(Path.GetFullPath(triton), created);
+        Assert.Contains(Path.GetFullPath(tunable), created);
+    }
+
+    [Fact]
     public void VenvDirFrom_DerivesVenv()
     {
         Assert.Equal(@"D:\AI\comfyui-rocm\.venv",

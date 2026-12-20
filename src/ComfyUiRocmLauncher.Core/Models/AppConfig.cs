@@ -194,10 +194,6 @@ public sealed class AiApiSettings : IJsonOnDeserialized
     /// <summary>单次分析超时（毫秒）。</summary>
     public int AnswerTimeoutMs { get; set; } = 10 * 60_000;
 
-    /// <summary>BaseUrl 与 Key 密文都齐备才算已配置。</summary>
-    public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(BaseUrl) && !string.IsNullOrWhiteSpace(ApiKeyCipher);
-
     /// <summary>测试连接和保存共用同一凭据规则。只允许在相同协议、主机和端口下沿用密钥。</summary>
     public string SavedKeyFor(string address) => KeyForOrigin(BaseUrl, address, ApiKeyCipher);
 
