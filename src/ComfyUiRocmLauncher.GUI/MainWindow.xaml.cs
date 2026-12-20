@@ -151,6 +151,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>确认与清理期间拦截重入；只有清理成功后才允许最终关闭。</summary>
+    private static readonly TimeSpan QqBotShutdownTimeout = TimeSpan.FromSeconds(8);
     private bool _closing;
     private bool _allowClose;
     private bool _closed;
@@ -163,11 +164,6 @@ public sealed partial class MainWindow : Window
         if (_allowClose) return;
         if (_closing) { args.Cancel = true; return; }
 
-        var leftovers = FindLeftoverPython();
-        var count = leftovers.Length;
-        foreach (var process in leftovers) process.Dispose(); // 只取数量，不能把句柄留到确认框关闭后。
-        if (count == 0 && App.Services.State == LaunchState.Idle && !App.Services.Tasks.IsBusy && !App.Services.IsQqBotActive) return;
-
         args.Cancel = true;
         var xamlRoot = (Content as FrameworkElement)?.XamlRoot;
         if (xamlRoot is null)
@@ -177,7 +173,7 @@ public sealed partial class MainWindow : Window
         }
 
         _closing = true;
-        _ = ShowCloseWarningAsync(xamlRoot, count);
+        _ = BeginCloseWarningAsync(xamlRoot);
     }
 
     /// <summary>
@@ -203,6 +199,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async Task BeginCloseWarningAsync(Microsoft.UI.Xaml.XamlRoot xamlRoot)
+    {
+        var leftovers = await Task.Run(FindLeftoverPython);
+        var count = leftovers.Length;
+        foreach (var process in leftovers) process.Dispose();
+        if (count == 0 && App.Services.State == LaunchState.Idle && !App.Services.Tasks.IsBusy && !App.Services.IsQqBotActive)
+        {
+            _allowClose = true;
+            Close();
+            return;
+        }
+        await ShowCloseWarningAsync(xamlRoot, count);
+    }
+
     private async Task ShowCloseWarningAsync(Microsoft.UI.Xaml.XamlRoot xamlRoot, int leftoverCount)
     {
         try
@@ -225,7 +235,16 @@ public sealed partial class MainWindow : Window
             _drawerAutoOpenTimer?.Stop();
             App.Services.Log.Append("[启动器] 关闭前取消任务并等待收尾…");
             // 弹窗等待时状态可能变化：确认后重新操作当前任务，不使用弹窗前缓存的 running/busyEnv。
-            await App.Services.StopQqBotAsync();
+            using var qqShutdown = new CancellationTokenSource(QqBotShutdownTimeout);
+            try
+            {
+                await App.Services.StopQqBotAsync(qqShutdown.Token);
+            }
+            catch (OperationCanceledException) when (qqShutdown.IsCancellationRequested)
+            {
+                // 关闭已经得到用户确认，QQ 网关或启动闸门异常时不能让窗口永久卡在清理状态。
+                App.Services.Log.Append("[启动器] QQ 机器人停止超时，继续关闭启动器");
+            }
             await Task.WhenAll(App.Services.Tasks.CancelAndWaitAsync(), App.Services.Launch.StopAsync());
             await ProcessService.KillProcessesAsync(FindLeftoverPython());
 
@@ -270,6 +289,7 @@ public sealed partial class MainWindow : Window
         }
         _tray?.Dispose();
         App.Services.Dispose();
+        App.ReleaseSingleInstance();
     }
 
     // ---------- 系统托盘（最小化收起，FR-9.6） ----------
@@ -295,8 +315,14 @@ public sealed partial class MainWindow : Window
         // 投递的收起消息可能对上已经还原的窗口，状态不是最小化就不处理
         if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized }) return;
 
+        if (_tray?.Show() != true)
+        {
+            App.Services.Log.Append("[启动器] 托盘图标不可用，保留窗口显示");
+            if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
+            AppWindow.Show();
+            return;
+        }
         AppWindow.Hide();
-        _tray?.Show(); // 幂等：兜住启动时图标注册失败的情况，避免收起后无图标可恢复
     }
 
     private void RestoreFromTray()

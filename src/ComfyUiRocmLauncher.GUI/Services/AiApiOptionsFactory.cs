@@ -10,6 +10,13 @@ namespace ComfyUiRocmLauncher.GUI.Services;
 /// </summary>
 internal static class AiApiOptionsFactory
 {
+    public static bool IsConfigured(AppConfig config)
+    {
+        var settings = config.AiApi;
+        return !string.IsNullOrWhiteSpace(settings.BaseUrl)
+            && !string.IsNullOrWhiteSpace(DpapiProtector.Unprotect(settings.ApiKeyCipher));
+    }
+
     public static AiApiOptions From(AppConfig config)
     {
         var s = config.AiApi;

@@ -7,7 +7,6 @@
         <TitleBar x:Name="AppTitleBar" Title="松月启动器" IsPaneToggleButtonVisible="True"
                   PaneToggleRequested="TitleBar_PaneToggleRequested" BackRequested="TitleBar_BackRequested">
             <TitleBar.IconSource><ImageIconSource ImageSource="/Assets/AppIcon.ico" /></TitleBar.IconSource>
-            <!-- 启动控制常驻标题栏：任何页面都能启动 / 停止 / 打开浏览器，不必回到主页。 -->
             <TitleBar.Content>
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}" Click="Start_Click" MinWidth="96" Height="32"

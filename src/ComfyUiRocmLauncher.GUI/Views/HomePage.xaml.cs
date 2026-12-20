@@ -51,8 +51,13 @@ public sealed partial class HomePage : Page
     internal void CommitLaunchDrafts()
     {
         if (!IsLoaded) return;
+        CommitPathDrafts(ensureDefaultPython: true);
+    }
+
+    private void CommitPathDrafts(bool ensureDefaultPython)
+    {
         CommitProjectDirectory();
-        if (string.IsNullOrWhiteSpace(PythonBox.Text))
+        if (ensureDefaultPython && string.IsNullOrWhiteSpace(PythonBox.Text))
             PythonBox.Text = VenvService.VenvPython(Settings.ComfyUiDir);
         CommitPython();
     }
@@ -252,8 +257,7 @@ public sealed partial class HomePage : Page
         if (_syncing || App.Services.State != LaunchState.Idle) return;
         try
         {
-            CommitProjectDirectory();
-            CommitPython();
+            CommitPathDrafts(ensureDefaultPython: false);
         }
         catch (Exception ex)
         {

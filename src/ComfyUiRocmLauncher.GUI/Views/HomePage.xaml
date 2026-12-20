@@ -13,7 +13,6 @@
                     <StackPanel Spacing="4" VerticalAlignment="Center">
                         <TextBlock Text="ComfyUI · AMD ROCm" Style="{StaticResource BodyTextBlockStyle}" />
                         <TextBlock Text="松月启动器" Style="{StaticResource TitleLargeTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                        <TextBlock Text="启动、配置并维护本机的 ComfyUI 环境。启动、停止与打开浏览器在标题栏随时可用。" Style="{StaticResource GalleryDescriptionStyle}" />
                     </StackPanel>
                     <!-- Original moon and ridgeline illustration; decorative only. -->
                     <Viewbox x:Name="HeroArt" Grid.Column="1" Width="224" IsHitTestVisible="False"

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.GUI.Helpers;
+using ComfyUiRocmLauncher.GUI.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -110,7 +111,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         }
         if (_modelCts is not null || _settingsDialog is not null) return;
 
-        if (!App.Services.Settings.AiApi.IsConfigured)
+        if (!AiApiOptionsFactory.IsConfigured(App.Services.Settings))
         {
             SetStatus("尚未配置 AI API，请先点击「API 设置」填写地址与 API Key。", StatusKind.Err);
             return;
@@ -338,7 +339,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         _modelCts?.Cancel();
         _modelCts = null;
         var cfg = App.Services.Settings.AiApi;
-        if (!cfg.IsConfigured)
+        if (!AiApiOptionsFactory.IsConfigured(App.Services.Settings))
         {
             _models.Clear();
             ModelCombo.PlaceholderText = "尚未配置 API";

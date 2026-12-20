@@ -20,7 +20,7 @@ public sealed partial class ArgsPage : Page
         [4] = "VAE 精度",
         [5] = "文本编码器精度",
         [7] = "设备与显存模式",
-        [8] = "交叉注意力实现",
+        [8] = "注意力方案",
         [9] = "注意力 Upcast",
         [10] = "Manager 界面",
     };
