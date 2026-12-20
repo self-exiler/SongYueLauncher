@@ -301,10 +301,6 @@ function Get-WixExtensionMajor([string]$extensionList, [string]$extensionName) {
 }
 
 $extList = (& $wix extension list -g 2>&1 | Out-String).Trim()
-$extListExitCode = $LASTEXITCODE
-if ($extListExitCode -ne 0) {
-    throw "无法读取 WiX 扩展列表：$extList"
-}
 $requiredExtensions = @(
     'WixToolset.Util.wixext',
     'WixToolset.BootstrapperApplications.wixext',
@@ -316,9 +312,6 @@ foreach ($ext in $requiredExtensions) {
         & $wix extension add -g "$ext/$wixExtensionVersion"
         if ($LASTEXITCODE -ne 0) { throw "wix extension add $ext/$wixExtensionVersion 失败" }
         $extList = (& $wix extension list -g 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0) {
-            throw "安装 $ext 后无法读取 WiX 扩展列表：$extList"
-        }
         $extensionMajor = Get-WixExtensionMajor $extList $ext
     }
     if ($null -eq $extensionMajor -or $extensionMajor -ne $wixMajor) {
