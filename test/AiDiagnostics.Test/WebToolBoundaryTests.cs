@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -75,6 +76,22 @@ public class WebToolBoundaryTests
         using var result = JsonDocument.Parse(await fetch.ExecuteAsync("""{"url":"https://example.com"}""", default));
 
         Assert.Equal("中文😀", result.RootElement.GetProperty("text").GetString());
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("deflate")]
+    [InlineData("br")]
+    public async Task Fetch_DecodesCompressedResponses(string encoding)
+    {
+        using var handler = WebFetchTool.CreateHandler(
+            (_, _) => Task.FromResult(new[] { IPAddress.Parse("8.8.8.8") }),
+            (_, _) => ValueTask.FromResult<Stream>(Response("<body>compressed 中文</body>", encoding)));
+        using var fetch = new WebFetchTool(1000, handler);
+
+        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("""{"url":"http://public.example.com"}""", default));
+
+        Assert.Equal("compressed 中文", result.RootElement.GetProperty("text").GetString());
     }
 
     [Fact]
@@ -184,8 +201,31 @@ public class WebToolBoundaryTests
         Assert.Contains("a%20%26%20b", uri.Query);
     }
 
-    private static TestStream Response(string body) => new(Encoding.UTF8.GetBytes(
-        $"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}"));
+    private static TestStream Response(string body, string? contentEncoding = null)
+    {
+        var payload = Encoding.UTF8.GetBytes(body);
+        if (contentEncoding is not null)
+        {
+            using var compressed = new MemoryStream();
+            Stream compressor = contentEncoding switch
+            {
+                "gzip" => new GZipStream(compressed, CompressionMode.Compress, leaveOpen: true),
+                "deflate" => new DeflateStream(compressed, CompressionMode.Compress, leaveOpen: true),
+                "br" => new BrotliStream(compressed, CompressionMode.Compress, leaveOpen: true),
+                _ => throw new ArgumentOutOfRangeException(nameof(contentEncoding)),
+            };
+            using (compressor)
+            {
+                compressor.Write(payload);
+            }
+            payload = compressed.ToArray();
+        }
+
+        var header = contentEncoding is null ? string.Empty : $"Content-Encoding: {contentEncoding}\r\n";
+        var response = Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 200 OK\r\n{header}Content-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
+        return new TestStream([.. response, .. payload]);
+    }
 
     private sealed class StubHandler : HttpMessageHandler
     {

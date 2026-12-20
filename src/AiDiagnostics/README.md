@@ -161,7 +161,7 @@ if (!answer.Success) Console.Error.WriteLine(answer.Text);
 | `webfetch` | `{"url": "https://..."}` | GET 后剥离 script/style/标签与 HTML 实体；响应 64 KB、正文 8 KB 截断；超时 20 s |
 | `websearch` | `{"query": "..."}` | `GET {SearchEndpoint}?q=...&format=json`，解析 `results[].title/url/content` 取前 5 条；**需配置 SearchEndpoint** |
 
-`webfetch` 的字面白名单（不做 DNS 解析，避免工具自身额外出网）拒绝：非 http/https、`localhost` / `*.internal`、回环、私有网段（10/8、172.16/12、192.168/16、100.64/10）、链路本地与 `169.254.169.254` 云元数据地址。未知工具名和工具异常都折算成一条 JSON 错误回传给模型，不会中断整次分析；用户主动取消仍照常冒泡。
+`webfetch` 会在连接回调中解析并校验 DNS 地址，拒绝私网、回环、链路本地和元数据地址；重定向逐跳复查，实际连接固定到已校验的公网 IP。未知工具名和工具异常都折算成一条 JSON 错误回传给模型，不会中断整次分析；用户主动取消仍照常冒泡。
 
 ### 2.6 错误语义速查
 
@@ -220,7 +220,7 @@ csproj 通过 `InternalsVisibleTo("AiDiagnostics.Test")` 开放内部成员，�
 internal AiDiagnosticsClient(Func<AiApiOptions>? optionsFactory, HttpMessageHandler handler)
 ```
 
-自定义 `HttpMessageHandler` 返回预设的 SSE / JSON / 错误响应即可覆盖：SSE 分片、`tool_calls` 跨帧累积、Bearer 头、400 降级、轮次熔断、非流式兜底、SSRF 拒绝。参考 `test/AiDiagnostics.Test/AiDiagnosticsClientTests.cs`（63 个用例，全程不出网）。
+自定义 `HttpMessageHandler` 返回预设的 SSE / JSON / 错误响应即可覆盖：SSE 分片、`tool_calls` 跨帧累积、Bearer 头、400/404/422 工具降级、轮次熔断、非流式兜底、SSRF 拒绝。参考 `test/AiDiagnostics.Test/`（测试包含事实用例与参数化用例，全程不出网）。
 
 ---
 
@@ -317,11 +317,6 @@ classDiagram
         +Description string
         +ParametersJson string
     }
-    class IToolExecutor {
-        <<internal>>
-        +Definitions IReadOnlyList~ToolDefinition~
-        +ExecuteAsync(name, argumentsJson, ct) string
-    }
     class CompositeToolExecutor {
         <<internal>>
         +ExecuteAsync(name, argumentsJson, ct) string
@@ -348,9 +343,8 @@ classDiagram
     SseRoundResult *-- ToolCallDraft : 累积
     AiDiagnosticsClient ..> ToolCatalog : 构建 tools
     ToolCatalog ..> ToolDefinition : 生成
-    AiDiagnosticsClient --> IToolExecutor : 执行工具调用
-    IToolExecutor <|.. CompositeToolExecutor : 实现
-    CompositeToolExecutor ..> ToolDefinition : 暴露 Definitions
+    AiDiagnosticsClient --> CompositeToolExecutor : 执行工具调用
+    CompositeToolExecutor ..> ToolDefinition : 使用
     CompositeToolExecutor *-- WebFetchTool : 组合
     CompositeToolExecutor o-- WebSearchTool : 可选聚合
 ```

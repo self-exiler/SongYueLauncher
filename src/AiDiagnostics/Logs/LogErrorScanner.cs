@@ -200,7 +200,7 @@ public static class LogErrorScanner
             }
 
             var indented = char.IsWhiteSpace(line[0]);
-            if (indented || IsExceptionTail(line) || ContainsMarker(line, options))
+            if (indented || IsExceptionTail(line))
             {
                 lastIncluded = i;
                 continue;

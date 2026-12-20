@@ -67,6 +67,8 @@ public static class ProcessRunner
         var captureGate = new object();
         var captureClosed = false;
         var truncated = false;
+        var drainIncomplete = false;
+        var capturedChars = 0;
         Exception? callbackFailure = null;
         void Receive(string line, StringBuilder target)
         {
@@ -75,10 +77,15 @@ public static class ProcessRunner
                 if (captureClosed) return;
                 if (maxCaptureChars > 0)
                 {
-                    var remaining = maxCaptureChars - target.Length;
+                    var remaining = maxCaptureChars - capturedChars;
                     var value = line + Environment.NewLine;
-                    target.Append(value.AsSpan(0, Math.Min(value.Length, remaining)));
-                    if (value.Length > remaining) truncated = true;
+                    var count = Math.Min(value.Length, Math.Max(0, remaining));
+                    if (count > 0)
+                    {
+                        target.Append(value.AsSpan(0, count));
+                        capturedChars += count;
+                    }
+                    if (value.Length > count) truncated = true;
                 }
             }
             if (onOutputLine is null) return;
@@ -156,7 +163,10 @@ public static class ProcessRunner
         finally
         {
             try { await Task.WhenAll(exited.Task, outDone.Task, errDone.Task).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException) { }
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+            {
+                drainIncomplete = true;
+            }
         }
 
         // 返回值必须在冲刷之后构造，且关闭捕获后不能再被后台事件修改。
@@ -168,7 +178,8 @@ public static class ProcessRunner
             if (interrupted != 0)
                 error += cancellationToken.IsCancellationRequested ? "操作已取消。" : $"操作超时（限时 {timeoutMs / 1000.0:g}s）。";
             if (truncated) error += "输出超过捕获限制，结果不完整。";
-            return (interrupted != 0 || truncated ? -1 : SafeExitCode(process), stdout.ToString(), error);
+            if (drainIncomplete) error += "输出管道未在等待期限内关闭，结果不完整。";
+            return (interrupted != 0 || truncated || drainIncomplete ? -1 : SafeExitCode(process), stdout.ToString(), error);
         }
     }
 
