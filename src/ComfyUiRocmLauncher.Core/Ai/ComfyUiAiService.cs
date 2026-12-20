@@ -19,9 +19,6 @@ public sealed class ComfyUiAiService : IDisposable
         _client = new AiDiagnosticsClient(_optionsFactory);
     }
 
-    /// <summary>是否已配置 BaseUrl 与 API Key（供入口与界面做引导）。</summary>
-    public bool IsConfigured() => _optionsFactory().IsConfigured;
-
     /// <summary>
     /// 用表单里「尚未保存」的 BaseUrl / Key 测试 <c>/v1/models</c> 连通性（FR-5.13）。
     /// 走临时客户端，不改全局配置；界面层因此不需要直接引用 AiDiagnostics 类型。

@@ -56,7 +56,7 @@ ESCAPES = {
     '\\"': '"',
     "\\\\": "\\",
 }
-SENTENCE_MARKS = set("，。：；、,：（(")
+SENTENCE_MARKS = set("，。：；、,：（(:")
 
 
 def unescape(text: str) -> str:
@@ -125,8 +125,6 @@ def collect_data() -> dict[str, list[str]]:
     result: dict[str, list[str]] = defaultdict(list)
     for name in DATA_FILES:
         path = os.path.join(DATA_DIR, name)
-        if not os.path.exists(path):
-            continue
         rel = os.path.relpath(path, ROOT)
         obj = load_json(path)
 
@@ -241,6 +239,7 @@ def main() -> int:
         valid = set(range(rx.groups))
         if not used <= valid:
             bad_placeholders.append(pattern)
+            continue
         if used != valid:
             unused_placeholders += 1
         compiled.append((rx, value))
@@ -334,7 +333,7 @@ def main() -> int:
 
     print()
     print("提示：未完整翻译的文案会保持中文或中英混排（Localizer 回退），不会抛异常。")
-    structural_errors = bad_exact or bad_patterns or bad_values or bad_placeholders
+    structural_errors = bad_exact or bad_patterns or bad_values or bad_placeholders or duplicates
     if args.strict:
         print("严格模式: " + ("通过" if not (failures or sample_failures or structural_errors) else "失败"))
     return 1 if args.strict and (failures or sample_failures or structural_errors) else 0
