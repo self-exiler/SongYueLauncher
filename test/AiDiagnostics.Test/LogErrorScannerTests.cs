@@ -207,6 +207,27 @@ public class LogErrorScannerTests
     }
 
     [Fact]
+    public void Group_TracebackStopsBeforeFollowingGenericError()
+    {
+        var result = LogErrorScanner.Scan(new[]
+        {
+            "Traceback (most recent call last):",
+            "  File \"a.py\", line 1, in <module>",
+            "RuntimeError: first cause",
+            "[ERROR] workflow failed",
+            "Traceback (most recent call last):",
+            "  File \"b.py\", line 2, in <module>",
+            "ValueError: second cause",
+            "[ERROR] workflow failed",
+        });
+
+        Assert.Equal(2, result.Groups.Count(g => g.Kind == LogErrorKind.PythonInterpreter));
+        Assert.Equal(1, result.Groups.Count(g => g.Kind == LogErrorKind.Error));
+        Assert.Contains(result.Groups, g => g.Title.Contains("first cause", StringComparison.Ordinal));
+        Assert.Contains(result.Groups, g => g.Title.Contains("second cause", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Group_DifferentKindsDoNotMerge()
     {
         var result = LogErrorScanner.Scan(new[] { "[ERROR] x failure 1", "WARNING: x failure 1" });

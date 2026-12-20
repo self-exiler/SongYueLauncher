@@ -165,6 +165,7 @@ internal sealed class WebFetchTool : IDisposable
         Func<IPEndPoint, CancellationToken, ValueTask<Stream>>? connect = null) => new()
     {
         AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.All,
         UseProxy = false,
         ConnectCallback = async (context, cancellationToken) =>
         {

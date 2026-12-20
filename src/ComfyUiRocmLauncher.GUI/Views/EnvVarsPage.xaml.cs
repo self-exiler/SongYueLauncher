@@ -103,8 +103,25 @@ public sealed partial class EnvVarsPage : Page
             CheckConflicts();
         }
 
-        keyBox.TextChanged += (_, _) => Commit();
-        valueBox.TextChanged += (_, _) => Commit();
+        void CommitValue()
+        {
+            if (App.Services.ShutdownToken.IsCancellationRequested) return;
+            if (!Settings.CustomEnvVars.ContainsKey(key)) return;
+            Settings.CustomEnvVars[key] = valueBox.Text;
+            App.Services.Save();
+            CheckConflicts();
+        }
+
+        keyBox.LostFocus += (_, _) => Commit();
+        keyBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter)
+            {
+                Commit();
+                e.Handled = true;
+            }
+        };
+        valueBox.TextChanged += (_, _) => CommitValue();
         delete.Click += (_, _) =>
         {
             if (App.Services.ShutdownToken.IsCancellationRequested) return;

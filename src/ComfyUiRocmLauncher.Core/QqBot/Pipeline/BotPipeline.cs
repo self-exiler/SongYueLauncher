@@ -102,8 +102,21 @@ public sealed class BotPipeline
         var ack = position == 1
             ? $"收到，开始画「{workflow.Command}」。预计 {admission.EstimatedSeconds} 秒左右。"
             : $"收到，排第 {position} 位。前面还有 {position - 1} 个，预计 {admission.EstimatedSeconds} 秒左右。";
-        try { await _channel.SendTextAsync(job, ack, ct).ConfigureAwait(false); }
-        finally { job.Acknowledged.TrySetResult(); }
+        try
+        {
+            await _channel.SendTextAsync(job, ack, ct).ConfigureAwait(false);
+            job.Acknowledged.TrySetResult();
+        }
+        catch (OperationCanceledException ex)
+        {
+            job.Acknowledged.TrySetCanceled(ex.CancellationToken);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            job.Acknowledged.TrySetException(ex);
+            throw;
+        }
         if (job.TrialCompletion is { } completion)
             await completion.Task.WaitAsync(ct).ConfigureAwait(false);
     }

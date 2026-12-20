@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Net.Sockets;
+using System.Text.Json;
 using AiDiagnostics.Runtime;
 using ComfyUiRocmLauncher.Core.Models;
 
@@ -10,6 +10,7 @@ namespace ComfyUiRocmLauncher.Core.Services;
 /// </summary>
 public sealed class LaunchService
 {
+    private static readonly HttpClient ReadyProbe = new() { Timeout = TimeSpan.FromMilliseconds(300) };
     private readonly ProcessService _process = new();
     private readonly CliArgsCatalog _catalog = CliArgsCatalog.Instance;
     private readonly AppStateMachine _stateMachine;
@@ -282,8 +283,7 @@ public sealed class LaunchService
             cancellationToken.ThrowIfCancellationRequested();
             if (readySignal.IsCompleted) return true;
             if (!_process.IsRunning) return false;
-            if (await IsPortOpenAsync(address.Host.Trim('[', ']'), address.Port, cancellationToken).ConfigureAwait(false))
-                return true;
+            if (await IsComfyUiReadyAsync(address, cancellationToken).ConfigureAwait(false)) return true;
             var delay = timeout == Timeout.InfiniteTimeSpan ? TimeSpan.FromMilliseconds(400)
                 : TimeSpan.FromMilliseconds(Math.Clamp((timeout - clock.Elapsed).TotalMilliseconds, 0, 400));
             await Task.WhenAny(readySignal, Task.Delay(delay, cancellationToken)).ConfigureAwait(false);
@@ -292,17 +292,28 @@ public sealed class LaunchService
         return readySignal.IsCompleted;
     }
 
-    private static async Task<bool> IsPortOpenAsync(string host, int port, CancellationToken cancellationToken)
+    private static async Task<bool> IsComfyUiReadyAsync(Uri address, CancellationToken cancellationToken)
     {
-        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        probe.CancelAfter(300);
         try
         {
-            using var client = new TcpClient();
-            await client.ConnectAsync(host, port, probe.Token).ConfigureAwait(false);
-            return true;
+            using var response = await ReadyProbe.GetAsync(new Uri(address, "/system_stats"), cancellationToken)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return false;
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("system", out _)
+                && root.TryGetProperty("devices", out var devices)
+                && devices.ValueKind == JsonValueKind.Array;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
-        catch (SocketException) { return false; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            return false;
+        }
     }
 }

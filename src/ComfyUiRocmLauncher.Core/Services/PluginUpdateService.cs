@@ -248,22 +248,26 @@ public sealed class PluginUpdateService
         return code == 0;
     }
 
-    /// <summary>快进：等价于 <c>pull --ff-only</c>——本地有改动或分支已分叉时 git 自己拒绝，不动用户文件。</summary>
-    private static async Task<bool> FastForwardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput)
-    {
-        var code = await runner.Run(git, "merge --ff-only refs/remotes/__launcher/fetch",
-            plugin.Path, onOutput, GitEnvironment(plugin.Path)).ConfigureAwait(false);
-        if (code != 0)
-            onOutput?.Invoke($"[错误] 「{plugin.Name}」快进失败（插件目录被本地改过，或分支已分叉）。确认要丢弃本地改动，用「强制覆盖」。");
-        return code == 0;
-    }
+    /// <summary>快进：本地有改动或分支已分叉时 git 拒绝，不动用户文件。</summary>
+    private static Task<bool> FastForwardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput) =>
+        ApplyFetchedRefAsync(runner, git, plugin, "merge --ff-only refs/remotes/__launcher/fetch",
+            $"快进失败（插件目录被本地改过，或分支已分叉）。确认要丢弃本地改动，用「强制覆盖」。", false, onOutput);
 
-    /// <summary>强制覆盖：留在当前分支上把 HEAD 与工作区一起对齐到远端，丢弃本地改动（不可恢复，弹窗已说明）。</summary>
-    private static async Task<bool> ResetHardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput)
+    /// <summary>强制覆盖会丢弃本地改动；调用前必须由用户确认。</summary>
+    private static Task<bool> ResetHardAsync(TaskRunner runner, string git, PluginService.PluginInfo plugin, Action<string>? onOutput) =>
+        ApplyFetchedRefAsync(runner, git, plugin, "reset --hard refs/remotes/__launcher/fetch",
+            "强制覆盖失败", true, onOutput);
+
+    private static async Task<bool> ApplyFetchedRefAsync(
+        TaskRunner runner, string git, PluginService.PluginInfo plugin, string command, string failure,
+        bool includeExitCode, Action<string>? onOutput)
     {
-        var code = await runner.Run(git, "reset --hard refs/remotes/__launcher/fetch",
-            plugin.Path, onOutput, GitEnvironment(plugin.Path)).ConfigureAwait(false);
-        if (code != 0) onOutput?.Invoke($"[错误] 「{plugin.Name}」强制覆盖失败（退出码 {code}）");
+        var code = await runner.Run(git, command, plugin.Path, onOutput, GitEnvironment(plugin.Path)).ConfigureAwait(false);
+        if (code != 0)
+        {
+            var exitCode = includeExitCode ? $"（退出码 {code}）" : string.Empty;
+            onOutput?.Invoke($"[错误] 「{plugin.Name}」{failure}{exitCode}");
+        }
         return code == 0;
     }
 

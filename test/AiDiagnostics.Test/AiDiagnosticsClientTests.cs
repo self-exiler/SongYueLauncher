@@ -312,6 +312,19 @@ public class AiDiagnosticsClientTests
     }
 
     [Fact]
+    public async Task AskAsync_UnrelatedToolTextInErrorDoesNotTriggerFallback()
+    {
+        _handler.Respond = (_, _) => Json(HttpStatusCode.BadRequest,
+            """{"error":{"message":"tool backend failed"}}""");
+
+        var answer = await CreateClient().AskAsync(Request());
+
+        Assert.False(answer.Success);
+        Assert.Contains("tool backend failed", answer.Text);
+        Assert.Single(_handler.Calls);
+    }
+
+    [Fact]
     public async Task AskAsync_ToolRoundsExhausted_ForcesFinalAnswerWithoutTools()
     {
         _handler.Respond = (req, n) => req.RequestUri!.Host == "example.com"

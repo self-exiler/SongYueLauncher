@@ -1,9 +1,9 @@
 ﻿<#
     松月启动器唯一构建入口：本地与 GitHub Actions 云端共用本脚本。
 
-    .\installer\build.ps1 -Version 1.2.1
-      → installer\output\SongYueLauncher-windows-x64-1.2.1.exe   （默认：含应用 MSI 的安装引导程序）
-      → installer\output\SongYueLauncher-windows-x64-1.2.1.msi   （默认：应用 MSI；-Full：自包含 MSI）
+    .\installer\build.ps1 -Version 1.2.2
+      → installer\output\SongYueLauncher-windows-x64-1.2.2.exe   （默认：含应用 MSI 的安装引导程序）
+      → installer\output\SongYueLauncher-windows-x64-1.2.2.msi   （默认：应用 MSI；-Full：自包含 MSI）
 
     参数：
       -Version      默认使用 GUI 项目版本，可带非数字后缀。文件名用完整串，
@@ -14,8 +14,7 @@
                     .NET 桌面运行时安装时按检测按需下载、Windows App Runtime 始终幂等安装
                     （检测锚点与兜底链路见 Bundle.wxs 注释）。两种形态启动行为一致。
 
-    说明：WiX v4 没有内置目录收割（Files 元素是 v5 才有的），Heat 又要额外装扩展，
-    所以这里自己扫描发布目录生成 harvest.wxs。组件 GUID 由相对路径派生，
+    说明：当前 WiX 5 构建流程自己扫描发布目录生成 harvest.wxs，组件 GUID 由相对路径派生，
     同一份代码重复打包得到稳定 GUID，升级安装才会正确替换旧文件。
 #>
 [CmdletBinding()]
@@ -122,7 +121,7 @@ foreach ($item in $required) {
     }
 }
 
-# ---------- 2. 定位 WiX v4 命令行 ----------
+# ---------- 2. 定位并校验 WiX 命令行 ----------
 $wix = $null
 foreach ($candidate in @(
     (Get-Command wix.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
@@ -134,7 +133,28 @@ foreach ($candidate in @(
 if (-not $wix) {
     throw "未找到 WiX 命令行工具，请先执行：dotnet tool install --global wix --version 5.0.2（Bundle.wxs 已用 v5 语法，装 v4 会构建失败）"
 }
-Write-Output "== 使用 WiX：$wix =="
+
+$wixVersionOutput = (& $wix --version 2>&1 | Out-String).Trim()
+$wixVersionExitCode = $LASTEXITCODE
+if ($wixVersionExitCode -ne 0 -or -not $wixVersionOutput) {
+    throw "无法读取 WiX 版本：$wixVersionOutput"
+}
+$wixVersionMatch = [regex]::Match(
+    $wixVersionOutput,
+    '(?<!\d)(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?(?!\d)'
+)
+if (-not $wixVersionMatch.Success) {
+    throw "无法解析 WiX 版本输出：$wixVersionOutput"
+}
+$wixMajor = [int]$wixVersionMatch.Groups[1].Value
+if ($wixMajor -ne 5) {
+    throw "需要 WiX major 版本 5，当前为 $($wixVersionMatch.Value)（请安装 wix 5.x）"
+}
+$wixExtensionVersion = "$($wixVersionMatch.Groups[1].Value).$($wixVersionMatch.Groups[2].Value).$($wixVersionMatch.Groups[3].Value)"
+if ($wixVersionMatch.Groups[4].Success) {
+    $wixExtensionVersion += "-$($wixVersionMatch.Groups[4].Value)"
+}
+Write-Output "== 使用 WiX：$wix（版本 $($wixVersionMatch.Value)）=="
 
 if (-not (Test-Path $icon)) { throw "应用图标不存在：$icon（MSI 图标 / 快捷方式图标都依赖它）" }
 
@@ -148,6 +168,12 @@ function Get-Hex([string]$seed) {
 function Get-StableGuid([string]$seed) {
     $bytes = $md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("SongYueLauncher|$seed"))
     ([guid][byte[]]$bytes).ToString().ToUpper()
+}
+
+function Escape-XmlAttribute([object]$value) {
+    $text = [string]$value
+    if ($null -eq $text) { return '' }
+    [System.Security.SecurityElement]::Escape($text)
 }
 
 $files = @(Get-ChildItem -Path $publishDir -File -Recurse | Sort-Object FullName)
@@ -184,21 +210,30 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('  <Fragment>')
 
 # 目录声明按层级深度排序，保证父目录先于子目录出现
-foreach ($dirRel in ($allDirs | Sort-Object { ($_ -split '[\\/]').Count })) {
+foreach ($dirRel in ($allDirs | Sort-Object { ($_ -split '[\\/]').Count }, { $_ })) {
     $parent = Split-Path -Parent $dirRel
     if (-not $parent) { $parent = '.' }
-    [void]$sb.AppendLine("    <DirectoryRef Id=`"$($dirIds[$parent])`">")
-    [void]$sb.AppendLine("      <Directory Id=`"$($dirIds[$dirRel])`" Name=`"$(Split-Path -Leaf $dirRel)`" />")
+    $directoryId = Escape-XmlAttribute $dirIds[$dirRel]
+    $parentId = Escape-XmlAttribute $dirIds[$parent]
+    $directoryName = Escape-XmlAttribute (Split-Path -Leaf $dirRel)
+    [void]$sb.AppendLine("    <DirectoryRef Id=`"$parentId`">")
+    [void]$sb.AppendLine("      <Directory Id=`"$directoryId`" Name=`"$directoryName`" />")
     [void]$sb.AppendLine('    </DirectoryRef>')
 }
 
 [void]$sb.AppendLine('    <ComponentGroup Id="ApplicationFiles">')
-foreach ($dirRel in $byDir.Keys) {
-    [void]$sb.AppendLine("      <Component Id=`"cmp$(Get-Hex $dirRel)`" Guid=`"$(Get-StableGuid $dirRel)`" Directory=`"$($dirIds[$dirRel])`">")
-    foreach ($rel in $byDir[$dirRel]) {
-        [void]$sb.AppendLine("        <File Id=`"f$(Get-Hex $rel)`" Source=`"$(Join-Path $publishDir $rel)`" />")
+foreach ($dirRel in ($byDir.Keys | Sort-Object)) {
+    foreach ($rel in ($byDir[$dirRel] | Sort-Object)) {
+        # 每个发布文件使用自己的稳定组件/GUID，升级时可独立替换和移除文件。
+        $componentId = Escape-XmlAttribute ("cmp$(Get-Hex $rel)")
+        $componentGuid = Escape-XmlAttribute (Get-StableGuid $rel)
+        $directoryId = Escape-XmlAttribute $dirIds[$dirRel]
+        $fileId = Escape-XmlAttribute ("f$(Get-Hex $rel)")
+        $sourcePath = Escape-XmlAttribute (Join-Path $publishDir $rel)
+        [void]$sb.AppendLine("      <Component Id=`"$componentId`" Guid=`"$componentGuid`" Directory=`"$directoryId`">")
+        [void]$sb.AppendLine("        <File Id=`"$fileId`" Source=`"$sourcePath`" />")
+        [void]$sb.AppendLine('      </Component>')
     }
-    [void]$sb.AppendLine('      </Component>')
 }
 [void]$sb.AppendLine('    </ComponentGroup>')
 [void]$sb.AppendLine('  </Fragment>')
@@ -256,14 +291,38 @@ $dotNetPayload = Get-InstallerPayload $dotNetUrl "windowsdesktop-runtime-$dotNet
 $warPayload = Get-InstallerPayload $warUrl 'windowsappruntimeinstall-x64.exe'
 
 # Bundle 需要 util、bootstrapperApplications（标准引导界面）与 netfx（.NET 运行时版本范围搜索）
-# 三个扩展（全局装一次，幂等）。必须钉住与 wix.exe 相同的大版本（不钉会解析到最新 7.x，与 WiX v5 不兼容）
-$extList = & $wix extension list -g 2>&1 | Out-String
-$wixVersion = (& $wix --version 2>&1 | Out-String).Trim()
-$wixMajor = ($wixVersion -split '\.')[0]
-foreach ($ext in 'WixToolset.Util.wixext', 'WixToolset.BootstrapperApplications.wixext', 'WixToolset.Netfx.wixext') {
-    if ($extList -notmatch [regex]::Escape($ext)) {
-        & $wix extension add -g "$ext/$wixMajor.0.2"
-        if ($LASTEXITCODE -ne 0) { throw "wix extension add $ext 失败" }
+# 三个扩展（全局装一次，幂等）。扩展名和版本都必须精确匹配 WiX v5，避免误用同名旧版扩展。
+function Get-WixExtensionMajor([string]$extensionList, [string]$extensionName) {
+    $pattern = '^\s*' + [regex]::Escape($extensionName) + '\s+(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?\s*$'
+    foreach ($line in ($extensionList -split '\r?\n')) {
+        if ($line -match $pattern) { return [int]$Matches[1] }
+    }
+    return $null
+}
+
+$extList = (& $wix extension list -g 2>&1 | Out-String).Trim()
+$extListExitCode = $LASTEXITCODE
+if ($extListExitCode -ne 0) {
+    throw "无法读取 WiX 扩展列表：$extList"
+}
+$requiredExtensions = @(
+    'WixToolset.Util.wixext',
+    'WixToolset.BootstrapperApplications.wixext',
+    'WixToolset.Netfx.wixext'
+)
+foreach ($ext in $requiredExtensions) {
+    $extensionMajor = Get-WixExtensionMajor $extList $ext
+    if ($null -eq $extensionMajor -or $extensionMajor -ne $wixMajor) {
+        & $wix extension add -g "$ext/$wixExtensionVersion"
+        if ($LASTEXITCODE -ne 0) { throw "wix extension add $ext/$wixExtensionVersion 失败" }
+        $extList = (& $wix extension list -g 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) {
+            throw "安装 $ext 后无法读取 WiX 扩展列表：$extList"
+        }
+        $extensionMajor = Get-WixExtensionMajor $extList $ext
+    }
+    if ($null -eq $extensionMajor -or $extensionMajor -ne $wixMajor) {
+        throw "未找到名称为 $ext 且 major 版本为 $wixMajor 的 WiX 扩展"
     }
 }
 

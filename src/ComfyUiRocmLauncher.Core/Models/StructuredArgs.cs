@@ -25,7 +25,7 @@ public sealed class StructuredArgs : IJsonOnDeserialized
     [JsonInclude]
     public Dictionary<string, List<string>> Multi { get; private set; } = new(StringComparer.Ordinal);
 
-    /// <summary>逐行参数取值：repeatableStringList / repeatableKeyValue，每行为一次独立传参。</summary>
+    /// <summary>逐行参数取值：filePathList / repeatableKeyValue，每行为一次独立传参。</summary>
     [JsonInclude]
     public Dictionary<string, List<string>> Lines { get; private set; } = new(StringComparer.Ordinal);
 

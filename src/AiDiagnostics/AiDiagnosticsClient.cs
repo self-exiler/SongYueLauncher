@@ -326,9 +326,26 @@ public sealed class AiDiagnosticsClient : IDisposable
         return null;
     }
 
-    private static bool LooksLikeToolUnsupported(string body) =>
-        body.Contains("tool", StringComparison.OrdinalIgnoreCase) ||
-        body.Contains("function", StringComparison.OrdinalIgnoreCase);
+    private static bool LooksLikeToolUnsupported(string body)
+    {
+        string? message = ReadErrorMessage(body);
+        if (message is null) return false;
+
+        var normalized = message.Trim().ToLowerInvariant();
+        return normalized.Contains("tools are not supported") ||
+               normalized.Contains("tools is not supported") ||
+               normalized.Contains("tool_choice is not supported") ||
+               normalized.Contains("tool calls are not supported") ||
+               normalized.Contains("tool_calls is not supported") ||
+               normalized.Contains("does not support tools") ||
+               normalized.Contains("doesn't support tools") ||
+               normalized.Contains("function calling is not supported") ||
+               normalized.Contains("function calls are not supported") ||
+               normalized.Contains("does not support function calling") ||
+               normalized.Contains("doesn't support function calling") ||
+               normalized.Contains("unsupported tool") ||
+               normalized.Contains("unsupported function calling");
+    }
 
     private static string PartialOr(string failure, string partial) =>
         partial.Length > 0 ? $"{failure}\n\n已收到的部分内容：\n{partial}" : failure;

@@ -146,6 +146,8 @@ public static class UiLocalizer
 
     private static void Apply(DependencyObject node)
     {
+        if (node.GetType().Name == "MarkdownTextBlock") return;
+
         // TextBlock 的内联 Run 不在可视化树里（任务输出外的富文本也走这条）
         if (node is TextBlock textBlock && textBlock.Inlines is { } inlines) LocalizeInlines(inlines);
 

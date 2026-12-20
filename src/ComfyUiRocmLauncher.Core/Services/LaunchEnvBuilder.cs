@@ -79,17 +79,19 @@ public static class LaunchEnvBuilder
     {
         var created = new List<string>();
         if (string.IsNullOrWhiteSpace(comfyUiDir)) return created;
+        var baseDir = Path.GetFullPath(comfyUiDir);
 
-        if (!env.TryGetValue("TRITON_CACHE_DIR", out var triton) || string.IsNullOrWhiteSpace(triton))
+        string ResolveCachePath(string key, string defaultName)
         {
-            triton = Path.Combine(comfyUiDir, TritonCacheDirectoryName);
-            env["TRITON_CACHE_DIR"] = triton;
+            var path = env.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+                ? Path.GetFullPath(value, baseDir)
+                : Path.Combine(baseDir, defaultName);
+            env[key] = path;
+            return path;
         }
-        if (!env.TryGetValue("PYTORCH_TUNABLEOP_CACHE_DIR", out var tunable) || string.IsNullOrWhiteSpace(tunable))
-        {
-            tunable = Path.Combine(comfyUiDir, TunableOpCacheDirectoryName);
-            env["PYTORCH_TUNABLEOP_CACHE_DIR"] = tunable;
-        }
+
+        var triton = ResolveCachePath("TRITON_CACHE_DIR", TritonCacheDirectoryName);
+        var tunable = ResolveCachePath("PYTORCH_TUNABLEOP_CACHE_DIR", TunableOpCacheDirectoryName);
 
         foreach (var dir in new[] { triton, tunable })
         {

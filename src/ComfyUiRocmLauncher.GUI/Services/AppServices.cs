@@ -56,7 +56,7 @@ public sealed class AppServices : IDisposable
 
     public QqBotService QqBot => _qqBot ??= new(Path.Combine(ConfigService.RootDirectoryPath, "qq-bot"));
     public bool IsQqBotActive => _qqBot?.IsActive == true;
-    public Task StopQqBotAsync() => _qqBot?.StopAsync() ?? Task.CompletedTask;
+    public Task StopQqBotAsync(CancellationToken ct = default) => _qqBot?.StopAsync(ct) ?? Task.CompletedTask;
 
     public AppConfig Settings { get; }
 

@@ -126,70 +126,71 @@ public static class PluginInstallService
     internal static async Task<PluginOperationResult> CompleteDependenciesAsync(
         TaskRunner runner, AppConfig config, string directory, Action<string>? onOutput)
     {
+        PluginOperationResult Failed()
+        {
+            onOutput?.Invoke("[警告] 代码已就位，但依赖安装失败，节点可能无法加载。");
+            return PluginOperationResult.DependenciesFailed;
+        }
+
         try
         {
-            if (await InstallDepsAsync(runner, config, directory, onOutput).ConfigureAwait(false))
+            var requirements = Path.Combine(directory, "requirements.txt");
+            var installScript = Path.Combine(directory, "install.py");
+            if (File.Exists(requirements))
+            {
+                var uv = ToolLocator.FindUv(config);
+                if (uv is null)
+                {
+                    onOutput?.Invoke("[错误] 未找到 uv，无法安装依赖（依赖清单：requirements.txt）");
+                    return Failed();
+                }
+                if (!File.Exists(config.PythonExe))
+                {
+                    onOutput?.Invoke("[错误] Python 解释器不存在，请先创建环境或检查手动路径");
+                    return Failed();
+                }
+
+                onOutput?.Invoke($"[依赖] uv pip install -r requirements.txt …（{Path.GetFileName(directory)}）");
+                var args = $"pip install -r {CommandLine.Quote(requirements)} " +
+                    $"--python {CommandLine.Quote(config.PythonExe)} " +
+                    MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror);
+                var code = await runner.Run(uv, args, PathHelpers.ExistingDirOrCurrent(config.ComfyUiDir), onOutput)
+                    .ConfigureAwait(false);
+                if (code != 0)
+                {
+                    onOutput?.Invoke($"[错误] 依赖安装失败（退出码 {code}）");
+                    return Failed();
+                }
                 return PluginOperationResult.Completed;
+            }
+
+            if (File.Exists(installScript))
+            {
+                if (!File.Exists(config.PythonExe))
+                {
+                    onOutput?.Invoke("[错误] 插件自带 install.py，但 Python 解释器不可用");
+                    return Failed();
+                }
+                onOutput?.Invoke($"[依赖] python install.py …（{Path.GetFileName(directory)}）");
+                var code = await runner.Run(config.PythonExe, CommandLine.Quote(installScript), directory, onOutput)
+                    .ConfigureAwait(false);
+                if (code != 0)
+                {
+                    onOutput?.Invoke($"[错误] install.py 执行失败（退出码 {code}）");
+                    return Failed();
+                }
+                return PluginOperationResult.Completed;
+            }
+
+            onOutput?.Invoke("[依赖] 无 requirements.txt / install.py，跳过");
+            return PluginOperationResult.Completed;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
             or InvalidOperationException)
         {
             onOutput?.Invoke("[错误] " + ex.Message);
+            return Failed();
         }
-        onOutput?.Invoke("[警告] 代码已就位，但依赖安装失败，节点可能无法加载。");
-        return PluginOperationResult.DependenciesFailed;
-    }
-
-    /// <summary>
-    /// 装插件依赖：有 requirements.txt 走 <c>uv pip install -r</c>（PyPI 镜像适用）；
-    /// 否则有 install.py 走 <c>python install.py</c>；都没有则视为免依赖。
-    /// </summary>
-    public static async Task<bool> InstallDepsAsync(
-        TaskRunner runner, AppConfig config, string pluginDir, Action<string>? onOutput = null)
-    {
-        var requirements = Path.Combine(pluginDir, "requirements.txt");
-        var installScript = Path.Combine(pluginDir, "install.py");
-
-        if (File.Exists(requirements))
-        {
-            var uv = ToolLocator.FindUv(config);
-            if (uv is null)
-            {
-                onOutput?.Invoke("[错误] 未找到 uv，无法安装依赖（依赖清单：requirements.txt）");
-                return false;
-            }
-            if (!File.Exists(config.PythonExe))
-            {
-                onOutput?.Invoke("[错误] Python 解释器不存在，请先创建环境或检查手动路径");
-                return false;
-            }
-
-            onOutput?.Invoke($"[依赖] uv pip install -r requirements.txt …（{Path.GetFileName(pluginDir)}）");
-            var args = $"pip install -r {CommandLine.Quote(requirements)} " +
-                $"--python {CommandLine.Quote(config.PythonExe)} " +
-                MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror);
-            var code = await runner.Run(uv, args, PathHelpers.ExistingDirOrCurrent(config.ComfyUiDir), onOutput)
-                .ConfigureAwait(false);
-            if (code != 0) onOutput?.Invoke($"[错误] 依赖安装失败（退出码 {code}）");
-            return code == 0;
-        }
-
-        if (File.Exists(installScript))
-        {
-            if (!File.Exists(config.PythonExe))
-            {
-                onOutput?.Invoke("[错误] 插件自带 install.py，但 Python 解释器不可用");
-                return false;
-            }
-            onOutput?.Invoke($"[依赖] python install.py …（{Path.GetFileName(pluginDir)}）");
-            var code = await runner.Run(config.PythonExe, CommandLine.Quote(installScript), pluginDir, onOutput)
-                .ConfigureAwait(false);
-            if (code != 0) onOutput?.Invoke($"[错误] install.py 执行失败（退出码 {code}）");
-            return code == 0;
-        }
-
-        onOutput?.Invoke("[依赖] 无 requirements.txt / install.py，跳过");
-        return true;
     }
 
     /// <summary>

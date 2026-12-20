@@ -87,10 +87,12 @@ internal sealed class TrayIcon : IDisposable
             _log?.Invoke("[启动器] 警告：托盘消息钩子安装失败，最小化收起将不可用");
     }
 
-    public void Show()
+    public bool Show()
     {
-        if (_disposed || _visible) return;
+        if (_disposed) return false;
+        if (_visible) return true;
         _visible = AddIcon();
+        return _visible;
     }
 
     private bool AddIcon()
@@ -131,7 +133,7 @@ internal sealed class TrayIcon : IDisposable
                 if (msg == _taskbarCreated)
                 {
                     // 资源管理器重启会清空托盘区，图标常驻期间需重新注册
-                    if (_visible) AddIcon();
+                    if (_visible) _visible = AddIcon();
                 }
                 else if (msg == WmTrayCallback)
                 {

@@ -21,12 +21,25 @@ public class LaunchServiceTests : IDisposable
         _launch = new LaunchService(_log, _machine);
     }
 
-    private AppConfig Config() => new()
+    private static int GetUnusedPort()
     {
-        ComfyUiDir = _root,
-        PythonExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"),
-        ExtraArgs = "/c ping -n 30 127.0.0.1",
-    };
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private AppConfig Config()
+    {
+        var config = new AppConfig
+        {
+            ComfyUiDir = _root,
+            PythonExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"),
+            ExtraArgs = "/c ping -n 30 127.0.0.1",
+        };
+        config.Args.Enable("port", true);
+        config.Args.SetValue("port", GetUnusedPort().ToString());
+        return config;
+    }
 
     [Fact]
     public async Task PreCancelledStartDoesNotValidateOrSpawn()
@@ -102,7 +115,7 @@ public class LaunchServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadinessUsesEffectiveExtraArgsPort()
+    public async Task UnrelatedListenerDoesNotSignalReadiness()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -110,10 +123,42 @@ public class LaunchServiceTests : IDisposable
         config.ExtraArgs = $"--port={((IPEndPoint)listener.LocalEndpoint).Port} " + config.ExtraArgs;
         try
         {
-            Assert.True(await _launch.StartAsync(config, TimeSpan.FromSeconds(2)));
+            Assert.False(await _launch.StartAsync(config, TimeSpan.FromSeconds(2)));
             Assert.Equal(LaunchState.Running, _machine.State);
         }
         finally { await _launch.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task ComfyUiSystemStatsResponseSignalsReadiness()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var response = "{\"system\":{},\"devices\":[]}";
+        var server = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync() is { Length: > 0 }) { }
+            var bytes = System.Text.Encoding.UTF8.GetBytes(response);
+            var header = $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(header));
+            await stream.WriteAsync(bytes);
+        });
+        var config = Config();
+        config.ExtraArgs = $"--port={((IPEndPoint)listener.LocalEndpoint).Port} " + config.ExtraArgs;
+        try
+        {
+            Assert.True(await _launch.StartAsync(config, TimeSpan.FromSeconds(3)));
+            Assert.Equal(LaunchState.Running, _machine.State);
+        }
+        finally
+        {
+            await _launch.StopAsync();
+            listener.Stop();
+            try { await server; } catch (SocketException) { }
+        }
     }
 
     [Theory]
@@ -139,6 +184,7 @@ public class LaunchServiceTests : IDisposable
         config.Args.SetValue("user-directory", "launch-user");
         config.ExtraArgs = extraPortOverride ? $"--port={readyPort}" : string.Empty;
         config.CustomEnvVars["CRL_TEST_LAUNCH_ENV"] = "original";
+        config.CustomEnvVars["CRL_TEST_READY_SIGNAL"] = "1";
         var triton = config.CustomEnvVars["TRITON_CACHE_DIR"] = Path.Combine(_root, "original-triton");
         var tunable = config.CustomEnvVars["PYTORCH_TUNABLEOP_CACHE_DIR"] = Path.Combine(_root, "original-tunable");
         const string mirror = "https://original.example";

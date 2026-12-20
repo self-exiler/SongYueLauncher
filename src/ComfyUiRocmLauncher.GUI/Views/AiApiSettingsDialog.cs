@@ -28,8 +28,8 @@ internal sealed class AiApiSettingsDialog
     public AiApiSettingsDialog(XamlRoot xamlRoot)
     {
         var cfg = App.Services.Settings.AiApi;
-        var hasKey = !string.IsNullOrWhiteSpace(cfg.ApiKeyCipher);
-        var hasSearchKey = !string.IsNullOrWhiteSpace(cfg.SearchApiKeyCipher);
+        var hasKey = !string.IsNullOrWhiteSpace(DpapiProtector.Unprotect(cfg.ApiKeyCipher));
+        var hasSearchKey = !string.IsNullOrWhiteSpace(DpapiProtector.Unprotect(cfg.SearchApiKeyCipher));
 
         _baseUrl.Text = cfg.BaseUrl;
         _baseUrl.PlaceholderText = "https://api.example.com/v1";
@@ -115,7 +115,9 @@ internal sealed class AiApiSettingsDialog
         }
 
         var cfg = App.Services.Settings.AiApi;
-        if (string.IsNullOrWhiteSpace(cfg.ApiKeyCipher) && string.IsNullOrWhiteSpace(_apiKey.Password))
+        var hasSavedKey = !string.IsNullOrWhiteSpace(DpapiProtector.Unprotect(cfg.ApiKeyCipher));
+        var hasSavedSearchKey = !string.IsNullOrWhiteSpace(DpapiProtector.Unprotect(cfg.SearchApiKeyCipher));
+        if (!hasSavedKey && string.IsNullOrWhiteSpace(_apiKey.Password))
         {
             SetStatus("请填写 API Key。", false);
             return;
@@ -138,11 +140,11 @@ internal sealed class AiApiSettingsDialog
             {
                 BaseUrl = url,
                 ApiKeyCipher = string.IsNullOrWhiteSpace(_apiKey.Password)
-                    ? cfg.SavedKeyFor(url) : DpapiProtector.Protect(_apiKey.Password),
+                    ? hasSavedKey ? cfg.SavedKeyFor(url) : string.Empty : DpapiProtector.Protect(_apiKey.Password),
                 Model = _model.Text.Trim(),
                 SearchEndpoint = searchEndpoint,
                 SearchApiKeyCipher = string.IsNullOrWhiteSpace(_searchKey.Password)
-                    ? cfg.SavedSearchKeyFor(searchEndpoint) : DpapiProtector.Protect(_searchKey.Password),
+                    ? hasSavedSearchKey ? cfg.SavedSearchKeyFor(searchEndpoint) : string.Empty : DpapiProtector.Protect(_searchKey.Password),
                 EnableTools = _tools.IsOn,
                 ModelsTimeoutMs = cfg.ModelsTimeoutMs,
                 AnswerTimeoutMs = minutes * 60_000,

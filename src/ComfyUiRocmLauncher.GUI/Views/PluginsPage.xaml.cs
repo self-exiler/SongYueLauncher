@@ -314,8 +314,9 @@ public sealed partial class PluginsPage : Page
         if (!GuardIdle() || sender is not Button { Tag: PluginService.PluginInfo p }) return;
         try
         {
+            var wasDisabled = p.IsDisabled;
             PluginService.Toggle(p);
-            PluginOpText.Text = $"√ 「{p.Name}」已{(p.IsDisabled ? "启用" : "禁用")}";
+            PluginOpText.Text = $"√ 「{p.Name}」已{(wasDisabled ? "启用" : "禁用")}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -405,6 +406,7 @@ public sealed partial class PluginsPage : Page
         if (choice == UpdateChoice.Cancel) return;
 
         var force = choice == UpdateChoice.Force;
+        var reinstallDeps = AutoDepsToggle.IsOn;
         var okCount = 0;
         var depsFailed = 0;
         await RunExclusiveAsync(batch ? "批量更新" : "更新插件", async () =>
@@ -413,7 +415,7 @@ public sealed partial class PluginsPage : Page
             {
                 App.Services.Tasks.Token.ThrowIfCancellationRequested();
                 var result = await Updates.UpdateAsync(
-                    App.Services.Tasks, Settings, plugin, force, reinstallDeps: AutoDepsToggle.IsOn, Append);
+                    App.Services.Tasks, Settings, plugin, force, reinstallDeps, Append);
                 if (result == PluginOperationResult.Completed) okCount++;
                 if (result == PluginOperationResult.DependenciesFailed) depsFailed++;
             }
@@ -474,7 +476,7 @@ public sealed partial class PluginsPage : Page
     }
 
     private List<PluginService.PluginInfo> SelectedPlugins() =>
-        _plugins.Where(p => _checks.TryGetValue(p.Path, out var check) && check.IsChecked == true)
+        _plugins.Where(p => _selectedPaths.Contains(SelectionKey(p)))
             .ToList();
 
     private void UpdateBatchBar()
@@ -524,7 +526,11 @@ public sealed partial class PluginsPage : Page
                 }
             }, token);
         });
-        if (!ran) return;
+        if (!ran)
+        {
+            Refresh();
+            return;
+        }
         PluginOpText.Text = $"已{(toDisabled ? "禁用" : "启用")} {changed} / {targets.Count} 个插件"
             + (token.IsCancellationRequested ? "（已取消后续步骤）" : string.Empty)
             + (failed.Count > 0 ? $"，失败 {failed.Count} 个：{string.Join("；", failed)}" : string.Empty);
@@ -566,7 +572,11 @@ public sealed partial class PluginsPage : Page
             }
             Append($"[批量卸载] 完成：移入备份 {moved} / {targets.Count}");
         });
-        if (!ran) return;
+        if (!ran)
+        {
+            Refresh();
+            return;
+        }
         _selectionMode = false;
         _selectedPaths.Clear();
         SelectModeButton.Label = "多选";
