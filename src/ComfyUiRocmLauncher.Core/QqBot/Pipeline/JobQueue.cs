@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using QqComfyBot.Config;
 using QqComfyBot.Qq;
 
@@ -32,12 +33,14 @@ public sealed class RenderJob : MessageTarget
 
 public readonly record struct QueueAdmission(int Position, int EstimatedSeconds, string? Rejection);
 
-/// <summary>单卡串行队列。用实际执行顺序估算回复时间，并保证插队不会挤掉已接单的回复窗口。</summary>
-public sealed class JobQueue(PipelineSettings settings)
+/// <summary>单卡串行 FIFO 队列。入队后的位置与预计时间不会因后续任务改变。</summary>
+public sealed class JobQueue(PipelineSettings settings, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly QueueTimeline _timeline = new(settings);
     private readonly object _gate = new();
     private readonly SemaphoreSlim _signal = new(0);
-    private List<RenderJob> _pending = [];
+    private readonly List<RenderJob> _pending = [];
     private RenderJob? _active;
     private string? _lastWorkflow;
     private DateTimeOffset? _runningUntil;
@@ -49,38 +52,12 @@ public sealed class JobQueue(PipelineSettings settings)
         QueueAdmission admission;
         lock (_gate)
         {
-            // 出队后到回执完成前也占用执行槽；此时不能按「已经开始」倒计时。
-            var running = _active is null ? 0 : 1;
-            if (_pending.Count + running >= settings.MaxWaiting + 1)
-                return new(0, 0, "前面已经排满了，这单没接。等一分钟再发一次吧。");
-
-            var now = DateTimeOffset.UtcNow;
-            var elapsed = _active is null ? 0
-                : _runningUntil is { } end ? Math.Max(1, (int)Math.Ceiling((end - now).TotalSeconds))
-                : Duration(_lastWorkflow, _active);
-            var previous = _active?.Workflow.Command ?? _lastWorkflow;
-            // 等待数上限 20。先在副本中排好同工作流优先的实际顺序，只有全部可按时回复才提交。
-            List<RenderJob> ordered = [.. _pending, job];
-            admission = default;
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var match = ordered.FindIndex(i, item => SameWorkflow(previous, item.Workflow.Command));
-                if (match > i)
-                {
-                    var preferred = ordered[match];
-                    ordered.RemoveAt(match);
-                    ordered.Insert(i, preferred);
-                }
-
-                var current = ordered[i];
-                elapsed += Duration(previous, current);
-                previous = current.Workflow.Command;
-                var age = Math.Max(0, (now - current.ReceivedAt).TotalSeconds);
-                if (age + elapsed + settings.SafetyMarginSeconds > settings.WindowFor(current.Kind))
-                    return new(0, elapsed, "剩余回复时间不足，这次没有接单。请稍后重新发送。");
-                if (ReferenceEquals(current, job)) admission = new(i + 1 + running, elapsed, null);
-            }
-            _pending = ordered;
+            var snapshot = new QueueTimeline.Snapshot(
+                _pending.Select(QueueTimeline.Entry.From).ToImmutableArray(),
+                _active is null ? null : QueueTimeline.Entry.From(_active), _lastWorkflow, _runningUntil);
+            admission = _timeline.Evaluate(snapshot, QueueTimeline.Entry.From(job), _timeProvider.GetUtcNow());
+            if (admission.Rejection is not null) return admission;
+            _pending.Add(job);
         }
         _signal.Release();
         return admission;
@@ -108,7 +85,7 @@ public sealed class JobQueue(PipelineSettings settings)
                 throw new InvalidOperationException("任务已不在执行槽，不能开始生成。");
             var previous = _lastWorkflow;
             _lastWorkflow = job.Workflow.Command;
-            _runningUntil = DateTimeOffset.UtcNow.AddSeconds(Duration(previous, job));
+            _runningUntil = _timeProvider.GetUtcNow().AddSeconds(_timeline.Duration(previous, QueueTimeline.Entry.From(job)));
         }
     }
 
@@ -120,10 +97,4 @@ public sealed class JobQueue(PipelineSettings settings)
             _runningUntil = null;
         }
     }
-
-    private static bool SameWorkflow(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-
-    private int Duration(string? previous, RenderJob job) =>
-        job.Workflow.EstimatedSeconds + (previous is null || SameWorkflow(previous, job.Workflow.Command)
-            ? 0 : settings.WorkflowSwitchSeconds);
 }

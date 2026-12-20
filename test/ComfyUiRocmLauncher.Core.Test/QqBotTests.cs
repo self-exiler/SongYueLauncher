@@ -107,10 +107,11 @@ public sealed class QqBotTests : IDisposable
         finally { await run.CancelAsync(); await worker; }
     }
 
-    private static RenderJob Job(string command, int seconds, int age = 0, ChatKind kind = ChatKind.Group) => new()
+    private static RenderJob Job(string command, int seconds, int age = 0, ChatKind kind = ChatKind.Group,
+        DateTimeOffset? now = null) => new()
     {
         Kind = kind, ConversationOpenId = "room", MessageId = Guid.NewGuid().ToString("N"),
-        ReceivedAt = DateTimeOffset.UtcNow.AddSeconds(-age),
+        ReceivedAt = (now ?? DateTimeOffset.UtcNow).AddSeconds(-age),
         Workflow = new WorkflowDefinition { Command = command, EstimatedSeconds = seconds },
         Prompt = "test", Seed = 1,
     };
@@ -138,21 +139,22 @@ public sealed class QqBotTests : IDisposable
     [Fact]
     public async Task QueueEstimatesUseEachWorkflowAndTheActualSwitchOrder()
     {
-        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 });
-        var first = Job("a", 60);
-        var different = Job("b", 90);
-        var preferred = Job("a", 30);
+        var clock = new ManualTimeProvider();
+        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 }, clock);
+        var first = Job("a", 60, now: clock.GetUtcNow());
+        var different = Job("b", 90, now: clock.GetUtcNow());
+        var preferred = Job("a", 30, now: clock.GetUtcNow());
         Assert.Equal(60, queue.Enqueue(first).EstimatedSeconds);
         var next = queue.Enqueue(different);
         Assert.Equal(2, next.Position);
         Assert.Equal(175, next.EstimatedSeconds);
         var priority = queue.Enqueue(preferred);
-        Assert.Equal(2, priority.Position);
-        Assert.Equal(90, priority.EstimatedSeconds);
-        Assert.NotNull(queue.Enqueue(Job("a", 1)).Rejection);
+        Assert.Equal(3, priority.Position);
+        Assert.Equal(230, priority.EstimatedSeconds);
+        Assert.NotNull(queue.Enqueue(Job("a", 1, now: clock.GetUtcNow())).Rejection);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        foreach (var expected in new[] { first, preferred, different })
+        foreach (var expected in new[] { first, different, preferred })
         {
             var dequeued = await queue.DequeueAsync(timeout.Token);
             Assert.Same(expected, dequeued);
@@ -165,17 +167,18 @@ public sealed class QqBotTests : IDisposable
     [Fact]
     public async Task FasterNewJobsCannotConsumeAnEarlierMessagesRemainingWindow()
     {
-        var queue = new JobQueue(new PipelineSettings());
-        Assert.Null(queue.Enqueue(Job("a", 105)).Rejection);
+        var clock = new ManualTimeProvider();
+        var queue = new JobQueue(new PipelineSettings(), clock);
+        Assert.Null(queue.Enqueue(Job("a", 105, now: clock.GetUtcNow())).Rejection);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var running = await queue.DequeueAsync(timeout.Token);
         queue.StartRunning(running);
         try
         {
             // 第一张还需约 105s，切换占 25s，下一张 95s，群聊可用预算为 240s。
-            var waiting = queue.Enqueue(Job("b", 95));
+            var waiting = queue.Enqueue(Job("b", 95, now: clock.GetUtcNow()));
             Assert.Null(waiting.Rejection);
-            Assert.NotNull(queue.Enqueue(Job("a", 45)).Rejection);
+            Assert.NotNull(queue.Enqueue(Job("a", 45, now: clock.GetUtcNow())).Rejection);
             Assert.Equal(1, queue.WaitingCount);
         }
         finally { queue.Complete(); }
@@ -184,14 +187,15 @@ public sealed class QqBotTests : IDisposable
     [Fact]
     public async Task ClaimedJobDoesNotCountDownBeforeAcknowledgement()
     {
-        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 });
-        Assert.Null(queue.Enqueue(Job("a", 60)).Rejection);
+        var clock = new ManualTimeProvider();
+        var queue = new JobQueue(new PipelineSettings { MaxWaiting = 2, WorkflowSwitchSeconds = 25 }, clock);
+        Assert.Null(queue.Enqueue(Job("a", 60, now: clock.GetUtcNow())).Rejection);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         var claimed = await queue.DequeueAsync(timeout.Token);
 
         // 回执仍在发送：执行槽已占用，但 60 秒生成估时不能从出队时刻开始消耗。
-        await Task.Delay(1200);
-        var next = queue.Enqueue(Job("b", 90));
+        clock.Advance(TimeSpan.FromMilliseconds(1200));
+        var next = queue.Enqueue(Job("b", 90, now: clock.GetUtcNow()));
         Assert.Null(next.Rejection);
         Assert.Equal(2, next.Position);
         Assert.Equal(175, next.EstimatedSeconds);
@@ -253,6 +257,14 @@ public sealed class QqBotTests : IDisposable
     private sealed class Stub(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan elapsed) => _now += elapsed;
     }
 
     private sealed class ReplyRecorder : IReplyChannel

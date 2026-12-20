@@ -100,7 +100,7 @@ public sealed class BotHost : IAsyncDisposable
         }
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(CancellationToken ct = default)
     {
         if (State == BotState.Stopped) return;
 
@@ -117,7 +117,8 @@ public sealed class BotHost : IAsyncDisposable
             if (task is null) continue;
             try
             {
-                await Task.WhenAny(task, Task.Delay(3000)).ConfigureAwait(false);
+                // 关闭时令牌到期后立即进入资源释放，不能让单个后台任务拖住窗口退出。
+                await Task.WhenAny(task, Task.Delay(3000, ct)).ConfigureAwait(false);
             }
             catch { /* 停止过程中的异常无需上报 */ }
         }

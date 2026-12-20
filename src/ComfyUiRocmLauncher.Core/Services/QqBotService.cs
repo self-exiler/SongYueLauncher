@@ -48,19 +48,19 @@ public sealed class QqBotService(string root)
         finally { _starting = null; _gate.Release(); }
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(CancellationToken ct = default)
     {
         try { if (_starting is { } start) await start.CancelAsync().ConfigureAwait(false); }
         catch (ObjectDisposedException) { }
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try { await StopCoreAsync().ConfigureAwait(false); }
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try { await StopCoreAsync(ct).ConfigureAwait(false); }
         finally { _gate.Release(); }
     }
 
-    private async Task StopCoreAsync()
+    private async Task StopCoreAsync(CancellationToken ct = default)
     {
         if (_host is not { } host) return;
-        await host.DisposeAsync().ConfigureAwait(false);
+        await host.StopAsync(ct).ConfigureAwait(false);
         _host = null;
     }
 

@@ -30,6 +30,8 @@ internal static class TestCommand
                 TritonCacheDir = Environment.GetEnvironmentVariable("TRITON_CACHE_DIR"),
                 TunableCacheDir = Environment.GetEnvironmentVariable("PYTORCH_TUNABLEOP_CACHE_DIR"),
             }));
+            if (Environment.GetEnvironmentVariable("CRL_TEST_READY_SIGNAL") == "1")
+                Console.WriteLine("To see the GUI go to: http://127.0.0.1:8188");
             Thread.Sleep(TimeSpan.FromSeconds(30)); // 留在运行态，供就绪探测与停止回归使用。
             return 0;
         }
