@@ -51,6 +51,7 @@ public sealed partial class ArgsPage : Page
         InitializeComponent();
         // 窄窗口时参数行要重排为上下两行：监听内容区实际宽度，避免 300/220 固定列宽把行挤出可视区
         GroupsHost.SizeChanged += (_, _) => ApplyRowLayout();
+        ActualThemeChanged += (_, _) => UpdatePreview();
         SizeChanged += (_, e) =>
         {
             // 矮窗口让预览跟随分组滚动，否则固定页脚会挤掉整个参数列表。
@@ -234,7 +235,7 @@ public sealed partial class ArgsPage : Page
         var grid = new Grid
         {
             ColumnSpacing = 12,
-            Style = (Style)Application.Current.Resources["GalleryRowStyle"],
+            Style = (Style)Application.Current.Resources["GallerySubRowStyle"],
             Tag = arg.Name,
         };
 
@@ -539,9 +540,9 @@ public sealed partial class ArgsPage : Page
 
         // python.exe 与 --参数 用强调色，额外参数用警示色；其余（取值）显式给正文色——
         // 传 null 让 Run 自己继承在本机实测会渲染成与背景同色（2026-10-18 报障）。
-        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
-        var warn = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
-        var normal = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var accent = ThemeHelper.Brush("AccentTextFillColorPrimaryBrush", ActualTheme);
+        var warn = ThemeHelper.Brush("SystemFillColorCautionBrush", ActualTheme);
+        var normal = ThemeHelper.Brush("TextFillColorSecondaryBrush", ActualTheme);
 
         PreviewText.Inlines.Clear();
         PreviewText.Inlines.Add(new Run { Text = ArgsPreviewFormatter.QuoteInterpreter(Settings.PythonExe), Foreground = accent });

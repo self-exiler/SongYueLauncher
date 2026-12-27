@@ -12,7 +12,6 @@ namespace ComfyUiRocmLauncher.GUI.Views;
 public sealed partial class HomePage : Page
 {
     private bool _syncing;
-    private bool _stopPending;
     private bool _verifying;
     private CancellationTokenSource? _quickDirsRefresh;
     private Task<string>? _versionRequest;
@@ -24,39 +23,24 @@ public sealed partial class HomePage : Page
         var tileContent = (DataTemplate)FeatureTiles.Resources["FeatureTileContent"];
         foreach (var page in GalleryPageInfo.Features)
         {
-            var tile = new Button { Content = page, ContentTemplate = tileContent, Style = tileStyle };
+            // 固定宽度单行排列：宽度不足时由外层横向 ScrollViewer 滚动，不换行（WinUI Gallery 横向卡片列表风格）。
+            var tile = new Button { Content = page, ContentTemplate = tileContent, Style = tileStyle, Width = 240 };
             AutomationProperties.SetName(tile, page.Title);
             tile.Click += FeatureTile_Click;
             FeatureTiles.Children.Add(tile);
         }
-        FeatureTiles.SizeChanged += (_, e) => ArrangeTiles(e.NewSize.Width);
         SizeChanged += (_, e) =>
         {
             HeroContent.Padding = HomeBody.Padding = ThemeHelper.PagePadding(e.NewSize.Width);
             HeroArt.Visibility = ThemeHelper.IsCompact(e.NewSize.Width) ? Visibility.Collapsed : Visibility.Visible;
         };
         HomeTabs.SelectionChanged += (_, _) => RefreshSelectedTab();
+        ActualThemeChanged += (_, _) => RefreshState();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
 
     private AppConfig Settings => App.Services.Settings;
-
-    // 四个固定入口无需虚拟化。按可用宽度排列，侧栏开合期间即便宽度暂为零也能布局。
-    private void ArrangeTiles(double width)
-    {
-        var columns = width >= 800 ? 4 : width >= 348 ? 2 : 1;
-        if (FeatureTiles.ColumnDefinitions.Count == columns) return;
-        FeatureTiles.ColumnDefinitions.Clear();
-        FeatureTiles.RowDefinitions.Clear();
-        for (var i = 0; i < columns; i++) FeatureTiles.ColumnDefinitions.Add(new ColumnDefinition());
-        for (var i = 0; i < FeatureTiles.Children.Count; i++)
-        {
-            if (i % columns == 0) FeatureTiles.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetColumn((FrameworkElement)FeatureTiles.Children[i], i % columns);
-            Grid.SetRow((FrameworkElement)FeatureTiles.Children[i], i / columns);
-        }
-    }
 
     private void FeatureTile_Click(object sender, RoutedEventArgs e)
     {
@@ -175,15 +159,12 @@ public sealed partial class HomePage : Page
     {
         var state = App.Services.State;
         RunStateText.Text = LaunchStates.Text(state);
-        StartButton.IsEnabled = state == LaunchState.Idle;
-        StopButton.IsEnabled = !_stopPending && state is LaunchState.Starting or LaunchState.Running or LaunchState.Stopping;
-        BrowserButton.IsEnabled = state == LaunchState.Running;
         RefreshTemplateActions();
         ComfyPathCard.IsEnabled = state == LaunchState.Idle;
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
         BaseDirCard.IsEnabled = state == LaunchState.Idle;
         // 状态点配色：强调状态取状态色，空闲用次级前景（disabled 刷子语义上是「控件禁用」）
-        RunStateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush");
+        RunStateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush", ActualTheme);
     }
 
     /// <summary>FR-1.4：快捷目录按生效路径解析（base-directory / 各 *-directory 参数改写后指向外置数据根）；目录不存在时对应按钮禁用。</summary>
@@ -309,46 +290,6 @@ public sealed partial class HomePage : Page
         }
         finally { _verifying = false; }
     }
-
-    private async void Start_Click(object sender, RoutedEventArgs e)
-    {
-        if (App.Services.ShutdownToken.IsCancellationRequested || App.Services.State != LaunchState.Idle) return;
-
-        try
-        {
-            if (string.IsNullOrWhiteSpace(Settings.PythonExe))
-                PythonBox.Text = VenvService.VenvPython(Settings.ComfyUiDir);
-            // 就绪后不代开浏览器：自动打开只由启动参数 --auto-launch 决定（SRS v1.17）
-            await App.Services.Launch.StartAsync(Settings, TimeSpan.FromSeconds(180), App.Services.ShutdownToken);
-        }
-        catch (Exception ex)
-        {
-            // LaunchService 失败时已自行复位为 Idle，这里只提示
-            App.Services.Log.Append($"[错误] 启动失败：{ex.Message}");
-            await UiHelpers.ShowErrorAsync(XamlRoot, "启动失败", ex.Message);
-        }
-    }
-
-    private async void Stop_Click(object sender, RoutedEventArgs e)
-    {
-        if (_stopPending) return;
-        _stopPending = true;
-        RefreshState();
-        try { await App.Services.Launch.StopAsync(); }
-        catch (Exception ex)
-        {
-            App.Services.Log.Append($"[错误] 停止失败：{ex.Message}");
-            await UiHelpers.ShowErrorAsync(XamlRoot, "停止失败", ex.Message);
-        }
-        finally
-        {
-            _stopPending = false;
-            if (IsLoaded) RefreshState();
-        }
-    }
-
-    private void OpenBrowser_Click(object sender, RoutedEventArgs e) =>
-        UiHelpers.OpenUrl(ArgsBuilder.DeriveBrowserUrl(Settings.Args, Settings.ExtraArgs));
 
     private void QuickDir_Click(object sender, RoutedEventArgs e)
     {
@@ -525,6 +466,7 @@ public sealed partial class HomePage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ThemeHelper.HostTheme(XamlRoot),
             Title = "另存为自定义模板",
             Content = new StackPanel
             {

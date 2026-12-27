@@ -14,16 +14,6 @@
                         <TextBlock Text="ComfyUI · AMD ROCm" Style="{StaticResource BodyTextBlockStyle}" />
                         <TextBlock Text="松月启动器" Style="{StaticResource TitleLargeTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
                         <TextBlock Text="启动、配置并维护本机的 ComfyUI 环境。" Style="{StaticResource GalleryDescriptionStyle}" />
-                        <controls:ActionWrapPanel Margin="0,12,0,0">
-                            <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}" Click="Start_Click" MinWidth="96" AutomationProperties.Name="启动">
-                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE768;" FontSize="14" /><TextBlock Text="启动" /></StackPanel>
-                            </Button>
-                            <Button x:Name="StopButton" Click="Stop_Click" IsEnabled="False" AutomationProperties.Name="停止">
-                                <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE71A;" FontSize="14" /><TextBlock Text="停止" /></StackPanel>
-                            </Button>
-                            <Button x:Name="BrowserButton" Content="打开浏览器" Click="OpenBrowser_Click" IsEnabled="False"
-                                    ToolTipService.ToolTip="启动后可停止；自动打开浏览器请在「启动参数」中启用 --auto-launch" />
-                        </controls:ActionWrapPanel>
                     </StackPanel>
                     <!-- Original moon and ridgeline illustration; decorative only. -->
                     <Viewbox x:Name="HeroArt" Grid.Column="1" Width="224" IsHitTestVisible="False"
@@ -42,20 +32,27 @@
                         </Canvas>
                     </Viewbox>
                 </Grid>
-                <Grid x:Name="FeatureTiles" Grid.Row="1" RowSpacing="12" ColumnSpacing="12">
-                    <Grid.Resources>
-                        <DataTemplate x:Key="FeatureTileContent" x:DataType="views:GalleryPageInfo">
-                            <Grid RowDefinitions="Auto,*" RowSpacing="12">
-                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="24" HorizontalAlignment="Left" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                <FontIcon Glyph="&#xE72A;" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <StackPanel Grid.Row="1" Spacing="4">
-                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{x:Bind Description}" Style="{StaticResource SecondaryTextStyle}" />
-                                </StackPanel>
-                            </Grid>
-                        </DataTemplate>
-                    </Grid.Resources>
-                </Grid>
+                <ScrollViewer x:Name="FeatureTilesScroller" Grid.Row="1"
+                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                              HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+                              AutomationProperties.Name="主页功能磁贴">
+                    <StackPanel x:Name="FeatureTiles" Orientation="Horizontal" Spacing="12">
+                        <StackPanel.Resources>
+                            <DataTemplate x:Key="FeatureTileContent" x:DataType="views:GalleryPageInfo">
+                                <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="24" HorizontalAlignment="Left" AutomationProperties.AccessibilityView="Raw"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    <FontIcon Glyph="&#xE72A;" FontSize="12" HorizontalAlignment="Right" AutomationProperties.AccessibilityView="Raw"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <StackPanel Grid.Row="1" Spacing="4">
+                                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind Description}" Style="{StaticResource SecondaryTextStyle}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </StackPanel.Resources>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
 
             <Grid x:Name="HomeBody" Padding="{StaticResource GalleryPagePadding}">
@@ -94,7 +91,7 @@
                             <StackPanel Spacing="12">
                                 <TextBlock Text="选择模板可预览内容，确认应用后才会替换当前配置。" Style="{StaticResource GalleryDescriptionStyle}" />
                                 <controls:ActionWrapPanel>
-                                    <ComboBox x:Name="TemplateCombo" DisplayMemberPath="Title" MaxWidth="320" PlaceholderText="选择 GPU 模板"
+                                    <ComboBox x:Name="TemplateCombo" DisplayMemberPath="Title" Width="320" MaxWidth="{StaticResource GalleryFieldMaxWidth}" PlaceholderText="选择 GPU 模板"
                                               AutomationProperties.Name="GPU 架构模板" SelectionChanged="TemplateCombo_SelectionChanged" />
                                     <Button x:Name="ApplyButton" Content="应用模板…" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="Apply_Click" />
                                     <Button x:Name="UpdateTemplateButton" Content="更新模板…" Visibility="Collapsed" Click="UpdateTemplate_Click"
@@ -126,7 +123,7 @@
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="12">
                             <TextBlock Text="运行状态" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Ellipse x:Name="RunStateDot" Width="8" Height="8" VerticalAlignment="Center" />
+                                <Ellipse x:Name="RunStateDot" Width="8" Height="8" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="RunStateText" Text="已停止" />
                             </StackPanel>
                             <TextBlock Grid.Row="1" Text="当前版本" Style="{StaticResource BodyStrongTextBlockStyle}" />

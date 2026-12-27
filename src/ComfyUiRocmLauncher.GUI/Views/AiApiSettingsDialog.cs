@@ -57,8 +57,14 @@ internal sealed class AiApiSettingsDialog
         _dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
+            RequestedTheme = ThemeHelper.HostTheme(xamlRoot),
             Title = "AI API 设置",
-            Content = new ScrollViewer { Content = panel, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = Math.Min(460, Math.Max(200, xamlRoot.Size.Height - 200)),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            },
             PrimaryButtonText = "保存",
             SecondaryButtonText = "测试连接",
             CloseButtonText = "取消",
@@ -189,7 +195,7 @@ internal sealed class AiApiSettingsDialog
     private void SetStatus(string message, bool ok)
     {
         _status.Text = (ok ? "✓ " : "✗ ") + message;
-        _status.Foreground = ThemeHelper.Brush(ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush");
+        _status.Foreground = ThemeHelper.Brush(ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush", _dialog.ActualTheme);
     }
 
     private static StackPanel Field(string label, string hint, Control input)

@@ -4,9 +4,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="松月启动器">
     <Window.SystemBackdrop><MicaBackdrop /></Window.SystemBackdrop>
     <Grid x:Name="RootLayout" RowDefinitions="Auto,*" SizeChanged="RootLayout_SizeChanged">
-        <Grid.KeyboardAccelerators>
-            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="SearchAccelerator_Invoked" />
-        </Grid.KeyboardAccelerators>
         <TitleBar x:Name="AppTitleBar" Title="松月启动器" IsPaneToggleButtonVisible="True"
                   PaneToggleRequested="TitleBar_PaneToggleRequested" BackRequested="TitleBar_BackRequested">
             <TitleBar.Resources>
@@ -14,48 +11,36 @@
             </TitleBar.Resources>
             <TitleBar.IconSource><ImageIconSource ImageSource="/Assets/AppIcon.ico" /></TitleBar.IconSource>
             <TitleBar.Content>
-                <AutoSuggestBox x:Name="PageSearch" MaxWidth="580" QueryIcon="Find" PlaceholderText="搜索页面…"
-                                AutomationProperties.Name="搜索页面…" TextMemberPath="Title" DisplayMemberPath="Title"
-                                TextChanged="PageSearch_TextChanged" QuerySubmitted="PageSearch_QuerySubmitted" />
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0" VerticalAlignment="Center">
+                    <Button x:Name="LaunchButton" Click="LaunchButton_Click" Style="{StaticResource AccentButtonStyle}"
+                            AutomationProperties.AutomationId="TitleBar.LaunchToggle" AutomationProperties.Name="启动">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="LaunchButtonIcon" Glyph="&#xE768;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock x:Name="LaunchButtonText" Text="启动" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BrowserButton" Click="OpenBrowser_Click" IsEnabled="False"
+                            ToolTipService.ToolTip="打开浏览器" AutomationProperties.AutomationId="TitleBar.OpenBrowser" AutomationProperties.Name="打开浏览器">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE774;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock x:Name="BrowserButtonText" Text="打开浏览器" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </TitleBar.Content>
             <TitleBar.RightHeader>
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,0">
-                    <Button x:Name="CompactSearchButton" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
-                            AutomationProperties.Name="搜索页面…" ToolTipService.ToolTip="搜索页面…">
-                        <FontIcon Glyph="&#xE721;" FontSize="16" />
-                        <Button.Flyout>
-                            <Flyout x:Name="CompactSearchFlyout" Placement="BottomEdgeAlignedLeft" Opened="CompactSearchFlyout_Opened">
-                                <AutoSuggestBox x:Name="CompactPageSearch" Width="264" QueryIcon="Find" PlaceholderText="搜索页面…"
-                                                AutomationProperties.Name="搜索页面…" TextMemberPath="Title" DisplayMemberPath="Title"
-                                                TextChanged="PageSearch_TextChanged" QuerySubmitted="PageSearch_QuerySubmitted" />
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                    <StackPanel x:Name="StateBadge" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0">
+                    <StackPanel x:Name="StateBadge" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite">
+                        <Ellipse x:Name="StateDot" Width="8" Height="8" AutomationProperties.AccessibilityView="Raw"
+                                 Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock x:Name="StateTextBlock" Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
-                    <Button x:Name="LanguageButton" Style="{StaticResource SubtleButtonStyle}"
-                            AutomationProperties.Name="界面语言" ToolTipService.ToolTip="界面语言">
-                        <FontIcon Glyph="&#xE774;" FontSize="16" />
-                        <Button.Flyout>
-                            <Flyout Placement="BottomEdgeAlignedRight">
-                                <StackPanel Spacing="8">
-                                    <RadioButtons x:Name="LanguageOptions" Header="界面语言" MaxColumns="1">
-                                        <RadioButton Content="跟随 Windows 显示语言" Tag="auto" />
-                                        <RadioButton Content="简体中文" Tag="zh-CN" />
-                                        <RadioButton Content="English" Tag="en-US" />
-                                    </RadioButtons>
-                                    <TextBlock Text="更改将在下次启动时生效。" Style="{StaticResource SecondaryTextStyle}" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
                     <Button x:Name="OutputDrawerButton" Style="{StaticResource SubtleButtonStyle}" Click="OutputDrawerButton_Click"
                             ToolTipService.ToolTip="任务输出（Ctrl+`）" AutomationProperties.Name="任务输出">
                         <Grid>
-                            <FontIcon Glyph="&#xE756;" FontSize="16" />
-                            <Ellipse x:Name="OutputIndicator" Width="8" Height="8" Margin="0,-3,-5,0"
+                            <FontIcon Glyph="&#xE756;" FontSize="16" AutomationProperties.AccessibilityView="Raw" />
+                            <Ellipse x:Name="OutputIndicator" Width="8" Height="8" Margin="0,-3,-5,0" AutomationProperties.AccessibilityView="Raw"
                                      HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
                         </Grid>
                     </Button>
@@ -64,20 +49,18 @@
         </TitleBar>
 
         <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Auto" IsTabStop="False"
-                        IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False" IsSettingsVisible="False"
+                        IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False" IsSettingsVisible="True"
                         SelectionChanged="NavView_SelectionChanged">
             <Grid x:Name="PageLayout" RowDefinitions="Auto,*" SizeChanged="PageLayout_SizeChanged">
                 <Grid.ColumnDefinitions><ColumnDefinition x:Name="PageColumn" Width="*" /></Grid.ColumnDefinitions>
                 <StackPanel x:Name="PageHeader" Spacing="8" Margin="0,0,0,16">
                     <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
                                AutomationProperties.HeadingLevel="Level1" />
-                    <BreadcrumbBar x:Name="PageBreadcrumb" Visibility="Collapsed" ItemClicked="Breadcrumb_ItemClicked">
-                        <BreadcrumbBar.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                            </DataTemplate>
-                        </BreadcrumbBar.ItemTemplate>
-                    </BreadcrumbBar>
+                    <!-- 二级页用原生面包屑字号显示路径，另补 0×0 的 Level1 读屏标题（对齐 WinUI Gallery 自动化辅助节点做法） -->
+                    <TextBlock x:Name="SubPageHeading" Width="0" Height="0" Opacity="0" IsHitTestVisible="False" IsTabStop="False"
+                               Visibility="Collapsed" Style="{StaticResource BodyTextBlockStyle}"
+                               AutomationProperties.HeadingLevel="Level1" />
+                    <BreadcrumbBar x:Name="PageBreadcrumb" Visibility="Collapsed" ItemClicked="Breadcrumb_ItemClicked" />
                     <TextBlock x:Name="PageDescription" Style="{StaticResource GalleryDescriptionStyle}" />
                 </StackPanel>
                 <Frame x:Name="RootFrame" Grid.Row="1" Navigated="RootFrame_Navigated" />

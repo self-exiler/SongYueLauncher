@@ -255,9 +255,11 @@ public sealed partial class PluginsPage : Page
             MinWidth = 76,
             Tag = p,
         };
+        AutomationProperties.SetName(toggle, $"{(p.IsDisabled ? "启用" : "禁用")}插件 {p.Name}");
         toggle.Click += Toggle_Click;
 
         var uninstall = new Button { Content = "卸载", MinWidth = 68, Tag = p };
+        AutomationProperties.SetName(uninstall, $"卸载插件 {p.Name}");
         uninstall.Click += Uninstall_Click;
 
         _actionButtons.Add(toggle);
@@ -265,17 +267,18 @@ public sealed partial class PluginsPage : Page
 
         var hasUpdate = _updates.TryGetValue(p.Path, out var check) && check.HasUpdate;
         var actions = new ActionWrapPanel();
-        if (p.IsDisabled) actions.Children.Add(Badge("已禁用", "SystemFillColorCautionBrush"));
+        if (p.IsDisabled) actions.Children.Add(Badge("已禁用", "SystemFillColorCautionBrush", ActualTheme));
         if (hasUpdate)
         {
             // 「可更新」优先占位：这时「含依赖清单」只是次要信息，挤在一起反而看不清
-            actions.Children.Add(Badge("可更新", "SystemFillColorSuccessBrush"));
-            var update = new Button { Content = "更新", MinWidth = 68, Tag = p, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            actions.Children.Add(Badge("可更新", "SystemFillColorSuccessBrush", ActualTheme));
+            var update = new Button { Content = "更新", MinWidth = 68, Tag = p };
+            AutomationProperties.SetName(update, $"更新插件 {p.Name}");
             update.Click += RowUpdate_Click;
             _actionButtons.Add(update);
             actions.Children.Add(update);
         }
-        else if (p.HasGit && p.HasRequirements) actions.Children.Add(Badge("含依赖清单", "TextFillColorSecondaryBrush"));
+        else if (p.HasGit && p.HasRequirements) actions.Children.Add(Badge("含依赖清单", "TextFillColorSecondaryBrush", ActualTheme));
         actions.Children.Add(toggle);
         actions.Children.Add(uninstall);
 
@@ -304,13 +307,13 @@ public sealed partial class PluginsPage : Page
         Margin = new Thickness(4, 8, 4, 8),
     };
 
-    private static Border Badge(string text, string colorKey) => new()
+    private static Border Badge(string text, string colorKey, ElementTheme theme) => new()
     {
         CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
         Padding = new Thickness(6, 2, 6, 2),
         VerticalAlignment = VerticalAlignment.Center,
-        Background = ThemeHelper.Brush("CardBackgroundFillColorSecondaryBrush"),
-        Child = new TextBlock { Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(colorKey) },
+        Background = ThemeHelper.Brush("CardBackgroundFillColorSecondaryBrush", theme),
+        Child = new TextBlock { Text = text, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(colorKey, theme) },
     };
 
     private void Toggle_Click(object sender, RoutedEventArgs e)
@@ -436,6 +439,7 @@ public sealed partial class PluginsPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ThemeHelper.HostTheme(XamlRoot),
             Title = batch ? "批量更新插件" : "更新插件",
             Content = new TextBlock
             {

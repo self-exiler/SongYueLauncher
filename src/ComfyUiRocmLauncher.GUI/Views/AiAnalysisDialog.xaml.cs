@@ -307,7 +307,7 @@ public sealed partial class AiAnalysisDialog : UserControl
             StatusKind.Err => "SystemFillColorCriticalBrush",
             // 空闲用次级前景：disabled 刷子语义上是「控件禁用」
             _ => "TextFillColorSecondaryBrush",
-        });
+        }, ActualTheme);
     }
 
     /// <summary>模型卡按钮改为 API 配置页入口（FR-5.13）；保存成功后自动刷新模型下拉。</summary>
@@ -417,7 +417,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         send.Unchecked += (_, _) => UpdateSummary();
 
         var header = new StackPanel { Spacing = 4 };
-        header.Children.Add(new TextBlock { Text = label, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(brushKey) });
+        header.Children.Add(new TextBlock { Text = label, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = ThemeHelper.Brush(brushKey, ActualTheme) });
         header.Children.Add(new TextBlock
         {
             Text = group.Title,

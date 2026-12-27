@@ -92,6 +92,39 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
 
     // ---------- 左缘拖拽调整宽度 ----------
 
+    private void ResizeHandle_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var lower = Math.Min(MinDrawerWidth, _hostWidth);
+        var upper = Math.Min(_hostWidth, Math.Max(lower, _hostWidth * MaxWidthRatio));
+        switch (e.Key)
+        {
+            case Windows.System.VirtualKey.Left:
+                ApplyWidth(DrawerPanel.Width - 24);
+                break;
+            case Windows.System.VirtualKey.Right:
+                ApplyWidth(DrawerPanel.Width + 24);
+                break;
+            case Windows.System.VirtualKey.Home:
+                ApplyWidth(lower);
+                break;
+            case Windows.System.VirtualKey.End:
+                ApplyWidth(upper);
+                break;
+            default:
+                return;
+        }
+
+        PersistWidthRatio();
+        e.Handled = true;
+    }
+
+    private void ResizeHandle_GotFocus(object sender, RoutedEventArgs e) => ResizeVisual.Opacity = 0.8;
+
+    private void ResizeHandle_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (!_resizing) ResizeVisual.Opacity = 0;
+    }
+
     private void ResizeHandle_PointerEntered(object sender, PointerRoutedEventArgs e) => ResizeVisual.Opacity = 0.55;
 
     private void ResizeHandle_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -150,7 +183,7 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
     }
 
     /// <summary>Popup 已打开时调用：先滑入，再分批加载缓冲。重复调用为空操作。</summary>
-    public void Open()
+    public void Open(bool focus = false)
     {
         if (_disposed || _open) return;
         _open = true;
@@ -158,6 +191,7 @@ public sealed partial class OutputDrawer : UserControl, IDisposable
 
         CopyStatusText.Text = string.Empty;
         SetState(App.Services.State);
+        if (focus) CloseButton.Focus(FocusState.Programmatic);
 
         _logPosition = 0;
         App.Services.Log.LineAppended += OnLineAppended;

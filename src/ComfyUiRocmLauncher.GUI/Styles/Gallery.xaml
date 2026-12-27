@@ -13,6 +13,9 @@
             </LinearGradientBrush>
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="#6367AA" />
             <x:Double x:Key="GalleryArtworkOpacity">1</x:Double>
+            <!-- 普通浅/深主题下终端统一用深色底以保证 ANSI 调色板对比度 -->
+            <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
+            <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
             <LinearGradientBrush x:Key="GalleryHeroBrush" StartPoint="0,0" EndPoint="1,1">
@@ -22,11 +25,16 @@
             </LinearGradientBrush>
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="#AFADF4" />
             <x:Double x:Key="GalleryArtworkOpacity">1</x:Double>
+            <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
+            <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="GalleryHeroBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <x:Double x:Key="GalleryArtworkOpacity">0</x:Double>
+            <!-- 高对比度下交给系统窗口/文字颜色 -->
+            <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -101,12 +109,13 @@
         <Setter Property="Padding" Value="16,12" />
         <Setter Property="MinHeight" Value="48" />
     </Style>
+    <!-- 用于 Expander / GalleryExample 卡内的子行：收窄水平内边距，避免叠加外层 16px 形成双重缩进 -->
+    <Style x:Key="GallerySubRowStyle" TargetType="Grid" BasedOn="{StaticResource GalleryRowStyle}">
+        <Setter Property="Padding" Value="8,12" />
+    </Style>
     <Style x:Key="CardDividerStyle" TargetType="Border">
         <Setter Property="Height" Value="1" />
         <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
     </Style>
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas</FontFamily>
-    <!-- ANSI colours are designed for a dark terminal in both app themes. -->
-    <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
-    <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
 </ResourceDictionary>

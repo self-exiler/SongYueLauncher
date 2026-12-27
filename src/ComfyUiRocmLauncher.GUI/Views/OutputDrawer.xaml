@@ -42,22 +42,22 @@
                                    Style="{StaticResource SecondaryTextStyle}" TextTrimming="CharacterEllipsis" />
                         <Button x:Name="CloseButton" Grid.Column="2" Click="Close_Click" Style="{StaticResource SubtleButtonStyle}"
                                 ToolTipService.ToolTip="关闭（Esc）" AutomationProperties.Name="关闭任务输出">
-                            <FontIcon Glyph="&#xE711;" FontSize="12" />
+                            <FontIcon Glyph="&#xE711;" FontSize="12" AutomationProperties.AccessibilityView="Raw" />
                         </Button>
                     </Grid>
 
                     <!-- 状态行：保留策略 + 轻量操作反馈（复制成功等），不弹窗打断 -->
                     <StackPanel Grid.Row="1" Spacing="2">
                         <TextBlock x:Name="RetentionText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="CopyStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="CopyStatusText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <!-- 控制台：保留终端深色底以保证 ANSI 调色板对比度 -->
-                    <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}" Background="{StaticResource ConsoleBackgroundBrush}">
-                        <RichEditBox x:Name="LogText" IsReadOnly="True" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                    <Border Grid.Row="2" Style="{StaticResource GalleryCardStyle}" Background="{ThemeResource ConsoleBackgroundBrush}">
+                        <RichEditBox x:Name="LogText" AutomationProperties.Name="任务输出日志" IsReadOnly="True" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                      ClipboardCopyFormat="PlainText" RequestedTheme="Dark"
                                      FontFamily="{StaticResource MonoFontFamily}" FontSize="12" TextWrapping="Wrap"
-                                     Foreground="{StaticResource ConsoleForegroundBrush}" Background="Transparent"
+                                     Foreground="{ThemeResource ConsoleForegroundBrush}" Background="Transparent"
                                      BorderThickness="0" Padding="12"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
                     </Border>
@@ -81,6 +81,9 @@
                  ContentControl 默认模板不渲染 Background，命中面靠内部 Grid 的 Transparent 底 -->
             <views:DrawerResizeHandle x:Name="ResizeHandle" HorizontalAlignment="Left" Width="8"
                                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                      IsTabStop="True" AutomationProperties.Name="调整任务输出宽度"
+                                      AutomationProperties.HelpText="使用左右方向键调整；Home 最窄，End 最宽。"
+                                      KeyDown="ResizeHandle_KeyDown" GotFocus="ResizeHandle_GotFocus" LostFocus="ResizeHandle_LostFocus"
                                       PointerEntered="ResizeHandle_PointerEntered"
                                       PointerExited="ResizeHandle_PointerExited"
                                       PointerPressed="ResizeHandle_PointerPressed"

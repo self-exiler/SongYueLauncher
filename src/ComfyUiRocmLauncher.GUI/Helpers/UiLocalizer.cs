@@ -160,7 +160,8 @@ public static class UiLocalizer
             catch (Exception ex) when (ex is TargetInvocationException or InvalidOperationException) { continue; }
             if (value is not string text || text.Length == 0) continue;
 
-            var translated = Localizer.T(text);
+            // UI 可见属性禁止短语片段兜底：宁可整句保留中文，也不输出「当前Status」这类混杂串
+            var translated = Localizer.T(text, allowFragmentFallback: false);
             if (ReferenceEquals(translated, text) || string.Equals(translated, text, StringComparison.Ordinal)) continue;
             try { property.SetValue(node, translated); }
             catch (Exception ex) when (ex is TargetInvocationException or ArgumentException or InvalidOperationException) { }
@@ -170,7 +171,7 @@ public static class UiLocalizer
         {
             if (ToolTipService.GetToolTip(element) is string tip && tip.Length > 0)
             {
-                var translated = Localizer.T(tip);
+                var translated = Localizer.T(tip, allowFragmentFallback: false);
                 if (!string.Equals(translated, tip, StringComparison.Ordinal))
                     ToolTipService.SetToolTip(element, translated);
             }
@@ -178,7 +179,7 @@ public static class UiLocalizer
             var name = AutomationProperties.GetName(element);
             if (!string.IsNullOrEmpty(name))
             {
-                var translated = Localizer.T(name);
+                var translated = Localizer.T(name, allowFragmentFallback: false);
                 if (!string.Equals(translated, name, StringComparison.Ordinal))
                     AutomationProperties.SetName(element, translated);
             }
@@ -191,7 +192,7 @@ public static class UiLocalizer
         {
             if (inline is Run run && run.Text is { Length: > 0 } text)
             {
-                var translated = Localizer.T(text);
+                var translated = Localizer.T(text, allowFragmentFallback: false);
                 if (!string.Equals(translated, text, StringComparison.Ordinal)) run.Text = translated;
             }
             else if (inline is Span span)

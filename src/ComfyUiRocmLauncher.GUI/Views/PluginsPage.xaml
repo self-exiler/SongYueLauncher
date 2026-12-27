@@ -17,7 +17,7 @@
                     </StackPanel>
                 </Expander>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <TextBlock x:Name="PluginCountText" Style="{StaticResource GallerySectionHeaderStyle}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="PluginCountText" Style="{StaticResource GallerySectionHeaderStyle}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                     <TextBox x:Name="SearchBox" Grid.Column="1" AutomationProperties.Name="搜索插件名 / 仓库地址…"
                              PlaceholderText="搜索插件名 / 仓库地址…" TextChanged="SearchBox_TextChanged" />
                 </Grid>
@@ -37,7 +37,7 @@
                     <Button x:Name="BatchUninstallButton" Content="卸载所选" IsEnabled="False" Click="BatchUninstall_Click" />
                 </controls:ActionWrapPanel>
                 <StackPanel x:Name="PluginListHost" Spacing="8" />
-                <Expander Style="{StaticResource GalleryExpanderStyle}">
+                <Expander AutomationProperties.Name="卸载备份" Style="{StaticResource GalleryExpanderStyle}">
                     <Expander.Header>
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <TextBlock Text="卸载备份" />
@@ -52,9 +52,9 @@
             <StackPanel VerticalAlignment="Center">
                 <TextBlock x:Name="UpdateSummaryText" Style="{StaticResource SecondaryTextStyle}" />
                 <TextBlock x:Name="ConsoleHintText" Style="{StaticResource SecondaryTextStyle}" />
-                <TextBlock x:Name="PluginOpText" Style="{StaticResource SecondaryTextStyle}" />
+                <TextBlock x:Name="PluginOpText" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
-            <Button x:Name="CancelButton" Grid.Column="1" Content="取消" IsEnabled="False" Click="Cancel_Click" />
+            <Button x:Name="CancelButton" Grid.Column="1" Content="取消任务" AutomationProperties.Name="取消任务" IsEnabled="False" Click="Cancel_Click" />
         </Grid>
     </Grid>
 </Page>

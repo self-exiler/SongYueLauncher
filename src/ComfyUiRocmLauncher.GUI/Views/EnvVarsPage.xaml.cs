@@ -46,7 +46,7 @@ public sealed partial class EnvVarsPage : Page
             FontFamily = ThemeHelper.Mono,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        AutomationProperties.SetName(keyBox, "环境变量名");
+        AutomationProperties.SetName(keyBox, $"环境变量名：{key}");
 
         var valueBox = new TextBox
         {
@@ -55,7 +55,7 @@ public sealed partial class EnvVarsPage : Page
             FontFamily = ThemeHelper.Mono,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        AutomationProperties.SetName(valueBox, "环境变量值");
+        AutomationProperties.SetName(valueBox, $"环境变量值：{key}");
 
         var delete = new Button { Content = "删除" };
         // 多行删除按钮同名会让读屏无法区分目标，名称带上变量 key
@@ -97,6 +97,8 @@ public sealed partial class EnvVarsPage : Page
                 Settings.CustomEnvVars.Remove(key);
                 Settings.CustomEnvVars[newKey] = valueBox.Text;
                 key = newKey;
+                AutomationProperties.SetName(keyBox, $"环境变量名：{key}");
+                AutomationProperties.SetName(valueBox, $"环境变量值：{key}");
                 AutomationProperties.SetName(delete, $"删除环境变量 {key}");
             }
             App.Services.Save();

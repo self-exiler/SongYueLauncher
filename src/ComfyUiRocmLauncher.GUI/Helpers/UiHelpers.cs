@@ -96,6 +96,7 @@ public static class UiHelpers
         var dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
+            RequestedTheme = ThemeHelper.HostTheme(xamlRoot),
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = primaryText,
@@ -122,6 +123,7 @@ public static class UiHelpers
             await new ContentDialog
             {
                 XamlRoot = xamlRoot,
+                RequestedTheme = ThemeHelper.HostTheme(xamlRoot),
                 Title = title,
                 Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
                 CloseButtonText = "确定",
