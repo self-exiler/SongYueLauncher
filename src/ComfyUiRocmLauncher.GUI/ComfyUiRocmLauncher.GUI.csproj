@@ -44,6 +44,8 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
     <!-- AI 分析对话框：Markdown 渲染回答（SRS FR-5.9） -->
     <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" Version="0.1.251217-build.2433" />
+    <!-- DPAPI 凭据保护（DpapiProtector）：微软官方封装，替代自维护的 crypt32 P/Invoke -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

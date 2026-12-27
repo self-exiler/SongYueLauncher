@@ -6,14 +6,12 @@ using Microsoft.Extensions.AI;
 namespace AiLogDiagnostics;
 
 /// <summary>
-/// AI 日志诊断功能模块门面：扫描与归并、内嵌系统提示词、提问组装，以及运行 Agent。
-/// 当前诊断窗口沿用经过回归验证的 <see cref="AiDiagnosticsClient"/> 链路；
-/// <see cref="AskWithMafAsync"/> 提供基于 MAF <see cref="AgentRuntime"/> 的新运行入口，待实网 spike 后切换。
+/// AI 日志诊断功能模块门面：扫描与归并、内嵌系统提示词、提问组装，以及经 MAF <see cref="AgentRuntime"/> 运行。
+/// 模型列举、流式对话、工具循环与上游不支持 tools 的自动降级全部由 AiAgent.Core（MAF + OpenAI SDK）承担。
 /// </summary>
 public sealed class DiagnosisService : IDisposable
 {
-    private readonly AiDiagnosticsClient _legacyClient;
-    private readonly AgentRuntime _mafRuntime;
+    private readonly AgentRuntime _runtime;
     private readonly Func<AiApiOptions> _optionsFactory;
 
     public DiagnosisService(
@@ -22,20 +20,20 @@ public sealed class DiagnosisService : IDisposable
         HttpMessageHandler? transportHandler = null)
     {
         _optionsFactory = optionsFactory ?? (() => new AiApiOptions());
-        _legacyClient = new AiDiagnosticsClient(_optionsFactory);
-        _mafRuntime = new AgentRuntime(_optionsFactory, chatClientFactory, transportHandler);
+        _runtime = new AgentRuntime(_optionsFactory, chatClientFactory, transportHandler);
     }
 
     public bool IsConfigured() => _optionsFactory().IsConfigured;
 
     public static async Task<(bool Ok, string Message)> TestConnectionAsync(
-        string baseUrl, string apiKey, int timeoutMs = 30_000, CancellationToken cancellationToken = default)
+        string baseUrl, string apiKey, int timeoutMs = 30_000, CancellationToken cancellationToken = default,
+        HttpMessageHandler? transportHandler = null)
     {
         try
         {
             var options = new AiApiOptions { BaseUrl = baseUrl, ApiKey = apiKey, ModelsTimeoutMs = timeoutMs };
-            using var client = new AiDiagnosticsClient(() => options);
-            var models = await client.ListModelsAsync(cancellationToken).ConfigureAwait(false);
+            using var runtime = new AgentRuntime(() => options, transportHandler: transportHandler);
+            var models = await runtime.ListModelsAsync(cancellationToken).ConfigureAwait(false);
             return (true, $"连接成功，共 {models.Count} 个可用模型。");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -46,13 +44,9 @@ public sealed class DiagnosisService : IDisposable
         }
     }
 
-    /// <summary>既有模型列举链路（零回归）；MAF 版本见 <see cref="ListModelsWithMafAsync"/>。</summary>
+    /// <summary>列举当前 API 可用模型（<c>/v1/models</c>，经 OpenAI SDK 归一化与错误折算）。</summary>
     public Task<IReadOnlyList<AiModel>> ListModelsAsync(CancellationToken cancellationToken = default) =>
-        _legacyClient.ListModelsAsync(cancellationToken);
-
-    /// <summary>MAF/OpenAI SDK 模型列举，供实网 spike 与新功能使用。</summary>
-    public Task<IReadOnlyList<AiModel>> ListModelsWithMafAsync(CancellationToken cancellationToken = default) =>
-        _mafRuntime.ListModelsAsync(cancellationToken);
+        _runtime.ListModelsAsync(cancellationToken);
 
     /// <summary>从日志环形缓冲抓取错误材料并按三类归并分组。</summary>
     public static DiagnosisScanResult Scan(IEnumerable<string> lines, int maxBytes = 12_000)
@@ -79,47 +73,32 @@ public sealed class DiagnosisService : IDisposable
         _ => DiagnosisGroupKind.Warning,
     };
 
-    /// <summary>既有诊断链路：保持与 SRS v3.5 完全一致的行为与流式契约。</summary>
-    public Task<AiAnswer> AskAsync(
+    /// <summary>
+    /// 把错误日志材料交给诊断 agent 分析：正文增量进 <paramref name="onDelta"/>，状态提示进 <paramref name="onStatus"/>。
+    /// 失败时把失败原因与已流出的部分正文合并进 Text（与原 HTTP 客户端契约一致），取消仍抛 <see cref="OperationCanceledException"/>。
+    /// </summary>
+    public async Task<AiAnswer> AskAsync(
         DiagnosisScanResult extraction,
         string modelId,
         string? comfyUiDir,
         string? pythonExe,
         Action<string>? onDelta = null,
         Action<string>? onStatus = null,
-        CancellationToken cancellationToken = default) =>
-        _legacyClient.AskAsync(
-            new AiRequest
-            {
-                Prompt = DiagnosisProfile.BuildPrompt(extraction, comfyUiDir, pythonExe),
-                ModelId = modelId,
-                Agent = DiagnosisProfile.Agent,
-                UseTools = true,
-            },
-            onDelta,
-            onStatus,
-            cancellationToken);
-
-    /// <summary>MAF 运行入口：以 <see cref="AgentSpec"/> 挂载内嵌系统提示词，供后续功能与实网验证使用。</summary>
-    public Task<AgentRunResult> AskWithMafAsync(
-        DiagnosisScanResult extraction,
-        string modelId,
-        string? comfyUiDir,
-        string? pythonExe,
-        Action<string>? onDelta = null,
-        Action<string>? onStatus = null,
-        CancellationToken cancellationToken = default) =>
-        _mafRuntime.RunAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _runtime.RunAsync(
             DiagnosisProfile.CreateAgentSpec(),
             modelId,
             DiagnosisProfile.BuildPrompt(extraction, comfyUiDir, pythonExe),
             onDelta,
             onStatus,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (result.Success) return new AiAnswer(true, result.Text);
 
-    public void Dispose()
-    {
-        _legacyClient.Dispose();
-        _mafRuntime.Dispose();
+        var failure = result.Error ?? "API 请求失败。";
+        var text = result.Text.Length > 0 ? $"{failure}\n\n已收到的部分内容：\n{result.Text}" : failure;
+        return new AiAnswer(false, text);
     }
+
+    public void Dispose() => _runtime.Dispose();
 }

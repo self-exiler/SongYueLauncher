@@ -15,11 +15,11 @@ public sealed class AgentRuntime : IDisposable
 {
     private readonly Func<AiApiOptions> _optionsFactory;
     private readonly Func<AiApiOptions, IChatClient>? _chatClientFactory;
-    private readonly HttpMessageHandler? _transportHandler;
+    private readonly HttpClient _httpClient;
 
     /// <param name="optionsFactory">每次调用重新取配置（含解密后的 Key）。</param>
     /// <param name="chatClientFactory">测试注入点：替换 IChatClient，MAF 全链路不出网。</param>
-    /// <param name="transportHandler">测试注入点：替换 OpenAI SDK 的 HTTP 传输层。</param>
+    /// <param name="transportHandler">测试注入点：替换 OpenAI SDK 的底层 HTTP 传输。</param>
     public AgentRuntime(
         Func<AiApiOptions>? optionsFactory = null,
         Func<AiApiOptions, IChatClient>? chatClientFactory = null,
@@ -27,7 +27,10 @@ public sealed class AgentRuntime : IDisposable
     {
         _optionsFactory = optionsFactory ?? (() => new AiApiOptions());
         _chatClientFactory = chatClientFactory;
-        _transportHandler = transportHandler;
+        // 传输链固定：SseCompatHandler（非流式 JSON 兜底）→ 底层 handler。
+        // 沿用旧客户端策略：关闭自动重定向；不设 HttpClient.Timeout（由每次调用的取消令牌限时）。
+        var inner = transportHandler ?? new HttpClientHandler { AllowAutoRedirect = false };
+        _httpClient = new HttpClient(new SseCompatHandler(inner)) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     /// <summary>列举当前 API 可用模型（沿用既有 <c>/v1/models</c> 归一化与错误折算）。</summary>
@@ -128,18 +131,23 @@ public sealed class AgentRuntime : IDisposable
             };
 
             var agent = new ChatClientAgent(pipeline, agentOptions);
+            var sawToolCall = false;
             await foreach (var update in agent.RunStreamingAsync(messages, cancellationToken: timeout.Token)
                 .ConfigureAwait(false))
             {
+                // 工具轮次用尽时函数调用中间件会把最后一轮的 tool_calls 原样返回（没有正文）；
+                // 记录一下，好把「空回答」与「模型只要工具不答话」区分开。
+                if (update.Contents.Any(c => c is FunctionCallContent)) sawToolCall = true;
                 if (string.IsNullOrEmpty(update.Text)) continue;
                 content.Append(update.Text);
                 onDelta?.Invoke(update.Text);
             }
 
             var text = content.ToString().Trim();
-            return text.Length > 0
-                ? new AgentRunResult(true, text)
-                : new AgentRunResult(false, text, "API 没有返回可解析的回答内容。");
+            if (text.Length > 0) return new AgentRunResult(true, text);
+            return new AgentRunResult(false, text, sawToolCall
+                ? "模型连续请求工具调用但未给出最终回答，请重试或关闭联网查证。"
+                : "API 没有返回可解析的回答内容。");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -168,18 +176,20 @@ public sealed class AgentRuntime : IDisposable
     {
         var clientOptions = new OpenAIClientOptions
         {
-            Endpoint = new Uri(AiDiagnosticsClient.BuildUrl(options.BaseUrl, string.Empty)),
+            // 末尾带斜杠的归一化地址：SDK 以相对路径拼 /models、/chat/completions。
+            Endpoint = new Uri(AiHttp.BuildUrl(options.BaseUrl, string.Empty)),
+            // 超时与重试都由上层（ModelsTimeoutMs / AnswerTimeoutMs 的取消令牌）统一控制，
+            // 关掉 SDK 自带的重试（避免 5xx/429 被静默重发多次）与 100 秒单次网络超时（联网查证可能更久）。
+            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
+            NetworkTimeout = Timeout.InfiniteTimeSpan,
+            Transport = new HttpClientPipelineTransport(_httpClient),
         };
-        if (_transportHandler is not null)
-            clientOptions.Transport = new HttpClientPipelineTransport(new HttpClient(_transportHandler));
         return new OpenAIClient(new System.ClientModel.ApiKeyCredential(options.ApiKey), clientOptions);
     }
 
     private IChatClient CreateChatClient(AiApiOptions options, string modelId) =>
         CreateOpenAIClient(options).GetChatClient(modelId).AsIChatClient();
 
-    /// <summary>运行期客户端按请求创建并随请求释放，本类不持有长连接资源。</summary>
-    public void Dispose()
-    {
-    }
+    /// <summary>释放共享的 HttpClient（含 SseCompatHandler 与底层 handler）。</summary>
+    public void Dispose() => _httpClient.Dispose();
 }

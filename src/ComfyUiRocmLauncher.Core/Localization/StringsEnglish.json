@@ -858,6 +858,7 @@
     "API 未返回可用模型，请检查 API 设置。": "API returned no models; check API Settings.",
     "缺少用户提示词。": "Missing user prompt.",
     "API 没有返回可解析的回答内容。": "API returned no parsable answer.",
+    "模型连续请求工具调用但未给出最终回答，请重试或关闭联网查证。": "The model kept requesting tool calls without giving a final answer. Retry or turn off web verification.",
     "上游不支持工具调用，已自动降级重试…": "Upstream does not support tool calls; retrying without tools…",
     "生成失败，请检查 API 与模型配置。": "Generation failed; check API and model settings.",
     "输入": "Input",
@@ -1034,8 +1035,8 @@
       "value": "ComfyUI-Manager data channel restored to direct ({0} files)"
     },
     {
-      "pattern": "DPAPI 加密失败（Win32 (.+?)）。",
-      "value": "DPAPI encryption failed (Win32 {0})."
+      "pattern": "DPAPI 加密失败（(.+?)）。",
+      "value": "DPAPI encryption failed ({0})."
     },
     {
       "pattern": "\\[AI诊断\\] API 连接测试成功：(.+?)",
