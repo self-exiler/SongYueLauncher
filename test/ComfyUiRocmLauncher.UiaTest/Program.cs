@@ -77,6 +77,20 @@ public static class Program
 
         try
         {
+            if (options.ContainsKey("--bot-close"))
+            {
+                Step("QQ 机器人运行中关闭启动器并确认后，应停止机器人并正常退出", () =>
+                    RunBotCloseScenario(driver, exePath, tempRoot, artifactsDir, (p, w) =>
+                    {
+                        proc = p;
+                        win = w;
+                        _currentWindow = w;
+                        _currentArtifactsDir = artifactsDir;
+                    }));
+                PrintSummary(artifactsDir);
+                return _failures == 0 ? 0 : 1;
+            }
+
             // 1a. 主页磁贴窄窗口横向滚动（启动默认停在主页）
             Step("主页功能磁贴在窄窗口下不换行，改为横向滚动", () =>
             {
@@ -409,7 +423,20 @@ public static class Program
                               driver.FindInViewById(win!, "TorchUpdateButton") is not null, "部署与依赖操作行缺失");
                 driver.BringToFront(win!);
                 ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "12-env-update-wheels.png"));
+
+                // 下一个用例会启动独立的机器人测试窗口，这里先正常关闭当前共享实例，避免遗留进程
+                driver.CloseWindowGracefully(proc!, win!);
             });
+
+            // 7e. QQ 机器人运行中关闭启动器：确认后应停止机器人并干净退出（不得崩溃/卡死）
+            Step("QQ 机器人运行中关闭启动器并确认后，应停止机器人并正常退出", () =>
+                RunBotCloseScenario(driver, exePath, tempRoot, artifactsDir, (p, w) =>
+                {
+                    proc = p;
+                    win = w;
+                    _currentWindow = w;
+                    _currentArtifactsDir = artifactsDir;
+                }));
 
             // 8. 真实配置保护校验
             Step("用户真实 AppData config.json 未被测试改动", () =>
@@ -438,12 +465,7 @@ public static class Program
             }
         }
 
-        Console.WriteLine("\n================ UIA 测试汇总 ================");
-        foreach (var r in Results) Console.WriteLine(r);
-        Console.WriteLine($"失败步骤数：{_failures}");
-        File.WriteAllText(Path.Combine(artifactsDir, "uia-results.txt"),
-            string.Join(Environment.NewLine, Results) + Environment.NewLine + $"Failures: {_failures}" + Environment.NewLine,
-            Encoding.UTF8);
+        PrintSummary(artifactsDir);
         return _failures == 0 ? 0 : 1;
     }
 
@@ -524,6 +546,81 @@ public static class Program
 
     private static JsonElement ReadJsonConfig(string dataDir) =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(dataDir, "config.json"))).RootElement.Clone();
+
+    private static void RunBotCloseScenario(
+        UiaDriver driver, string exePath, string tempRoot, string artifactsDir,
+        Action<Process, AutomationElement> register)
+    {
+        var botDataDir = Path.Combine(tempRoot, "bot-close-data", "ComfyUI ROCm Launcher");
+        Directory.CreateDirectory(Path.Combine(botDataDir, "qqbot", "workflows"));
+        Directory.CreateDirectory(Path.Combine(botDataDir, "qqbot", "config"));
+        File.WriteAllText(Path.Combine(botDataDir, "qqbot", "workflows", "uia-template.json"), """
+                {"1":{"class_type":"CLIPTextEncode","inputs":{"text":"placeholder"}}}
+                """);
+        File.WriteAllText(Path.Combine(botDataDir, "qqbot", "config", "workflows.json"), """
+                {
+                  "commands": {
+                    "uia": {
+                      "displayName": "UIA 测试指令",
+                      "template": "workflows/uia-template.json",
+                      "patches": [{"path":"1.inputs.text","from":"prompt"}]
+                    }
+                  }
+                }
+                """);
+
+        var (proc, win) = driver.LaunchIsolated(exePath, botDataDir);
+        register(proc, win);
+        driver.NavigateToPage(win, "扩展功能", "QQ 机器人");
+        driver.Assert(driver.WaitFor(() => driver.FindInViewById(win, "AppIdBox") is not null,
+            TimeSpan.FromSeconds(10), "QQ 机器人页未加载"), "QQ 机器人页未加载");
+
+        void SetBox(string id, string value)
+        {
+            var box = driver.FindInViewById(win, id)!;
+            var target = box.GetCurrentPattern(ValuePattern.Pattern) is not null ? box :
+                box.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))!;
+            ((ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+            Thread.Sleep(250);
+        }
+
+        SetBox("AppIdBox", "100000001");
+        SetBox("AppSecretBox", "uia-dummy-secret");
+        var saveButton = driver.FindButtonInView(win, "保存配置")
+            ?? throw new InvalidOperationException("未找到「保存配置」按钮");
+        ((InvokePattern)saveButton.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        driver.Assert(driver.WaitFor(() => ReadJsonConfig(botDataDir).GetProperty("QqBot").GetProperty("AppId").GetString() == "100000001",
+            TimeSpan.FromSeconds(6), "保存配置未落盘"), "QQ 机器人配置未保存");
+
+        var startButton = driver.FindButton(win, "启动机器人")
+            ?? throw new InvalidOperationException("未找到「启动机器人」按钮");
+        ((InvokePattern)startButton.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        driver.Assert(driver.WaitFor(() => driver.FindButton(win, "停止机器人") is not null,
+            TimeSpan.FromSeconds(10), "机器人未进入运行态"), "机器人未进入运行态（按钮未变为「停止机器人」）");
+        driver.BringToFront(win);
+        ScreenCapture.Capture(win, Path.Combine(artifactsDir, "13-qqbot-running.png"));
+
+        // 走真实关闭流程：窗口关闭 → 确认框 → 点击「停止机器人并关闭」
+        ((WindowPattern)win.GetCurrentPattern(WindowPattern.Pattern)).Close();
+        driver.Assert(driver.WaitFor(() => driver.FindButton(win, "停止机器人并关闭") is not null,
+            TimeSpan.FromSeconds(8), "关闭确认框未出现"), "机器人运行中关闭时未弹出确认框");
+        var confirmButton = driver.FindButton(win, "停止机器人并关闭")!;
+        ((InvokePattern)confirmButton.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+
+        driver.Assert(proc.WaitForExit(15000), "确认关闭后进程未在 15 秒内退出（崩溃或卡死）");
+        Console.WriteLine($"  [close] 机器人运行中确认关闭后退出码 = {proc.ExitCode}");
+        driver.Assert(proc.ExitCode == 0, $"确认关闭后进程异常退出，退出码 {proc.ExitCode}");
+    }
+
+    private static void PrintSummary(string artifactsDir)
+    {
+        Console.WriteLine("\n================ UIA 测试汇总 ================");
+        foreach (var r in Results) Console.WriteLine(r);
+        Console.WriteLine($"失败步骤数：{_failures}");
+        File.WriteAllText(Path.Combine(artifactsDir, "uia-results.txt"),
+            string.Join(Environment.NewLine, Results) + Environment.NewLine + $"Failures: {_failures}" + Environment.NewLine,
+            Encoding.UTF8);
+    }
 
     private static void SeedData(string dataDir)
     {

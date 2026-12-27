@@ -252,7 +252,9 @@ public sealed partial class MainWindow : Window
             if (!await UiHelpers.ConfirmAsync(xamlRoot, "关闭启动器", message, primaryText, "取消关闭")) return;
 
             NavView.IsEnabled = false;
-            AppTitleBar.IsEnabled = false;
+            // 不能用 IsEnabled=false 禁用 TitleBar：WinUI 1.8 的 TitleBar 禁用态模板会解析缺失的
+            // 主题资源 TitleBarPaneToggleButtonForegroundDisabled，窗口随即销毁时抛 XamlParseException 崩溃。
+            AppTitleBar.IsHitTestVisible = false;
             if (_outputDrawer is not null) _outputDrawer.IsEnabled = false;
             _drawerAutoOpenTimer?.Stop();
             App.Services.Log.Append("[启动器] 关闭前取消任务并等待收尾…");
@@ -284,7 +286,7 @@ public sealed partial class MainWindow : Window
             if (!_closed)
             {
                 NavView.IsEnabled = true;
-                AppTitleBar.IsEnabled = true;
+                AppTitleBar.IsHitTestVisible = true;
                 if (_outputDrawer is not null) _outputDrawer.IsEnabled = true;
             }
         }
@@ -394,7 +396,7 @@ public sealed partial class MainWindow : Window
 
     private async void LaunchButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || _launchActionPending || App.Services.ShutdownToken.IsCancellationRequested) return;
+        if (_closing || _closed || _launchActionPending || App.Services.ShutdownToken.IsCancellationRequested) return;
         var state = App.Services.State;
         if (state == LaunchState.Idle)
         {
@@ -438,8 +440,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OpenBrowser_Click(object sender, RoutedEventArgs e) =>
+    private void OpenBrowser_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closing || _closed) return;
         UiHelpers.OpenUrl(ArgsBuilder.DeriveBrowserUrl(App.Services.Settings.Args, App.Services.Settings.ExtraArgs));
+    }
 
     private void RootLayout_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -570,6 +575,7 @@ public sealed partial class MainWindow : Window
 
     private void ToggleOutputDrawer()
     {
+        if (_closing || _closed) return;
         if (_drawerOpen) CloseOutputDrawer();
         else ShowOutputDrawer(focus: true);
     }
