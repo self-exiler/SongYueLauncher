@@ -115,20 +115,26 @@ ComfyUiRocmLauncher.sln（根目录，经典 sln 格式）
 │    net10.0，3.1 节全部服务 + 数据模型 + 状态机
 │    Ai/（ComfyUI 领域画像：诊断 agent 人设、日志噪声词、提问模板，约 60 行）
 │    Resources/cli-args.json、Resources/gpu-templates.json、Resources/wheel-catalog.json、Resources/gpu-arch-map.json 以 EmbeddedResource 内置
-├─ src/AiDiagnostics                   AI 诊断通用类库（可独立复用到其他 .NET 宿主）
-│    net10.0，零 UI 依赖：OpenAI 兼容 HTTP 客户端（/v1/models + SSE 流式 + function calling 工具循环）、错误日志三类扫描与指纹归并、提示词模板；AnsiStripper/ProcessRunner/CommandLine 供 Core 复用
+├─ src/AiAgent.Core                   通用 AI Agent 底座（可独立复用到其他 .NET 宿主）
+│    net10.0，零 UI 依赖：基于 Microsoft Agent Framework（Microsoft.Agents.AI 1.29.0 /
+│    Microsoft.Extensions.AI 11.0.1）的 AgentSpec 挂载点、ChatClientAgent 运行时、网关兼容
+│    中间件、工具白名单与 SSRF 防护；保留既有 OpenAI 兼容传输契约与 Runtime/* 公共设施供 Core 复用
+├─ src/AiLogDiagnostics                AI 日志诊断功能模块
+│    net10.0，依赖 AiAgent.Core：错误日志三类扫描与指纹归并、内嵌诊断系统提示词与领域画像
 ├─ test/ComfyUiRocmLauncher.Core.Test  xUnit 测试项目（net10.0），仅引用 Core
-└─ test/AiDiagnostics.Test             xUnit 测试项目（net10.0），仅引用 AiDiagnostics
+├─ test/AiAgent.Core.Test              xUnit 测试项目（net10.0），仅引用 AiAgent.Core
+└─ test/AiLogDiagnostics.Test          xUnit 测试项目（net10.0），仅引用 AiLogDiagnostics
 ```
 
 **约束（NFR-5 的编译级保证）**
 
-- 依赖方向固定为 `GUI → Core → AiDiagnostics`，测试工程各自只引用被测库；不允许反向或跨层引用。
-- `AiDiagnostics` 不得引用 Core / GUI，也不得引用任何 `Microsoft.UI.*` / `Microsoft.Windows.App.*` 类型；业务知识（agent 人设、日志关键词、提示词模板）只能由宿主以参数注入，库内不出现 ComfyUI 字样。
+- 依赖方向固定为 `GUI → Core → {AiLogDiagnostics, AiPromptComposer} → AiAgent.Core`，测试工程各自只引用被测库；不允许反向或跨层引用。
+- `AiAgent.Core` 不得引用 Core / GUI，也不得引用任何 `Microsoft.UI.*` / `Microsoft.Windows.App.*` 类型；业务知识（agent 人设、日志关键词、提示词模板）只能由上层功能模块以 `AgentSpec` 注入，底座内不出现 ComfyUI 字样。
+- `AiLogDiagnostics` 内嵌日志诊断系统提示词与领域画像，不引用 Core 类型；Core 只做 DTO 映射与门面。
 - Core 不得引用任何 `Microsoft.UI.*` / `Microsoft.Windows.App.*` 类型；服务与 UI 之间一律通过 `event` / `Action<T>` 回调通信，日志与进度由 GUI 侧切回 UI 线程渲染。
 - 不引入独立的 Packaging 项目，也不启用 MSIX 打包工具链；ViewModels 不独立成程序集。
 - 参数清单与 GPU 模板统一放在 Core 的内嵌资源中，GUI 与单元测试共用同一份数据；发版时对照上游 `cli_args.py` 更新（参见第 8 节风险表）。
-- Core 与 AiDiagnostics 的目标框架均保持 `net10.0`（不带 WinUI），以保证单元测试无需 WindowsAppSDK 即可在 CI 运行。
+- Core、AiAgent.Core 与 AiLogDiagnostics 的目标框架均保持 `net10.0`（不带 WinUI），以保证单元测试无需 WindowsAppSDK 即可在 CI 运行。
 
 **开发期启动方式（v1.1 补充）**
 
@@ -254,7 +260,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 
 **FR-5.8 模型下拉（v3.5 GET /v1/models）**：对话框打开或配置保存后执行 `GET {BaseUrl}/v1/models`（`Authorization: Bearer <API Key>`），解析 OpenAI 兼容响应 `{data:[{id,...}]}`，`id` 原样作为 `AiModel.QualifiedId` 传给 `POST /v1/chat/completions` 的 `model` 字段；`BaseUrl` 末尾斜杠与已含 `/v1` 的情况做归一化，避免拼出 `/v1/v1/models`。未配置 API 时不发请求、状态栏给出配置引导；401/403 折算为「API Key 无效或无权限」、404 为「端点路径错误」，其余 4xx/5xx、超时与非 JSON 响应统一折算成可读状态栏错误（优先读响应 `error.message`，截断 300 字符）。「刷新模型」按钮在 v3.5 改为「API 设置」入口（FR-5.13），刷新动作由配置页「测试连接」与保存后自动触发。上次选中的模型 id 记入 `aiApi.model`，下次打开时优先选中。该能力由 `AiDiagnosticsClient.ListModelsAsync` 提供。
 
-**FR-5.9 发送与回答（v3.5 SSE 流式 + 工具循环）**：点击「发送分析」→ 组装 `messages`（`system` = `AiAgentProfile.SystemPrompt`，`user` = `ComfyUiDiagnosis.BuildPrompt(...)`），`POST {BaseUrl}/v1/chat/completions`，请求体含 `model`、`stream:true`、`temperature:0.1`，启用联网查证时附 `tools`（FR-5.12）。响应按 SSE 逐行解析：`data:` 帧取 `choices[0].delta.content` 实时进回答区，`:` 心跳帧跳过，`[DONE]` 结束；`delta.tool_calls` 按 index 累积 `id`/`name`/`arguments`（跨帧分片拼接），一轮结束后交工具执行器（FR-5.12）并把 `tool` 结果消息追加进 `messages` 再发一轮，轮次上限 2。服务端不支持 `tools`（400 或明确报错）时自动去掉 tools 降级重发一次，不让整次分析失败。若响应不是 `text/event-stream`（部分网关忽略 stream），按普通 JSON 的 `choices[0].message.content` 兜底解析。HTTP 4xx/5xx 读 `error.message` 给出可读失败原因；取消 / 超时保留已流出的部分正文并追加标记。限时默认 10 分钟（`aiApi.answerTimeoutMs` 可配），按钮期间变为「取消分析」。NDJSON 解析、临时 agent 配置、`OPENCODE_CONFIG`/`PWD` 注入与 stdin 传 prompt 全部删除；`ProcessRunner`/`CommandLine`/`AnsiStripper` 保留供 Core 复用，但不再参与 AI 诊断链路。`AiDiagnostics` 保持零第三方 NuGet 依赖（仅 BCL `HttpClient` / `System.Text.Json`）。
+**FR-5.9 发送与回答（v3.5 SSE 流式 + 工具循环）**：点击「发送分析」→ 组装 `messages`（`system` = `AiAgentProfile.SystemPrompt`，`user` = `ComfyUiDiagnosis.BuildPrompt(...)`），`POST {BaseUrl}/v1/chat/completions`，请求体含 `model`、`stream:true`、`temperature:0.1`，启用联网查证时附 `tools`（FR-5.12）。响应按 SSE 逐行解析：`data:` 帧取 `choices[0].delta.content` 实时进回答区，`:` 心跳帧跳过，`[DONE]` 结束；`delta.tool_calls` 按 index 累积 `id`/`name`/`arguments`（跨帧分片拼接），一轮结束后交工具执行器（FR-5.12）并把 `tool` 结果消息追加进 `messages` 再发一轮，轮次上限 2。服务端不支持 `tools`（400 或明确报错）时自动去掉 tools 降级重发一次，不让整次分析失败。若响应不是 `text/event-stream`（部分网关忽略 stream），按普通 JSON 的 `choices[0].message.content` 兜底解析。HTTP 4xx/5xx 读 `error.message` 给出可读失败原因；取消 / 超时保留已流出的部分正文并追加标记。限时默认 10 分钟（`aiApi.answerTimeoutMs` 可配），按钮期间变为「取消分析」。NDJSON 解析、临时 agent 配置、`OPENCODE_CONFIG`/`PWD` 注入与 stdin 传 prompt 全部删除；`ProcessRunner`/`CommandLine`/`AnsiStripper` 保留供 Core 复用，但不再参与 AI 诊断链路。`AiAgent.Core` 保持零 UI 依赖，仅使用 Microsoft 官方 Agent Framework NuGet 包（MAF 1.29.0 / Microsoft.Extensions.AI 11.0.1），不引入非 Microsoft 第三方包。
 
 **FR-5.10 弹窗布局与宿主**：独立窗口 `AiAnalysisWindow`（980×720，居中于主窗口）沿用 Gallery 页头与示例表面。顶部模型卡提供模型选择与「API 设置」；左栏 40% 显示可勾选的问题分组，原生 Expander 展开以查看原文，栏底可发送、取消或重新抓取；右栏 60% 显示 Markdown 回答，支持复制。**工具/思考类状态只进底部状态行，回答区只放正文流式增量**。重复打开聚焦已有窗口；关闭窗口取消请求，主窗口关闭时一并关闭。`docs/prototypes/ai-analysis-dialog-v2.html` 仅为历史功能原型。
 
