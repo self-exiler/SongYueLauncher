@@ -97,16 +97,13 @@
                         </Grid>
                     </Grid>
 
-                    <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="全局批注（本轮输出）" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <Button x:Name="CopyAnnotationButton" Grid.Column="1" Content="复制批注" IsEnabled="False" Click="CopyAnnotation_Click" />
-                        </Grid>
-                        <Border Grid.Row="1" Style="{StaticResource GalleryCardStyle}" Padding="12">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="全局批注（本轮输出）" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <Border Style="{StaticResource GalleryCardStyle}" Padding="12">
                             <TextBlock x:Name="AnnotationText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Style="{StaticResource SecondaryTextStyle}" Text="尚未生成。" />
                         </Border>
-                    </Grid>
+                    </StackPanel>
                 </StackPanel>
             </Expander>
 

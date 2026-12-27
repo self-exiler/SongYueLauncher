@@ -190,34 +190,10 @@ public sealed class AppServices : IDisposable
     }
 
     private Task<(string Name, ArchInfo Arch)>? _gpuDetection;
-    private Task<string>? _versionRefresh;
-    private (string Directory, string? GitExe) _versionTarget;
 
     /// <summary>首页和环境页共用一次后台硬件检测，避免在界面线程等待 WMI。</summary>
     public Task<(string Name, ArchInfo Arch)> DetectGpuAsync() =>
         _gpuDetection ??= Task.Run(() => (GpuInfoService.GetAmdGpuName(), ToolchainService.DetectArch()), ShutdownToken);
-
-    /// <summary>刷新真实 Git HEAD；无法取得时读取本地版本文件。同一目标的并发查询共用任务。</summary>
-    public Task<string> RefreshVersionAsync(string directory, string? gitExe)
-    {
-        if (_versionRefresh is { IsCompleted: false } &&
-            string.Equals(_versionTarget.Directory, directory, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(_versionTarget.GitExe, gitExe, StringComparison.OrdinalIgnoreCase)) return _versionRefresh;
-
-        _versionTarget = (directory, gitExe);
-        return _versionRefresh = Task.Run(async () =>
-        {
-            if (string.IsNullOrWhiteSpace(directory)) return "unknown";
-            var input = new AppConfig { ComfyUiDir = directory, GitExe = gitExe };
-            var git = await RepoService.DetectGitHeadAsync(input, ShutdownToken).ConfigureAwait(false);
-            if (git is not null) return git;
-
-            var hash = RepoService.ReadLocalHash(directory);
-            if (!string.IsNullOrEmpty(hash)) return RepoService.ShortHash(hash);
-            var version = RepoService.ReadComfyVersion(directory);
-            return version is null ? "unknown" : "v" + version;
-        }, ShutdownToken);
-    }
 
     public void Dispose()
     {

@@ -163,9 +163,9 @@ public static class Program
             // 3. 深色主题
             Step("UIA 切换深色主题立即生效并落盘", () =>
             {
-                driver.SelectRadioByName(win!, "深色");
+                driver.SelectComboItem(win!, "ThemeCombo", "深色");
                 Thread.Sleep(700);
-                driver.Assert(driver.IsRadioSelected(win!, "深色"), "深色单选按钮未被选中");
+                driver.Assert(driver.GetComboSelectionName(win!, "ThemeCombo") == "深色", "主题下拉框未选中深色");
                 driver.Assert(ReadJsonConfig(dataDir).GetProperty("Theme").GetString() == "dark", "config.json Theme 未保存为 dark");
                 driver.BringToFront(win!);
                 var cap = ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "02-settings-dark.png"));
@@ -176,9 +176,9 @@ public static class Program
             // 4. 浅色主题
             Step("UIA 切换浅色主题立即生效并落盘", () =>
             {
-                driver.SelectRadioByName(win!, "浅色");
+                driver.SelectComboItem(win!, "ThemeCombo", "浅色");
                 Thread.Sleep(700);
-                driver.Assert(driver.IsRadioSelected(win!, "浅色"), "浅色单选按钮未被选中");
+                driver.Assert(driver.GetComboSelectionName(win!, "ThemeCombo") == "浅色", "主题下拉框未选中浅色");
                 driver.Assert(ReadJsonConfig(dataDir).GetProperty("Theme").GetString() == "light", "config.json Theme 未保存为 light");
                 driver.BringToFront(win!);
                 var cap = ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "03-settings-light.png"));
@@ -187,13 +187,13 @@ public static class Program
             });
 
             // 恢复深色以便验证重启持久化
-            driver.SelectRadioByName(win!, "深色");
+            driver.SelectComboItem(win!, "ThemeCombo", "深色");
             Thread.Sleep(500);
 
             // 5. 英文语言 + 重启验证
             Step("UIA 切换 English 语言，重启后界面与深色主题均生效", () =>
             {
-                driver.SelectRadioByName(win!, "English");
+                driver.SelectComboItem(win!, "LanguageCombo", "English");
                 Thread.Sleep(700);
                 driver.Assert(ReadJsonConfig(dataDir).GetProperty("Language").GetString() == "en-US", "Language 未保存为 en-US");
                 driver.CloseWindowGracefully(proc!, win!);
@@ -202,10 +202,9 @@ public static class Program
                 driver.Assert(driver.WaitFor(() => string.Equals(win!.Current.Name, "Songyue Launcher", StringComparison.OrdinalIgnoreCase),
                     TimeSpan.FromSeconds(8), "窗口标题未变为英文"), "英文标题检查失败");
                 driver.OpenSettingsPage(win!, "Theme");
-                driver.Assert(driver.HasElementNamed(win!, "Dark"), "英文 Dark 单选按钮缺失");
                 driver.ExpandNavigationPane(win!, "Extension Features");
                 driver.Assert(driver.HasElementNamed(win!, "Configuration files (config.json and broken backups)"), "英文配置复选框缺失");
-                driver.Assert(driver.IsRadioSelected(win!, "Dark"), "重启后 Dark 单选按钮应保持选中");
+                driver.Assert(driver.GetComboSelectionName(win!, "ThemeCombo") == "Dark", "重启后主题下拉应保持选中 Dark");
                 driver.BringToFront(win!);
                 var cap = ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "04-settings-en-dark.png"));
                 driver.Assert(cap.AverageLuminance < 90, $"重启后应保持深色主题，实际亮度 {cap.AverageLuminance:F1}");
@@ -269,8 +268,8 @@ public static class Program
                 (proc, win) = driver.LaunchIsolated(exePath, dataDir);
                 driver.Assert(driver.WaitFor(() => win!.Current.Name == "松月启动器", TimeSpan.FromSeconds(8), "窗口标题未恢复中文"), "中文默认标题检查失败");
                 driver.OpenSettingsPage(win!, "界面主题");
-                driver.Assert(driver.IsRadioSelected(win!, "跟随系统"), "主题默认应为跟随系统");
-                driver.Assert(driver.IsRadioSelected(win!, "跟随 Windows 显示语言"), "语言默认应为跟随 Windows 显示语言");
+                driver.Assert(driver.GetComboSelectionName(win!, "ThemeCombo") == "跟随系统", "主题默认应为跟随系统");
+                driver.Assert(driver.GetComboSelectionName(win!, "LanguageCombo") == "跟随 Windows 显示语言", "语言默认应为跟随 Windows 显示语言");
                 driver.BringToFront(win!);
                 ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "08-defaults-restored.png"));
                 driver.CloseWindowGracefully(proc!, win!);

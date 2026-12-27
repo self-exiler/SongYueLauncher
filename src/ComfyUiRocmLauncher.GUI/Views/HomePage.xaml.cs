@@ -8,13 +8,12 @@ using ComfyUiRocmLauncher.GUI.Helpers;
 
 namespace ComfyUiRocmLauncher.GUI.Views;
 
-/// <summary>主页（SRS FR-1 + FR-7）：路径设置、启动控制（含 GPU 模板与导出脚本）、状态显示、快捷目录。</summary>
+/// <summary>主页（SRS FR-1 + FR-7）：路径设置、启动控制（含 GPU 模板与导出脚本）、快捷目录。</summary>
 public sealed partial class HomePage : Page
 {
     private bool _syncing;
     private bool _verifying;
     private CancellationTokenSource? _quickDirsRefresh;
-    private Task<string>? _versionRequest;
 
     public HomePage()
     {
@@ -75,11 +74,6 @@ public sealed partial class HomePage : Page
             if (TemplateCombo.ItemsSource is null) RefreshTemplates();
             _ = RefreshGpuAsync();
         }
-        else if (tab == StatusTab)
-        {
-            _ = RefreshVersionAsync();
-            _ = RefreshGpuAsync();
-        }
         else if (tab == FoldersTab)
         {
             // base-directory 也可在启动参数页编辑；每次进入重新解析生效目录。
@@ -111,10 +105,9 @@ public sealed partial class HomePage : Page
         var token = App.Services.ShutdownToken;
         try
         {
-            var (name, arch) = await App.Services.DetectGpuAsync();
+            var (_, arch) = await App.Services.DetectGpuAsync();
             if (!IsLoaded || token.IsCancellationRequested) return;
 
-            GpuText.Text = Localizer.T(name);
             _detectedTemplateId = arch.TemplateId;
             // 等待检测时用户仍可手动选择；只在尚无选择时套用检测结果。
             if (HomeTabs.SelectedItem == LaunchTab && SelectedTemplate is null)
@@ -124,47 +117,25 @@ public sealed partial class HomePage : Page
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private async Task RefreshVersionAsync()
-    {
-        var directory = Settings.ComfyUiDir;
-        var gitExe = Settings.GitExe;
-        var token = App.Services.ShutdownToken;
-        VersionHashText.Text = Localizer.T("检查中…");
-        try
-        {
-            var request = _versionRequest = App.Services.RefreshVersionAsync(directory, gitExe);
-            var version = await request;
-            if (ReferenceEquals(_versionRequest, request) && IsLoaded && !token.IsCancellationRequested &&
-                directory == Settings.ComfyUiDir && gitExe == Settings.GitExe)
-                VersionHashText.Text = version;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-    }
-
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         App.Services.StateChanged -= OnStateChanged;
         _quickDirsRefresh?.Cancel();
-        _versionRequest = null;
     }
 
     private void OnStateChanged(LaunchState state) => DispatcherQueue.TryEnqueue(() =>
     {
         if (!IsLoaded || App.Services.ShutdownToken.IsCancellationRequested) return;
         RefreshState();
-        if (state == LaunchState.Idle && HomeTabs.SelectedItem == StatusTab) _ = RefreshVersionAsync();
     });
 
     private void RefreshState()
     {
         var state = App.Services.State;
-        RunStateText.Text = LaunchStates.Text(state);
         RefreshTemplateActions();
         ComfyPathCard.IsEnabled = state == LaunchState.Idle;
         PythonPathCard.IsEnabled = state == LaunchState.Idle;
         BaseDirCard.IsEnabled = state == LaunchState.Idle;
-        // 状态点配色：强调状态取状态色，空闲用次级前景（disabled 刷子语义上是「控件禁用」）
-        RunStateDot.Fill = ThemeHelper.Brush(ThemeHelper.StateAccentKey(state) ?? "TextFillColorSecondaryBrush", ActualTheme);
     }
 
     /// <summary>FR-1.4：快捷目录按生效路径解析（base-directory / 各 *-directory 参数改写后指向外置数据根）；目录不存在时对应按钮禁用。</summary>

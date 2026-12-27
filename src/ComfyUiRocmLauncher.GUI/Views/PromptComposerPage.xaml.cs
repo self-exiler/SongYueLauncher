@@ -366,7 +366,6 @@ public sealed partial class PromptComposerPage : Page
         }
         AnnotationText.Text = string.IsNullOrWhiteSpace(draft.Annotation) ? "（本轮无批注）" : draft.Annotation;
         CopyEnglishButton.IsEnabled = draft.Groups.Any(g => g.Pairs.Count > 0 && !IsNegativeGroup(g.Id));
-        CopyAnnotationButton.IsEnabled = !string.IsNullOrWhiteSpace(draft.Annotation);
     }
 
     private static TextBlock BuildGroupHeader(string label, int count) => new()
@@ -435,15 +434,12 @@ public sealed partial class PromptComposerPage : Page
         EnglishPanel.Children.Clear();
         AnnotationText.Text = "尚未生成。";
         CopyEnglishButton.IsEnabled = false;
-        CopyAnnotationButton.IsEnabled = false;
         SetStatus("已清空输出。", StatusKind.Idle);
     }
 
-    private void CopyEnglish_Click(object sender, RoutedEventArgs e) => CopyToClipboard(_draft?.RenderEnglishPrompt(), "英文提示词");
+    private void CopyEnglish_Click(object sender, RoutedEventArgs e) => CopyToClipboard(_draft?.RenderEnglishPrompt());
 
-    private void CopyAnnotation_Click(object sender, RoutedEventArgs e) => CopyToClipboard(_draft?.Annotation, "批注");
-
-    private static void CopyToClipboard(string? text, string label)
+    private static void CopyToClipboard(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         try

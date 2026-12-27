@@ -31,9 +31,22 @@ public sealed class UiaDriver
         AutomationElement? window = null;
         WaitFor(() =>
         {
-            window = AutomationElement.RootElement.FindFirst(
-                TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, proc.Id));
-            return window is not null && window.Current.BoundingRectangle.Width > 200;
+            var candidates = AutomationElement.RootElement.FindAll(TreeScope.Children,
+                new PropertyCondition(AutomationElement.ProcessIdProperty, proc.Id));
+            foreach (AutomationElement candidate in candidates)
+            {
+                try
+                {
+                    if (candidate.Current.ControlType != ControlType.Window) continue;
+                    // WinUI 启动瞬间会先创建隐藏的 InputSiteWindow，需等到真正带尺寸的主窗口
+                    if (string.Equals(candidate.Current.ClassName, "InputSiteWindowClass", StringComparison.Ordinal)) continue;
+                    if (candidate.Current.BoundingRectangle.Width <= 200) continue;
+                    window = candidate;
+                    return true;
+                }
+                catch (ElementNotAvailableException) { }
+            }
+            return false;
         }, TimeSpan.FromSeconds(40), "未找到主窗口 UIA 元素");
         Thread.Sleep(2000); // 等初始导航与首帧布局稳定
         BringToFront(window!);
@@ -400,6 +413,26 @@ public sealed class UiaDriver
         var selectedText = combo.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
         return selectedText?.Current.Name;
+    }
+
+    /// <summary>读取 ComboBox 当前选中项名称；未展开时若无 Selection 项则回退读取显示文本。</summary>
+    public string? GetComboSelectionName(AutomationElement window, string comboAutomationId)
+    {
+        var combo = FindByAutomationId(window, comboAutomationId)
+            ?? throw new InvalidOperationException($"未找到下拉框 {comboAutomationId}");
+        try
+        {
+            if (combo.GetCurrentPattern(SelectionPattern.Pattern) is SelectionPattern sp)
+            {
+                var selected = sp.Current.GetSelection().FirstOrDefault();
+                if (selected is not null) return selected.Current.Name;
+            }
+        }
+        catch (ElementNotAvailableException) { }
+
+        var text = combo.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+        return text?.Current.Name;
     }
 
     /// <summary>按 Name 选择侧栏项、单选或按钮（供页面导航使用）。</summary>

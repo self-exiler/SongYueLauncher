@@ -34,9 +34,11 @@ public sealed partial class SettingsPage : Page
         _suppressEvents = true;
         try
         {
+            LocalizeComboItems(ThemeCombo);
+            LocalizeComboItems(LanguageCombo);
             var theme = AppConfig.NormalizeTheme(App.Services.Settings.Theme);
-            SelectByTag(ThemeOptions, theme);
-            SelectByTag(LanguageRadioOptions, Localizer.NormalizePreference(App.Services.Settings.Language));
+            SelectByTag(ThemeCombo, theme);
+            SelectByTag(LanguageCombo, Localizer.NormalizePreference(App.Services.Settings.Language));
         }
         finally
         {
@@ -185,17 +187,28 @@ public sealed partial class SettingsPage : Page
         AiApiStatusText.Foreground = ThemeHelper.Brush(ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush", ActualTheme);
     }
 
-    private static void SelectByTag(RadioButtons group, string tag)
+    /// <summary>ComboBox 折叠时 ComboBoxItem 不在可视化树中，UiLocalizer 扫不到；这里显式翻译其 Content。</summary>
+    private static void LocalizeComboItems(ComboBox combo)
     {
-        foreach (var item in group.Items.OfType<RadioButton>())
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
+        {
+            if (item.Content is not string text) continue;
+            var translated = Localizer.T(text, allowFragmentFallback: false);
+            if (!string.Equals(translated, text, StringComparison.Ordinal)) item.Content = translated;
+        }
+    }
+
+    private static void SelectByTag(ComboBox combo, string tag)
+    {
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
         {
             if (Equals(item.Tag, tag))
             {
-                group.SelectedItem = item;
+                combo.SelectedItem = item;
                 return;
             }
         }
-        group.SelectedIndex = 0;
+        combo.SelectedIndex = 0;
     }
 
     private static string GetAppVersion()
@@ -213,9 +226,9 @@ public sealed partial class SettingsPage : Page
     private void RefreshLanguageStatus() =>
         CurrentLanguageText.Text = Localizer.CurrentLanguage == Localizer.English ? "English" : "简体中文";
 
-    private void ThemeOptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressEvents || ThemeOptions.SelectedItem is not RadioButton { Tag: string tag }) return;
+        if (_suppressEvents || ThemeCombo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
         var theme = AppConfig.NormalizeTheme(tag);
         App.Services.Settings.Theme = theme;
         ThemeHelper.ApplyTheme(theme);
@@ -223,9 +236,9 @@ public sealed partial class SettingsPage : Page
         App.Services.FlushSave();
     }
 
-    private void LanguageRadioOptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void LanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressEvents || LanguageRadioOptions.SelectedItem is not RadioButton { Tag: string language }) return;
+        if (_suppressEvents || LanguageCombo.SelectedItem is not ComboBoxItem { Tag: string language }) return;
         var normalized = Localizer.NormalizePreference(language);
         if (normalized == App.Services.Settings.Language) return;
         App.Services.Settings.Language = normalized;
