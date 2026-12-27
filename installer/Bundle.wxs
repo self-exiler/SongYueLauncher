@@ -1,33 +1,31 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
-     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
-     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <!--
-    松月启动器瘦身安装引导器（WiX Burn Bundle）。
+    松月启动器安装引导器（WiX Burn Bundle）。
 
-    体积策略（SRS v2.6）：应用本体按「框架依赖」发布（.NET 桌面运行时与 Windows App Runtime
-    不进安装包），MSI 只有应用自身（~60MB 发布产物）；两个运行时在安装时按需下载：
+    体积策略：应用本体按「框架依赖」发布，MSI 只含应用自身。
+    .NET 桌面运行时与 Windows App Runtime 都不进安装包，也不由本 Bundle 自动下载安装，
+    而是**在安装前检测**，缺失时弹窗给出官方下载地址并中止安装 ——
+    由用户自行下载安装后重跑本安装包。
 
-      1. .NET Desktop Runtime 10 (x64)
-         检测：netfx:DotNetCoreSearch 按 major 查宿主机已装的最新桌面运行时版本，
-         只要 >= DotNetMinVersion 就跳过下载——10.0.5 / 10.0.12 / 10.0.14 都算兼容，
-         不再要求与下载载荷的钉住补丁版（DotNetVersion，如 10.0.13）精确相等。
-         钉住版只决定 URL / Hash / Size（不可变，审查 #10），不再当检测锚点。
-         旧的精确版本 FileSearch 已弃用：实测宿主机装 10.0.12 会被误判缺失，58MB 下载
-         失败时连应用本体都装不上（v1.1.1 真机安装）。
-         兜底：万一运行时仍缺失，apphost 启动器自身会弹出官方「缺运行时」引导对话框。
-      2. Windows App Runtime 1.8 (x64)
-         无可靠检测锚点（MSIX 包不出注册表，WindowsApps 目录 ACL 拒绝枚举），
-         因此不做 DetectCondition、每次安装都运行官方安装器——它幂等：已装时快速退出。
-         兜底：万一运行时仍缺失，应用启动时 Bootstrap 自动初始化会弹出系统级引导对话框。
+    为什么检测不用 Bundle 自带搜索元素（真机实测结论）：
+      1. Windows App Runtime 的 MSIX 框架包把版本嵌在注册表键名里
+         （Microsoft.WindowsAppRuntime.1.8_8000.994.2142.0_x64__8wekyb3d8bbwe），
+         util:RegistrySearch / util:DirectorySearch 均不支持通配符，无法命中「任意 1.8」；
+         C:\Program Files\WindowsApps 目录枚举被 ACL 拒绝。
+      2. netfx:DotNetCoreSearch 依赖 sharedfx 注册表键，该键在部分机器上整个不存在
+         （运行时目录却真实存在），只信注册表会误拦已装用户。
+    因此改用 installer/prereq-check 编译出的 PrereqCheck.exe（net48，Windows 自带，
+    不依赖 .NET 10，无鸡生蛋问题）作为 Chain 第一环，Vital="yes" 让非 0 退出码中止安装。
+
+    检测器退出码：0 齐备 / 1 缺 .NET / 2 缺 Windows App Runtime / 3 两者都缺 / 4 参数错误。
 
     变量由 build.ps1 注入：
-      ProductVersion / Manufacturer / IconPath        同 Product.wxs
-      BundleUpgradeCode                               Bundle 自身升级码（与 MSI UpgradeCode 不同：
-                                                      旧版自包含 MSI 靠内部 MajorUpgrade 被新包覆盖升级）
-      MsiPath                                         瘦身 MSI 的路径
-      DotNetVersion / DotNetMinVersion / DotNetMajorVersion / DotNetUrl / DotNetSha1 / DotNetSize
-      WarUrl / WarSha1 / WarSize
+      ProductVersion / Manufacturer / IconPath   同 Product.wxs
+      BundleUpgradeCode                          Bundle 自身升级码（与 MSI UpgradeCode 不同）
+      MsiPath                                    应用 MSI 的路径
+      PrereqCheckPath                            环境检测器 exe 的路径
+      DotNetMajor / WarMinor                     运行时要求，取自 GUI csproj（不写死）
   -->
   <Bundle Name="松月启动器 (A ComfyUI Launcher for ROCm)"
           Manufacturer="$(var.Manufacturer)"
@@ -45,62 +43,40 @@
                                               SuppressOptionsUI="no" />
     </BootstrapperApplication>
 
-    <!-- 安装目录：应用 MSI 的 INSTALLFOLDER 由这里传入，保持与旧版相同的默认位置 -->
-    <Variable Name="InstallFolder" Value="[ProgramFiles64Folder]SongYueLauncher" />
-
-    <!-- .NET 桌面运行时检测（放宽兼容）：按 major 查宿主机已装的最新桌面运行时版本，
-         只要 >= 最低兼容版本就跳过下载。未安装时变量为空/0，比较不成立 → 正常下载钉住版。 -->
-    <netfx:DotNetCoreSearch Id="DotNetDesktopRuntimeSearch"
-                            RuntimeType="desktop"
-                            Platform="x64"
-                            MajorVersion="$(var.DotNetMajorVersion)"
-                            Variable="DotNetDesktopVersion" />
+    <!-- 安装目录：不在这里覆盖 INSTALLFOLDER。
+         Product.wxs 已把它定义为 ProgramFiles64Folder\SongYueLauncher（MSI 自己解析，
+         永远是真实路径）。曾用 <Variable Name="InstallFolder" Value="[ProgramFiles64Folder]SongYueLauncher" />
+         + <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" /> 传值，实测失败：
+         manifest 里该变量被写成 Type="string"（字面量），Burn 不展开其中的内置变量，
+         MSI 收到字面量 "[ProgramFiles64Folder]SongYueLauncher" 当路径解析 → 错误 1606
+         「无法访问网络位置」。删掉这层多余覆盖即可，MSI 的默认目录本来就更可靠。 -->
 
     <Chain>
-      <!-- 每台机器只装一次（Permanent）：卸载启动器不回收系统级运行时 -->
-      <ExePackage Id="DotNetDesktopRuntime"
-                  DisplayName=".NET Desktop Runtime $(var.DotNetVersion) (x64)"
-                  Description="松月启动器运行所需的 .NET 桌面运行时（首次安装时自动下载）"
-                  PerMachine="yes"
-                  Permanent="yes"
-                  DetectCondition="DotNetDesktopVersion &gt;= &quot;$(var.DotNetMinVersion)&quot;"
-                  InstallArguments="/install /quiet /norestart"
-                  RepairArguments="/repair /quiet /norestart">
-        <!-- v5 远程载荷：下载地址/文件名/哈希/大小全部写在 ExePackagePayload（v3 的 RemotePayload 已并入） -->
-        <ExePackagePayload Name="windowsdesktop-runtime-$(var.DotNetVersion)-win-x64.exe"
-                           DownloadUrl="$(var.DotNetUrl)"
-                           ProductName="Microsoft .NET Desktop Runtime"
-                           Description="Microsoft .NET Desktop Runtime"
-                           Version="$(var.DotNetVersion)"
-                           Hash="$(var.DotNetSha1)"
-                           Size="$(var.DotNetSize)" />
-      </ExePackage>
+      <!--
+        环境检测：必须在应用 MSI 之前，且 Vital="yes" —— 缺失时非 0 退出码会中止整条链，
+        应用本体不会被安装（装上去也启动不了，不如不装）。
 
-      <!-- Windows App Runtime：无可靠检测锚点，始终运行官方安装器（幂等，已装时秒退） -->
-      <ExePackage Id="WindowsAppRuntime"
-                  DisplayName="Windows App Runtime 1.8 (x64)"
-                  Description="松月启动器运行所需的 Windows App SDK 运行时（首次安装时自动下载）"
-                  PerMachine="yes"
+        无 DetectCondition：每次安装都运行。检测通过时它静默秒退，不影响正常安装。
+        Permanent="yes"：卸载启动器时不去「卸载」这个检测器（它本就不安装任何东西）。
+        PerMachine="yes"：与应用 MSI 保持一致的每机安装。若标成 per-user，
+        Burn 会把整个 Bundle 降级为 per-user，导致每机 MSI 的依赖注册被跳过（WIX1140）。
+      -->
+      <ExePackage Id="PrereqCheck"
+                  DisplayName="运行环境检测"
+                  Description="检查 .NET 桌面运行时与 Windows App Runtime，缺失时给出官方下载地址"
+                  SourceFile="$(var.PrereqCheckPath)"
+                  Vital="yes"
                   Permanent="yes"
-                  InstallArguments="/quiet /norestart">
-        <!-- 无 DetectCondition：每次安装都运行（幂等，已装时秒退）。带 RepairArguments 会要求检测条件，故不写 -->
-        <ExePackagePayload Name="windowsappruntimeinstall-x64.exe"
-                           DownloadUrl="$(var.WarUrl)"
-                           ProductName="Windows App Runtime 1.8"
-                           Description="Windows App Runtime 1.8"
-                           Version="1.8"
-                           Hash="$(var.WarSha1)"
-                           Size="$(var.WarSize)" />
-      </ExePackage>
+                  PerMachine="yes"
+                  InstallArguments="--dotnet-major $(var.DotNetMajor) --war-minor $(var.WarMinor)" />
 
-      <!-- 应用本体：内部 MajorUpgrade 会识别并替换旧版自包含 MSI（同 UpgradeCode）；
-           Visible=no 使 ARP（应用和功能）只显示 Bundle 一条 -->
+      <!-- 应用本体：内部 MajorUpgrade 会识别并替换旧版（同 UpgradeCode）；
+           Visible=no 使 ARP（应用和功能）只显示 Bundle 一条。
+           不传 INSTALLFOLDER：MSI 自带默认目录定义，见文件顶部说明。 -->
       <MsiPackage Id="SongYueLauncher"
                   SourceFile="$(var.MsiPath)"
                   Visible="no"
-                  Vital="yes">
-        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
-      </MsiPackage>
+                  Vital="yes" />
     </Chain>
   </Bundle>
 </Wix>

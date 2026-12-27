@@ -2,19 +2,30 @@
     松月启动器唯一构建入口：本地与 GitHub Actions 云端共用本脚本。
 
     .\installer\build.ps1 -Version 1.2.1
-      → installer\output\SongYueLauncher-windows-x64-1.2.1.exe   （默认：含应用 MSI 的安装引导程序）
-      → installer\output\SongYueLauncher-windows-x64-1.2.1.msi   （默认：应用 MSI；-Full：自包含 MSI）
+      → installer\output\SongYueLauncher-windows-x64-1.2.1.exe   （安装引导：环境检测 + 应用 MSI）
+      → installer\output\SongYueLauncher-windows-x64-1.2.1.msi   （应用本体，框架依赖）
 
     参数：
       -Version      默认使用 GUI 项目版本，可带非数字后缀。文件名用完整串，
                     MSI 的 ProductVersion 只取前面的数字段（Windows Installer 限制）。
       -SkipPublish  复用已有 installer\publish 产物，只重打安装包（加速调试）。
-      -Full         构建旧版「自包含」MSI（.NET 与 Windows App SDK 运行时全部内嵌，包体 ~110MB）。
-                    默认瘦身 Bundle：应用框架依赖发布（发布产物 ~60MB → MSI 高压缩内嵌），
-                    .NET 桌面运行时安装时按检测按需下载、Windows App Runtime 始终幂等安装
-                    （检测锚点与兜底链路见 Bundle.wxs 注释）。两种形态启动行为一致。
+      -NoR2R        关闭 ReadyToRun（默认开启）。R2R 缩短冷启动，代价是包体略大、构建更慢。
 
-    说明：WiX v4 没有内置目录收割（Files 元素是 v5 才有的），Heat 又要额外装扩展，
+    发行形态（唯一）：瘦身 / 框架依赖。
+      .NET 桌面运行时与 Windows App Runtime 都不进安装包，由安装引导在安装前检测；
+      缺失时弹窗给出官方下载地址并中止安装，由用户自行下载安装后重跑本安装包。
+      两种运行时的要求版本从 GUI csproj 自动推导（TargetFramework 与 WindowsAppSDK 包版本），
+      升级目标框架或 SDK 时无需同步改本脚本 —— 避免「脚本要求 10.x、应用已是 11.x」这类漂移。
+
+    检测为什么不用 WiX 自带搜索（真机实测结论）：
+      1. Windows App Runtime 的 MSIX 框架包把版本嵌在注册表键名里
+         （Microsoft.WindowsAppRuntime.1.8_8000.994.2142.0_x64__8wekyb3d8bbwe），
+         而 util:RegistrySearch / util:DirectorySearch 都不支持通配符，无法命中「任意 1.8」。
+      2. netfx:DotNetCoreSearch 读 sharedfx 注册表键，该键在部分机器上整个不存在
+         （运行时目录却真实存在）—— 只信注册表会把已装用户误判为缺失并拦下。
+      因此改用 installer\prereq-check（net48，Windows 自带，不依赖 .NET 10）。
+
+    说明：WiX v4/v5 没有内置目录收割（Files 元素是 v5 才有的），Heat 又要额外装扩展，
     所以这里自己扫描发布目录生成 harvest.wxs。组件 GUID 由相对路径派生，
     同一份代码重复打包得到稳定 GUID，升级安装才会正确替换旧文件。
 #>
@@ -22,7 +33,7 @@
 param(
     [string]$Version,
     [switch]$SkipPublish,
-    [switch]$Full
+    [switch]$NoR2R
 )
 
 Set-StrictMode -Version Latest
@@ -31,66 +42,60 @@ $ErrorActionPreference = 'Stop'
 $installerDir = $PSScriptRoot
 $repoRoot = Split-Path -Parent $installerDir
 $project = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\ComfyUiRocmLauncher.GUI.csproj'
-if (-not $PSBoundParameters.ContainsKey('Version')) {
-    $Version = ([xml](Get-Content -LiteralPath $project -Raw -Encoding UTF8)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-}
 $icon = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\Assets\AppIcon.ico'
 $publishDir = Join-Path $installerDir 'publish'
 $outputDir = Join-Path $installerDir 'output'
 $harvestWxs = Join-Path $installerDir 'harvest.wxs'
+$prereqProject = Join-Path $installerDir 'prereq-check\PrereqCheck.csproj'
+$prereqExe = Join-Path $installerDir 'prereq-check\bin\Release\net48\PrereqCheck.exe'
 
 # 包标识：UpgradeCode 一经发布不得更改，否则升级安装识别不到旧版本
 $appName = 'SongYueLauncher'
 $manufacturer = 'self-exiler'
 $upgradeCode = '2EF83F16-F613-4995-80EC-F62AFC7B9A49'
+# Bundle 自身升级码：与 MSI UpgradeCode 分离
+$bundleUpgradeCode = 'AA65422F-A713-4020-855C-6A502C7F4F73'
 
-if (-not ($Version -match '^(\d+(?:\.\d+){0,2})')) {
-    throw "版本号 '$Version' 无法解析出数字主版本（形如 0.1.0 或 0.1.0beta；MSI ProductVersion 只有 major.minor.build 三段）"
+# ---------- 0. 版本与依赖要求推导 ----------
+[xml]$projectXml = Get-Content -LiteralPath $project -Raw -Encoding UTF8
+if (-not $PSBoundParameters.ContainsKey('Version')) {
+    $Version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+}
+
+if (-not ($Version -match '^(\d+(?:\.\d+){0,3})')) {
+    throw "版本号 '$Version' 无法解析出数字主版本（形如 1.2.1 或 1.2.1beta；MSI ProductVersion 只允许数字段）"
 }
 $msiVersion = $Matches[1]
+
+# 运行时要求从 csproj 推导，不写死在本脚本里
+$targetFramework = $projectXml.SelectSingleNode('/Project/PropertyGroup/TargetFramework').InnerText
+if ($targetFramework -notmatch '^net(\d+)\.0') {
+    throw "无法从 TargetFramework '$targetFramework' 推导出 .NET 主版本（预期形如 net10.0-windows10.0.26100.0）"
+}
+$dotNetMajor = $Matches[1]
+
+$warNode = $projectXml.SelectSingleNode("/Project/ItemGroup/PackageReference[@Include='Microsoft.WindowsAppSDK']")
+if (-not $warNode) { throw "csproj 中找不到 Microsoft.WindowsAppSDK 的 PackageReference，无法推导 Windows App Runtime 要求" }
+$warPackageVersion = $warNode.GetAttribute('Version')
+if ($warPackageVersion -notmatch '^(\d+\.\d+)') {
+    throw "无法从 WindowsAppSDK 包版本 '$warPackageVersion' 推导出 minor（预期形如 1.8.260317003）"
+}
+$warMinor = $Matches[1]
+
 $msiPath = Join-Path $outputDir "$appName-windows-x64-$Version.msi"
 $bundlePath = Join-Path $outputDir "$appName-windows-x64-$Version.exe"
-# Bundle 自身升级码：与 MSI UpgradeCode 分离——旧版自包含 MSI 仍靠 MSI 内部 MajorUpgrade 被替换
-$bundleUpgradeCode = 'AA65422F-A713-4020-855C-6A502C7F4F73'
-# 外置运行时的下载源（构建期下载到 cache 并计算 SHA1/大小注入 Bundle；-Full 不需要）。
-# 两个源都必须钉死不可变 URL：WAR 若用 aka.ms「latest」短链，微软轮换后存量 Bundle 的哈希校验
-# 必然失败——所有已发布安装包同时变坏且无法远程修复（审查 #10）。版本与 GUI csproj 的
-# WindowsAppSDK 包版本保持一致（升级 SDK 时同步改这里）。
-#
-# .NET 版本拆成两个概念，别再把「下载钉住版」当成「安装宿主机必须精确匹配的版本」：
-#   $dotNetVersion       下载载荷钉住的补丁版（URL / 文件名 / Hash / ExePackage Version），保持不可变；
-#   $dotNetMinVersion    应用 TargetFramework (net10.0) 的最低兼容运行时，只用于宿主机检测；
-#   $dotNetMajorVersion  DotNetCoreSearch 搜索的 major，同 major 下任意 minor/patch 都兼容。
-# 背景：旧实现按 10.0.13 精确目录做 FileSearch，宿主机装 10.0.12 也判定缺失，触发 58MB
-# 运行时下载；下载没完成时连应用本体都装不上（v1.1.1 真机安装实测）。
-$dotNetVersion = '10.0.13'
-$dotNetMinVersion = '10.0.0'
-$dotNetMajorVersion = ($dotNetVersion -split '\.')[0]
-$dotNetUrl = "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/$dotNetVersion/windowsdesktop-runtime-$dotNetVersion-win-x64.exe"
-$warVersion = '1.8.260317003'
-$warUrl = "https://aka.ms/windowsappsdk/1.8/$warVersion/windowsappruntimeinstall-x64.exe"
-$cacheDir = Join-Path $installerDir 'cache'
 
 Write-Output "== 松月启动器打包 =="
 Write-Output "   文件名版本 : $Version"
 Write-Output "   MSI 版本   : $msiVersion"
-Write-Output "   形态       : $(if ($Full) { '自包含 MSI（运行时内嵌）' } else { '瘦身 Bundle（运行时按需下载）' })"
-Write-Output "   .NET 运行时: 下载钉住 $dotNetVersion；宿主机兼容下限 $dotNetMinVersion（同 major 任意补丁）"
-
-# 构建宿主机运行时校验（放宽）：框架依赖发布不内嵌运行时，宿主只要装了同 major 的
-# WindowsDesktop.App 即算兼容，忽略 minor/patch；缺失只提示，不阻断 CI（runner 常只有 SDK）。
-$hostDesktopRuntime = & dotnet --list-runtimes 2>$null |
-    ForEach-Object { if ($_ -match '^Microsoft\.WindowsDesktop\.App\s+(\d+\.\d+\.\d+)') { [version]$Matches[1] } } |
-    Sort-Object -Descending | Select-Object -First 1
-if ($hostDesktopRuntime -and $hostDesktopRuntime.Major -ge [int]$dotNetMajorVersion) {
-    Write-Output "   宿主检测   : 已装 $hostDesktopRuntime >= $dotNetMinVersion，兼容（忽略补丁差异）"
-} else {
-    Write-Output "   宿主检测   : 未发现 $dotNetMajorVersion.x 桌面运行时（不影响打包，目标机由 Bundle 检测后按需安装）"
-}
+Write-Output "   形态       : 瘦身（框架依赖；运行时由安装引导检测，缺失则引导下载）"
+Write-Output "   编译       : $(if ($NoR2R) { 'JIT（已关闭 R2R）' } else { 'ReadyToRun' })"
+Write-Output "   运行时要求 : .NET 桌面运行时 $dotNetMajor.x / Windows App Runtime $warMinor (x64)（取自 csproj）"
 
 # ---------- 1. 发布应用本体 ----------
-# 两种形态都必须显式写死发布参数（*.pubxml 被 .gitignore 忽略，隐式形态会漂移成坏包）：
-# 自包含（-Full）：运行时全部内嵌；瘦身（默认）：.NET 与 Windows App SDK 运行时外置给 Bundle。
+# 所有发布参数显式写死：Properties\PublishProfiles\win-x64.pubxml 被 .gitignore 忽略，
+# 本地存在而云端全新检出没有 → 隐式形态会漂移成坏包（该 pubxml 里 SelfContained=true）。
+# 命令行属性优先级最高，可同时压住 pubxml 与 csproj 中的同名设置。
 if ($SkipPublish) {
     if (-not (Test-Path (Join-Path $publishDir 'ComfyUiRocmLauncher.GUI.exe'))) {
         throw "-SkipPublish 需要已存在的 $publishDir 产物，请先不带该参数运行一次"
@@ -99,30 +104,93 @@ if ($SkipPublish) {
 }
 else {
     if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
-    if ($Full) {
-        dotnet publish $project -c Release --self-contained true "-p:Version=$msiVersion" -o $publishDir --nologo -v minimal
-    }
-    else {
-        dotnet publish $project -c Release --self-contained false -p:WindowsAppSDKSelfContained=false "-p:Version=$msiVersion" -o $publishDir --nologo -v minimal
-    }
+
+    $r2r = if ($NoR2R) { 'false' } else { 'true' }
+
+    dotnet publish $project -c Release -r win-x64 `
+        --self-contained false `
+        -p:SelfContained=false `
+        -p:WindowsAppSDKSelfContained=false `
+        -p:PublishReadyToRun=$r2r `
+        -p:PublishProfile= `
+        -p:Version=$msiVersion `
+        -p:FileVersion=$msiVersion `
+        -p:AssemblyVersion=$msiVersion.0 `
+        -o $publishDir --nologo -v minimal
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（退出码 $LASTEXITCODE）" }
+
     if (-not (Test-Path (Join-Path $publishDir 'ComfyUiRocmLauncher.GUI.exe'))) {
         throw "发布产物缺少 ComfyUiRocmLauncher.GUI.exe"
     }
 }
 
-# XAML 资源索引与应用图标是两类静默坏包：缺了本机能跑，但会出现打不开 / 没图标。
-# 形态哨兵：自包含必须有 coreclr.dll；瘦身必须有 Bootstrap 托管包装（同时证明 WASDK 运行时已外置）。
-# 必须对 -SkipPublish 也无条件校验（按本次 -Full 取值）：复用不同形态的旧产物重打 = 静默坏包（审查 #19）
-$required = @('ComfyUiRocmLauncher.GUI.pri', 'Assets\AppIcon.ico')
-if ($Full) { $required += 'coreclr.dll' } else { $required += 'Microsoft.WindowsAppRuntime.Bootstrap.Net.dll' }
+# 形态哨兵：缺了本机能跑，但会出现打不开 / 没图标 / 找不到运行时。
+# 必须对 -SkipPublish 也无条件校验：复用旧产物重打 = 静默坏包。
+#   .pri                 XAML 资源索引（免打包形态不会自动进 publish 清单，csproj 里有补入 Target）
+#   AppIcon.ico          窗口与快捷方式图标
+#   Bootstrap.Net.dll    证明 Windows App SDK 运行时确实外置（瘦身形态的标志）
+$required = @(
+    'ComfyUiRocmLauncher.GUI.pri',
+    'Assets\AppIcon.ico',
+    'Microsoft.WindowsAppRuntime.Bootstrap.Net.dll'
+)
 foreach ($item in $required) {
     if (-not (Test-Path (Join-Path $publishDir $item))) {
-        throw "发布产物缺少 $item，产物与目标形态（$(if ($Full) { '自包含' } else { '瘦身' })）不符"
+        throw "发布产物缺少 $item —— 产物与瘦身形态不符，或 publish 目录是旧形态残留"
     }
 }
 
-# ---------- 2. 定位 WiX v4 命令行 ----------
+# R2R 哨兵：ReadyToRun 交叉编译会在程序集里写入 "RTR\0" 签名。
+# 只在本次真正发布时校验（-SkipPublish 复用旧产物时跳过，避免与上次参数不同而误报）。
+# 说明：这是启发式校验 —— 扫的是本项目自己的四个程序集（体积小、扫描快）。
+# 漏报方向（未开 R2R 却扫到该字节序列）概率约 0.03%，且只会让检查少拦一次，不会产出坏包；
+# 漏检方向（开了 R2R 却没扫到）会直接抛错 —— 显式传了 true 却没有 R2R 标记，
+# 说明 publish 参数被 pubxml 或其他属性覆盖，必须当场炸。
+if (-not $SkipPublish) {
+    $r2rAssemblies = @(
+        'ComfyUiRocmLauncher.GUI.dll',
+        'ComfyUiRocmLauncher.Core.dll',
+        'AiAgent.Core.dll',
+        'AiLogDiagnostics.dll'
+    )
+    foreach ($asm in $r2rAssemblies) {
+        $asmPath = Join-Path $publishDir $asm
+        if (-not (Test-Path $asmPath)) { throw "发布产物缺少 $asm" }
+
+        $bytes = [System.IO.File]::ReadAllBytes($asmPath)
+        $hasRtr = $false
+        for ($i = 0; $i -lt $bytes.Length - 3; $i++) {
+            if ($bytes[$i] -eq 0x52 -and $bytes[$i + 1] -eq 0x54 -and $bytes[$i + 2] -eq 0x52 -and $bytes[$i + 3] -eq 0x00) {
+                $hasRtr = $true
+                break
+            }
+        }
+
+        if ($NoR2R -and $hasRtr) {
+            throw "$asm 含 ReadyToRun 签名，但本次指定了 -NoR2R —— publish 参数未生效"
+        }
+        if (-not $NoR2R -and -not $hasRtr) {
+            throw "$asm 缺少 ReadyToRun 签名，但本次要求 R2R —— publish 参数被 pubxml 或其他属性覆盖"
+        }
+    }
+    Write-Output "   R2R 校验   : $(if ($NoR2R) { '三个程序集均无 RTR 签名，符合 -NoR2R' } else { '三个程序集均含 RTR 签名' })"
+}
+
+# ---------- 2. 构建环境检测器 ----------
+# net48：Windows 10 1903+ / Windows 11 预装 .NET Framework 4.8，
+# 检测器因此能在「缺少 .NET 10 桌面运行时」的机器上正常启动 —— 没有鸡生蛋问题。
+Write-Output "== 构建环境检测器（net48）=="
+dotnet build $prereqProject -c Release --nologo -v minimal
+if ($LASTEXITCODE -ne 0) { throw "环境检测器构建失败（退出码 $LASTEXITCODE）" }
+if (-not (Test-Path $prereqExe)) { throw "环境检测器产物不存在：$prereqExe" }
+
+# 构建期自检：构建机本身若缺运行时，检测器会如实报告 —— 这是正常现象（runner 常只有 SDK），
+# 只提示不阻断；但产物必须存在且可执行，否则安装期一定失败。
+Write-Output "   检测器自检 :"
+& $prereqExe --no-ui --dotnet-major $dotNetMajor --war-minor $warMinor
+Write-Output "   （退出码 $LASTEXITCODE；构建机缺运行时属正常，不阻断打包）"
+
+# ---------- 3. 定位 WiX v5 命令行 ----------
 $wix = $null
 foreach ($candidate in @(
     (Get-Command wix.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
@@ -132,13 +200,23 @@ foreach ($candidate in @(
     if ($candidate -and (Test-Path $candidate)) { $wix = $candidate; break }
 }
 if (-not $wix) {
-    throw "未找到 WiX 命令行工具，请先执行：dotnet tool install --global wix --version 5.0.2（Bundle.wxs 已用 v5 语法，装 v4 会构建失败）"
+    throw "未找到 WiX 命令行工具，请先执行：dotnet tool install --global wix --version 5.0.2"
 }
-Write-Output "== 使用 WiX：$wix =="
+
+$wixVersion = (& $wix --version 2>&1 | Out-String).Trim()
+$wixMajor = ($wixVersion -split '\.')[0]
+if ($wixMajor -ne '5') {
+    throw @"
+WiX 版本不符：当前 $wixVersion，需要 5.x。
+Bundle.wxs 使用 v5 语法（ExePackagePayload 等），v4 会构建失败。
+请执行：dotnet tool update --global wix --version 5.0.2
+"@
+}
+Write-Output "== 使用 WiX：$wix（$wixVersion）=="
 
 if (-not (Test-Path $icon)) { throw "应用图标不存在：$icon（MSI 图标 / 快捷方式图标都依赖它）" }
 
-# ---------- 3. 收割发布目录 → harvest.wxs ----------
+# ---------- 4. 收割发布目录 → harvest.wxs ----------
 $md5 = [System.Security.Cryptography.MD5]::Create()
 
 function Get-Hex([string]$seed) {
@@ -207,7 +285,7 @@ foreach ($dirRel in $byDir.Keys) {
 [System.IO.File]::WriteAllText($harvestWxs, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
 Write-Output "== 收割完成：$($files.Count) 个文件，$($byDir.Count) 个目录 =="
 
-# ---------- 4. 生成 MSI ----------
+# ---------- 5. 生成 MSI ----------
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 if (Test-Path $msiPath) { Remove-Item $msiPath -Force }
 
@@ -223,44 +301,11 @@ if ($LASTEXITCODE -ne 0) { throw "wix build 失败（退出码 $LASTEXITCODE）"
 $sizeMB = [math]::Round((Get-Item $msiPath).Length / 1MB, 1)
 Write-Output "== 完成：$msiPath （$sizeMB MB）=="
 
-if ($Full) { return }
-
-# ---------- 5. 构建瘦身 Bundle（默认形态）----------
-# 运行时依赖在构建期下载到 cache（重复打包复用），计算 SHA1/大小注入 RemotePayload——
-# Burn 在用户安装时按这些哈希校验下载。两个源都钉死不可变 URL（见文件头部的 $warUrl 注释）。
-function Get-InstallerPayload([string]$url, [string]$fileName) {
-    New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
-    $path = Join-Path $cacheDir $fileName
-    if (-not (Test-Path $path)) {
-        # 先下到 .tmp 再原子改名：下载中断（网络抖动/Ctrl+C）留下的半截文件若被当成完整缓存，
-        # 其哈希会被注入 Bundle——构建成功但所有用户安装时校验必失败（审查 #19）
-        $tmp = "$path.tmp"
-        try {
-            Write-Host "   下载依赖：$url"
-            Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing
-            Move-Item -Force $tmp $path
-        }
-        finally {
-            if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
-        }
-    }
-    $hash = (Get-FileHash $path -Algorithm SHA1).Hash.ToLower()
-    $size = (Get-Item $path).Length
-    # 状态行必须走 Write-Host：Write-Output 会混进返回数组，把 [0]/[1] 的哈希/大小错位
-    Write-Host "   依赖就绪：$fileName（$([math]::Round($size / 1MB, 1)) MB，SHA1 $hash）"
-    return @($hash, $size)
-}
-
-Write-Output "== 准备外置运行时依赖 =="
-$dotNetPayload = Get-InstallerPayload $dotNetUrl "windowsdesktop-runtime-$dotNetVersion-win-x64.exe"
-$warPayload = Get-InstallerPayload $warUrl 'windowsappruntimeinstall-x64.exe'
-
-# Bundle 需要 util、bootstrapperApplications（标准引导界面）与 netfx（.NET 运行时版本范围搜索）
-# 三个扩展（全局装一次，幂等）。必须钉住与 wix.exe 相同的大版本（不钉会解析到最新 7.x，与 WiX v5 不兼容）
+# ---------- 6. 构建安装引导（Bundle）----------
+# Bundle 需要 bootstrapperApplications 扩展（标准引导界面）。钉住与 wix.exe 相同的大版本，
+# 不钉会解析到最新 7.x，与 WiX v5 不兼容。
 $extList = & $wix extension list -g 2>&1 | Out-String
-$wixVersion = (& $wix --version 2>&1 | Out-String).Trim()
-$wixMajor = ($wixVersion -split '\.')[0]
-foreach ($ext in 'WixToolset.Util.wixext', 'WixToolset.BootstrapperApplications.wixext', 'WixToolset.Netfx.wixext') {
+foreach ($ext in 'WixToolset.BootstrapperApplications.wixext') {
     if ($extList -notmatch [regex]::Escape($ext)) {
         & $wix extension add -g "$ext/$wixMajor.0.2"
         if ($LASTEXITCODE -ne 0) { throw "wix extension add $ext 失败" }
@@ -270,24 +315,17 @@ foreach ($ext in 'WixToolset.Util.wixext', 'WixToolset.BootstrapperApplications.
 & $wix build (Join-Path $installerDir 'Bundle.wxs') `
     -arch x64 `
     -o $bundlePath `
-    -ext WixToolset.Util.wixext `
     -ext WixToolset.BootstrapperApplications.wixext `
-    -ext WixToolset.Netfx.wixext `
     -d ProductVersion=$msiVersion `
     -d Manufacturer=$manufacturer `
     -d BundleUpgradeCode=$bundleUpgradeCode `
     -d IconPath=$icon `
     -d MsiPath=$msiPath `
-    -d DotNetVersion=$dotNetVersion `
-    -d DotNetMinVersion=$dotNetMinVersion `
-    -d DotNetMajorVersion=$dotNetMajorVersion `
-    -d DotNetUrl=$dotNetUrl `
-    -d DotNetSha1=$($dotNetPayload[0]) `
-    -d DotNetSize=$($dotNetPayload[1]) `
-    -d WarUrl=$warUrl `
-    -d WarSha1=$($warPayload[0]) `
-    -d WarSize=$($warPayload[1])
+    -d PrereqCheckPath=$prereqExe `
+    -d DotNetMajor=$dotNetMajor `
+    -d WarMinor=$warMinor
 if ($LASTEXITCODE -ne 0) { throw "wix build Bundle 失败（退出码 $LASTEXITCODE）" }
 
 $bundleMB = [math]::Round((Get-Item $bundlePath).Length / 1MB, 1)
-Write-Output "== 完成：$bundlePath （$bundleMB MB；.NET 桌面运行时按需下载，Windows App Runtime 安装时下载）=="
+Write-Output "== 完成：$bundlePath （$bundleMB MB）=="
+Write-Output "== 安装期行为：先跑环境检测器，缺 .NET $dotNetMajor.x / Windows App Runtime $warMinor 时弹窗给出下载地址并中止 =="

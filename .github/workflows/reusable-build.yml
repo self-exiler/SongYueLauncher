@@ -1,0 +1,173 @@
+# 可复用构建发布工作流 —— 唯一的工作流定义
+#
+# 放置位置：.github/workflows/reusable-build.yml
+# 不要直接在此文件里写 on: push / on: tags —— 触发器在 release.yml 里编排。
+#
+# 设计要点：
+#   1. 构建 job 只 upload-artifact，不认识 Release；只有 publish job 碰 Release。
+#   2. 所有编译逻辑在 installer/build.ps1 里，这里只装环境 + 调脚本。
+#   3. 版本号由调用方传入（prepare 阶段算好），本文件不推导版本号。
+#
+# 本项目只有 Windows x64 一种产物，因此不设 matrix —— 单平台矩阵只是多写一层 YAML，
+# 没有换平台换工具链的收益。
+
+name: Reusable Build & Publish
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: 本次构建标识（Release / Nightly / DryRun），用于 artifact 命名与 Release 标题
+        required: true
+        type: string
+      version:
+        description: 版本号。正式版 MAJOR.MINOR.PATCH；nightly 用 MAJOR.MINOR.PATCH.RUN_NUMBER
+        required: true
+        type: string
+      build_args:
+        description: 透传给 build.ps1 的额外参数，如 "-NoR2R"
+        required: false
+        type: string
+        default: ''
+      publish:
+        description: 是否创建 GitHub Release（false 时只上传 Actions artifact）
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: publish 时标记为预发布
+        required: false
+        type: boolean
+        default: false
+      rolling_tag:
+        description: 非空则先删除该 tag 的旧 Release 和 tag，再重建（nightly 用，如 "nightly"）
+        required: false
+        type: string
+        default: ''
+
+# 注意：可复用工作流的 permissions 不能超过调用者。
+# 调用方顶层也必须写 permissions: contents: write，否则整个调用失败。
+permissions:
+  contents: write
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # 构建：只产出 artifact，不碰 Release
+  # ─────────────────────────────────────────────────────────────
+  build-windows:
+    name: 构建 windows-x64
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          # 钉大版本不钉 patch：拿安全补丁，但不会被 11.0 突然打断构建
+          dotnet-version: '10.0.x'
+
+      - name: 安装 WiX v5 命令行（钉版本；Bundle 需要的扩展由 build.ps1 自动补装）
+        run: dotnet tool install --global wix --version 5.0.2
+
+      # 排除 FindPythonProcesses_ReturnsLiveProcessesAndKillActuallyKills：该回归需真实枚举进程并读
+      # MainModule.FileName，GitHub runner 的临时目录/会话权限差异会让枚举恒为空（v1.1.0 曾通过，
+      # 2026-11-08 runner 镜像变化后稳定失败）。本地与真机仍完整运行；
+      # runner 恢复 MainModule 可读性后移除 --filter 即可恢复 CI 覆盖。
+      - name: 运行单元测试（Core + AiAgent.Core + AiLogDiagnostics）
+        shell: pwsh
+        run: >
+          dotnet test ComfyUiRocmLauncher.sln -c Release --nologo
+          --filter "FullyQualifiedName!~FindPythonProcesses_ReturnsLiveProcessesAndKillActuallyKills"
+
+      # 构建命令只在 build.ps1 里；这里不复述 dotnet publish / wix build。
+      - name: 构建安装包
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
+          BUILD_ARGS: ${{ inputs.build_args }}
+        run: ./installer/build.ps1 -Version $env:BUILD_VERSION $env:BUILD_ARGS
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.name }}-windows-x64
+          path: |
+            installer/output/*.exe
+            installer/output/*.msi
+          if-no-files-found: error   # 产物名拼错时这里立刻失败，是本技能的主要防线
+
+  # ─────────────────────────────────────────────────────────────
+  # 唯一的发布方：汇聚产物后再发 Release
+  # 绝不在构建 job 里直接 action-gh-release（多 job 并发建 Release 会互相打起来）
+  # ─────────────────────────────────────────────────────────────
+  publish:
+    name: 汇总并发布
+    needs: [build-windows]
+    if: inputs.publish && !cancelled() && !failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 汇聚产物
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.name }}-*
+          path: dist
+          merge-multiple: true   # 关键：拉平到 dist/，否则文件落在 dist/<artifact名>/ 下，dist/* 匹配不到
+
+      - name: 列出待发布文件
+        run: ls -lh dist
+
+      - name: 删除旧 rolling Release 与 tag
+        if: inputs.rolling_tag != ''
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const tag = '${{ inputs.rolling_tag }}';
+            const { owner, repo } = context.repo;
+
+            // Release 必须先删，否则 tag 删除后会留下悬空引用
+            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            for (const r of releases.filter(x => x.tag_name === tag)) {
+              core.info(`删除 Release ${r.id} (${r.name || r.tag_name})`);
+              await github.rest.repos.deleteRelease({ owner, repo, release_id: r.id });
+            }
+
+            // tag 不存在时 GitHub 返回 422（首次运行的必经路径），必须显式吞掉
+            try {
+              await github.rest.git.deleteRef({ owner, repo, ref: `tags/${tag}` });
+              core.info(`已删除 tag ${tag}`);
+            } catch (e) {
+              if (e.status === 422) core.info(`tag ${tag} 不存在，跳过`);
+              else throw e;
+            }
+
+      # 正式发布：用 GitHub 自动分类的 notes，可拿到文本再拼装（比 generate_release_notes: true 灵活）
+      - name: 生成 Release notes
+        if: inputs.rolling_tag == ''
+        id: notes
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data } = await github.rest.repos.generateReleaseNotes({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: context.ref.replace('refs/tags/', ''),
+            });
+            return data.body;
+          result-encoding: string
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.rolling_tag != '' && inputs.rolling_tag || github.ref_name }}
+          name: ${{ inputs.name }} · ${{ inputs.version }}
+          prerelease: ${{ inputs.prerelease }}
+          body: |
+            <!-- 人工说明放在自动 notes 之前，用户第一眼看到的是它 -->
+            **前置环境**：本安装包为瘦身版，不内嵌运行时。安装时会自动检测
+            .NET 桌面运行时与 Windows App Runtime，缺失时弹窗给出官方下载地址，
+            按提示安装后重跑本安装包即可。
+
+            ${{ steps.notes.outputs.result }}
+          files: dist/*
+          fail_on_unmatched_files: true   # 产物缺失必须当场炸，不能静默出空 Release

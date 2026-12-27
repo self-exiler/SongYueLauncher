@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    安装前置环境检测器。
+
+    为什么目标框架是 net48 而不是 net10.0：
+    它的职责就是「在缺少 .NET 桌面运行时的机器上判断是否缺少 .NET 桌面运行时」。
+    若编译成 net10.0 框架依赖，检测器自己会因为缺运行时而无法启动 —— 鸡生蛋问题。
+    .NET Framework 4.8 随 Windows 10 1903+ / Windows 11 预装，无需任何前置安装。
+
+    为什么不用 WiX 自带的搜索元素（netfx:DotNetCoreSearch / util:RegistrySearch）：
+    Windows App Runtime 的 MSIX 框架包把版本号嵌在注册表键名里
+    （Microsoft.WindowsAppRuntime.1.8_8000.994.2142.0_x64__8wekyb3d8bbwe），
+    而 Burn 的 RegistrySearch / DirectorySearch 都不支持通配键名，无法命中。
+    详见 Program.cs 顶部的锚点说明。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>PrereqCheck</AssemblyName>
+    <RootNamespace>PrereqCheck</RootNamespace>
+    <!-- 无控制台窗口：检测通过时静默退出，缺失时才弹窗引导 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Product>松月启动器</Product>
+    <AssemblyTitle>松月启动器环境检测</AssemblyTitle>
+    <Company>self-exiler</Company>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 构建机（尤其 CI runner）可能没装 net48 targeting pack，用官方引用程序集包兜底 -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

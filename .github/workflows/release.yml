@@ -1,81 +1,137 @@
-# 松月启动器发布管线：推 v* 标签 → 云端编译 MSI → 自动建 Release 附产物
-# 手动 workflow_dispatch → 仅编译 + 上传 Actions 产物，不建 Release（用于验证管线/临时出包）
-# 构建唯一入口是 installer/build.ps1，本地与云端同源，不在工作流里复述构建步骤。
+# 发布触发器 —— 只做编排，不含任何构建或发布逻辑
+#
+# 放置位置：.github/workflows/release.yml
+#
+# 三个入口共用一个构建定义（reusable-build.yml），靠 if + with 区分：
+#   推 v* tag        → Release      正式发布
+#   手动 dispatch    → DryRun       只出 Actions 产物，验证管线（不建 Release）
+#   手动 + nightly   → Nightly      滚动预发布（替换 nightly tag 上的旧 Release）
+#
+# 顶层 permissions 必须写：可复用工作流声明的 permissions 不能超过调用者。
+# 本项目无签名密钥，故不声明 secrets、不需要 secrets: inherit。
+
 name: Release
 
 on:
   push:
     tags:
       - 'v*'
+    # 想让分支 push 也自动出 nightly，取消下面这行的注释即可（只改这一处，
+    # nightly job 的 if 已经同时覆盖 dispatch 与 push 两种来源）。
+    # 注意：不要新增第二个 push: 键 —— 重复键会让 tags 过滤被静默覆盖。
+    # branches: [main]
   workflow_dispatch:
     inputs:
       version:
-        description: '产物版本号（如 1.2.1，不带 v 前缀）'
-        required: true
-        default: '1.2.1'
+        description: '版本号，不带 v 前缀（如 1.2.1）。留空则取源码当前版本'
+        required: false
+        type: string
+      nightly:
+        description: '构建 nightly 滚动预发布（会替换 nightly tag 上的旧 Release）'
+        required: false
+        type: boolean
+        default: false
+      build_args:
+        description: '透传给 build.ps1 的额外参数，如 -NoR2R'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
 
+# 发布流程不能取消：中断正在上传附件的 Release 会留下损坏的 Release
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build:
-    name: 编译松月启动器 MSI
-    runs-on: windows-latest
+  # 版本号在这里算一次，往下传给所有构建 job。
+  # 不要在各个构建 job 里各自从 github.ref 推导 —— 一改规则就会各处不一致。
+  prepare:
+    name: 准备版本号
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
-      - name: 检出代码
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: 安装 .NET SDK
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: 安装 WiX v5 命令行（Bundle 需要的 util/bootstrapperApplications 扩展由 build.ps1 自动补装）
-        shell: pwsh
-        run: dotnet tool install --global wix --version 5.0.2
-
-      # 版本号一律经 env 传给脚本：tag 名允许单引号/$/;等字符，直接内插进 run: 块构成脚本注入
-      # （该 job 持 contents:write 令牌，审查 #11）
-      - name: 确定版本号（tag 优先去 v 前缀，手动触发用输入值）
+      # 版本号一律经 env 传入：tag 名允许单引号/$/;等字符，直接内插进 run: 块构成脚本注入
+      # （该 job 持 contents:write 令牌）。
+      - name: 计算版本号
         id: ver
         shell: pwsh
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          NIGHTLY: ${{ inputs.nightly }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
-          $v = $env:INPUT_VERSION
-          if (-not $v) { $v = ($env:GITHUB_REF_NAME -replace '^v', '') }
+          if ($env:NIGHTLY -eq 'true') {
+            # nightly 必须四段：MAJOR.MINOR.PATCH.RUN_NUMBER
+            # 基数取源码里的版本（当前开发中的下一个版本），保证 1.2.1.37 > 1.2.1。
+            # 版本号相同会导致 MSI 拒绝安装或并排双装 —— 见技能 references/versioning.md
+            $base = (./installer/bump.ps1 -PrintVersion).Trim()
+            $v = "$base.$env:GITHUB_RUN_NUMBER"
+          } elseif ($env:INPUT_VERSION) {
+            $v = $env:INPUT_VERSION -replace '^v', ''
+          } elseif ($env:REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            # 手动 dispatch 且未给版本：用源码当前版本，便于验证管线
+            $v = (./installer/bump.ps1 -PrintVersion).Trim()
+          }
+
+          if ($v -notmatch '^\d+(\.\d+){1,3}(-[0-9A-Za-z.]+)?$') {
+            throw "版本号格式非法：'$v'（应为 1.2.1 / 1.2.1-rc.1 / 1.2.1.37）"
+          }
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Output "版本号：$v"
 
-      # 排除 FindPythonProcesses_ReturnsLiveProcessesAndKillActuallyKills：该回归需真实枚举进程并读
-      # MainModule.FileName，GitHub runner 的临时目录/会话权限差异会让枚举恒为空（v1.1.0 曾通过，
-      # 2026-11-08 runner 镜像变化后稳定失败）。本地与真机仍完整运行；runner 恢复 MainModule
-      # 可读性后移除下面的 --filter 即可恢复 CI 覆盖。
-      - name: 运行单元测试（Core + AiDiagnostics）
-        shell: pwsh
-        run: dotnet test ComfyUiRocmLauncher.sln -c Release --nologo --filter "FullyQualifiedName!~FindPythonProcesses_ReturnsLiveProcessesAndKillActuallyKills"
-
-      - name: 构建（默认瘦身 Bundle + 内嵌 MSI；加 -Full 出旧版自包含 MSI）
-        shell: pwsh
-        env:
-          BUILD_VERSION: ${{ steps.ver.outputs.version }}
-        run: ./installer/build.ps1 -Version $env:BUILD_VERSION
-
-      - name: 上传构建产物（Actions 页面可下载）
-        uses: actions/upload-artifact@v7
-        with:
-          name: SongYueLauncher-windows-x64-${{ steps.ver.outputs.version }}
-          path: |
-            installer/output/*.exe
-            installer/output/*.msi
-          if-no-files-found: error
-
-      - name: 创建 GitHub Release 并附安装包
+      # 拦住最常见的漂移方式：直接 git tag v1.2.2 推上去，忘了改源码版本字段。
+      # 后果是包自称 1.2.1、文件名 1.2.2、MSI ProductVersion 还是 1.2.1
+      #   → 用户装了新版但系统认为没升级，下次永远升不上去。
+      - name: 校验 tag 与源码版本一致
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            installer/output/*.exe
-            installer/output/*.msi
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+        shell: pwsh
+        run: ./installer/bump.ps1 -Verify $env:GITHUB_REF_NAME
+
+  # 入口一：正式发布
+  release:
+    name: Release
+    needs: prepare
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      name: Release
+      version: ${{ needs.prepare.outputs.version }}
+      build_args: ${{ inputs.build_args }}
+      publish: true
+      prerelease: false
+
+  # 入口二：手动验证管线，只出 Actions 产物，不建 Release
+  dry-run:
+    name: DryRun
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && !inputs.nightly
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      name: DryRun
+      version: ${{ needs.prepare.outputs.version }}
+      build_args: ${{ inputs.build_args }}
+      publish: false
+
+  # 入口三：nightly 滚动预发布（手动，或分支 push —— 取决于上面 branches 是否启用）
+  nightly:
+    name: Nightly
+    needs: prepare
+    if: |
+      (github.event_name == 'workflow_dispatch' && inputs.nightly) ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      name: Nightly
+      version: ${{ needs.prepare.outputs.version }}
+      build_args: ${{ inputs.build_args }}
+      publish: true
+      prerelease: true
+      rolling_tag: nightly

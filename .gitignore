@@ -62,5 +62,14 @@ Generated\ Files/
 installer/publish/
 installer/output/
 installer/harvest.wxs
-# 瘦身 Bundle 构建期下载的运行时缓存（约 160MB，build.ps1 下载复用）
+# 环境检测器的构建产物（net48，build.ps1 每次重新构建）
+installer/prereq-check/bin/
+installer/prereq-check/obj/
+# 旧版构建脚本下载的运行时缓存（102MB）。新方案不再下载运行时，目录可安全删除；
+# 保留忽略规则以免残留目录污染 git status。
 installer/cache/
+# 演示视频与演示文稿素材（体积大，本地产物不入库）
+docs/demo/
+# WinUI XAML 编译器生成的中间清单（含本机绝对路径）
+src/ComfyUiRocmLauncher.GUI/p1-in.json
+src/ComfyUiRocmLauncher.GUI/p2-in.json
