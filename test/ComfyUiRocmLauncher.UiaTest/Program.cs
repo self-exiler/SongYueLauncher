@@ -281,6 +281,7 @@ public static class Program
             {
                 // 上一步末尾已关闭窗口，这里启动新的隔离实例
                 (proc, win) = driver.LaunchIsolated(exePath, dataDir);
+                _currentWindow = win; _currentArtifactsDir = artifactsDir;
                 driver.NavigateToPage(win!, "扩展功能", "提示词编写");
                 driver.Assert(driver.WaitFor(() => driver.HasElementNamed(win!, "碎片化输入（口语、不成体系均可）") ||
                     driver.HasElementNamed(win!, "Fragmented Input (casual or unstructured is fine)"),
@@ -292,15 +293,16 @@ public static class Program
                 driver.Assert(dirBox is not null && fragBox is not null,
                     "Skill 目录 / 碎片化输入控件缺失");
 
-                // 默认文字模式：图片面板隐藏（Collapsed 时不在 UIA 树中或宽度为 0）；切换图像反推后出现选择图片按钮
-                var pickImageBefore = driver.FindButton(win!, "选择图片");
-                driver.Assert(pickImageBefore is null || pickImageBefore.Current.BoundingRectangle.Width == 0,
-                    "文字模式下「选择图片」按钮不应可见");
+                // 文字模式下选择图片按钮在 UIA 树中不可见；切到图像反推后可通过滚动在 UIA 树中找到
+                driver.Assert(driver.FindButtonInView(win!, "选择图片") is null, "文字模式下「选择图片」按钮不应出现");
+                ScrollAllViewersTop(win!, driver);
                 driver.SelectRadioByName(win!, "图像反推");
                 Thread.Sleep(600);
-                var pickImageAfter = driver.FindButton(win!, "选择图片");
-                driver.Assert(pickImageAfter is not null && pickImageAfter.Current.BoundingRectangle.Width > 0,
-                    "切换图像反推后「选择图片」按钮仍不可见");
+                var readCombo = driver.FindInViewById(win!, "ReadSkillCombo");
+                driver.Assert(readCombo is not null && readCombo.Current.IsEnabled, "切换图像反推后读图 Skill 下拉未启用");
+                var pickImageAfter = driver.FindButtonInView(win!, "选择图片");
+                driver.Assert(pickImageAfter is not null, "切换图像反推后未找到「选择图片」按钮");
+                ScrollAllViewersTop(win!, driver);
 
                 // 外部 Skill 清单目录导入并落盘
                 var skillDir = Path.Combine(tempRoot, "external-skills");
@@ -348,28 +350,34 @@ public static class Program
             Step("设置页提供 LLM API 配置卡，且提示词页离开再回来后仍可交互", () =>
             {
                 driver.OpenSettingsPage(win!, "LLM API 设置");
-                driver.Assert(driver.FindByAutomationId(win!, "AiBaseUrlBox") is not null &&
-                              driver.FindByAutomationId(win!, "SaveAiApiButton") is not null &&
-                              driver.FindByAutomationId(win!, "TestAiApiButton") is not null,
+                driver.Assert(driver.FindInViewById(win!, "AiBaseUrlBox") is not null &&
+                              driver.FindInViewById(win!, "SaveAiApiButton") is not null &&
+                              driver.FindInViewById(win!, "TestAiApiButton") is not null,
                     "设置页缺少 BaseUrl / 保存 / 测试连接控件");
 
                 string BaseUrl() => ReadJsonConfig(dataDir).GetProperty("AiApi").GetProperty("BaseUrl").GetString() ?? string.Empty;
                 void SetBox(string id, string value)
                 {
-                    var box = driver.FindByAutomationId(win!, id)!;
+                    var box = driver.FindInViewById(win!, id)!;
                     var target = box.GetCurrentPattern(ValuePattern.Pattern) is not null ? box :
                         box.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))!;
                     ((ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+                    Thread.Sleep(250);
+                }
+                void ClickSave()
+                {
+                    var btn = driver.FindButtonInView(win!, "保存 API 配置")!;
+                    ((InvokePattern)btn.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                    Thread.Sleep(600);
                 }
 
                 SetBox("AiBaseUrlBox", "not-a-valid-url");
-                driver.ClickButton(win!, "保存 API 配置");
-                Thread.Sleep(600);
+                ClickSave();
                 driver.Assert(BaseUrl() == string.Empty, "非法 BaseUrl 不应写入 config.json");
 
                 SetBox("AiBaseUrlBox", "https://api.example.com/v1");
                 SetBox("AiApiKeyBox", "uia-dummy-key-12345");
-                driver.ClickButton(win!, "保存 API 配置");
+                ClickSave();
                 Thread.Sleep(900);
                 driver.Assert(BaseUrl() == "https://api.example.com/v1", "有效 BaseUrl 未写入 config.json");
                 var cipher = ReadJsonConfig(dataDir).GetProperty("AiApi").GetProperty("ApiKeyCipher").GetString();
@@ -384,6 +392,24 @@ public static class Program
                     TimeSpan.FromSeconds(8), "返回提示词页后未找到输入框"), "提示词页缓存实例往返失败");
                 SetBox("FragmentBox", "缓存页面往返测试输入");
                 Thread.Sleep(300);
+            });
+
+            // 7d. 环境与更新页平底行改造冒烟验证
+            Step("环境与更新页：工具链与轮子标签在 Expander 平底行下正常加载与展示", () =>
+            {
+                driver.NavigateToPage(win!, "启动器工具", "环境与更新");
+                driver.Assert(driver.WaitFor(() => driver.FindInViewById(win!, "GithubMirrorBox") is not null &&
+                    driver.FindInViewById(win!, "ArchText") is not null, TimeSpan.FromSeconds(8), "工具链配置行未加载"),
+                    "工具链镜像与 GPU 架构行缺失");
+                driver.BringToFront(win!);
+                ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "11-env-update-tools.png"));
+
+                driver.SelectByName(win!, "Python 轮子");
+                Thread.Sleep(800);
+                driver.Assert(driver.FindInViewById(win!, "DepsButton") is not null &&
+                              driver.FindInViewById(win!, "TorchUpdateButton") is not null, "部署与依赖操作行缺失");
+                driver.BringToFront(win!);
+                ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "12-env-update-wheels.png"));
             });
 
             // 8. 真实配置保护校验
@@ -420,6 +446,21 @@ public static class Program
             string.Join(Environment.NewLine, Results) + Environment.NewLine + $"Failures: {_failures}" + Environment.NewLine,
             Encoding.UTF8);
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static void ScrollAllViewersTop(AutomationElement window, UiaDriver driver)
+    {
+        var panes = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Pane));
+        foreach (AutomationElement el in panes)
+        {
+            try
+            {
+                if (el.GetCurrentPattern(ScrollPattern.Pattern) is ScrollPattern sp && sp.Current.VerticallyScrollable)
+                    sp.SetScrollPercent(-1, 0);
+            }
+            catch { }
+        }
+        Thread.Sleep(400);
     }
 
     private static string? GetOption(Dictionary<string, string> options, string key) =>
@@ -506,6 +547,9 @@ public static class Program
         }
     }
 
+    private static AutomationElement? _currentWindow;
+    private static string _currentArtifactsDir = string.Empty;
+
     private static void Step(string name, Action body)
     {
         try
@@ -519,6 +563,16 @@ public static class Program
             _failures++;
             Results.Add($"[FAIL] {name} -> {ex.Message}");
             Console.WriteLine($"[FAIL] {name} -> {ex}");
+            try
+            {
+                if (_currentWindow is not null && !string.IsNullOrEmpty(_currentArtifactsDir))
+                {
+                    var path = Path.Combine(_currentArtifactsDir, $"fail-{Results.Count:D2}.png");
+                    ScreenCapture.Capture(_currentWindow, path);
+                    Console.WriteLine($"[FAIL] 失败截图已保存：{path}");
+                }
+            }
+            catch { /* 失败截图尽力而为 */ }
         }
     }
 

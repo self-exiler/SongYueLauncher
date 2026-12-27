@@ -163,7 +163,7 @@ public sealed class UiaDriver
                         break;
                     }
                 }
-                catch (ElementNotAvailableException) { }
+                catch (Exception) { }
             }
             Thread.Sleep(900);
         }
@@ -208,6 +208,98 @@ public sealed class UiaDriver
 
     public AutomationElement? FindByAutomationId(AutomationElement root, string id) =>
         root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+
+    /// <summary>
+    /// 在可滚动窗口里按 AutomationId 查找：WinUI ScrollViewer 会把视口外元素从 UIA ControlView 剔除，
+    /// 因此找不到时遍历纵向可滚动面板分步滚动，找到后确保其不在视口外（必要时 ScrollIntoView）。
+    /// </summary>
+    public AutomationElement? FindInViewById(AutomationElement root, string id)
+    {
+        var immediate = FindByAutomationId(root, id);
+        if (IsUsableInView(immediate)) return immediate;
+
+        foreach (var (_, sp) in GetVerticalScrollers(root))
+        {
+            try
+            {
+                for (var percent = 0; percent <= 100; percent += 20)
+                {
+                    sp.SetScrollPercent(-1, percent);
+                    Thread.Sleep(200);
+                    AutomationElement? found = null;
+                    try { found = FindByAutomationId(root, id); } catch (ElementNotAvailableException) { continue; }
+                    if (IsUsableInView(found)) return found;
+                }
+                try { sp.SetScrollPercent(-1, 0); } catch { }
+                Thread.Sleep(200);
+            }
+            catch (Exception) { }
+            catch { }
+        }
+        try { return FindByAutomationId(root, id); } catch { return null; }
+    }
+
+    /// <summary>按按钮 Name 在可滚动视图中查找（会分步滚动直到进入 UIA 树）。</summary>
+    public AutomationElement? FindButtonInView(AutomationElement root, string name)
+    {
+        var immediate = FindButton(root, name);
+        if (IsUsableInView(immediate)) return immediate;
+        foreach (var (_, sp) in GetVerticalScrollers(root))
+        {
+            try
+            {
+                for (var percent = 0; percent <= 100; percent += 20)
+                {
+                    sp.SetScrollPercent(-1, percent);
+                    Thread.Sleep(200);
+                    AutomationElement? found = null;
+                    try { found = FindButton(root, name); } catch (ElementNotAvailableException) { continue; }
+                    if (IsUsableInView(found)) return found;
+                }
+            }
+            catch (Exception) { }
+            catch { }
+        }
+        try { return FindButton(root, name); } catch { return null; }
+    }
+
+    private static List<(AutomationElement Pane, ScrollPattern Pattern)> GetVerticalScrollers(AutomationElement root)
+    {
+        var result = new List<(AutomationElement, ScrollPattern)>();
+        AutomationElementCollection? panes = null;
+        try
+        {
+            panes = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Pane));
+        }
+        catch { return result; }
+
+        foreach (AutomationElement pane in panes)
+        {
+            try
+            {
+                if (pane.GetCurrentPattern(ScrollPattern.Pattern) is ScrollPattern sp && sp.Current.VerticallyScrollable)
+                    result.Add((pane, sp));
+            }
+            catch (Exception) { }
+        }
+        // 外层页面 ScrollViewer 面积最大，排最前优先滚动
+        result.Sort((a, b) => CompareArea(b.Item1, a.Item1));
+        return result;
+    }
+
+    private static int CompareArea(AutomationElement a, AutomationElement b)
+    {
+        try { return a.Current.BoundingRectangle.Width.CompareTo(b.Current.BoundingRectangle.Width); }
+        catch { return 0; }
+    }
+
+    private static bool IsUsableInView(AutomationElement? el)
+    {
+        if (el is null) return false;
+        try { return !el.Current.IsOffscreen; }
+        catch (ElementNotAvailableException) { return false; }
+    }
 
     public bool WaitFor(Func<bool> predicate, TimeSpan timeout, string failMessage)
     {

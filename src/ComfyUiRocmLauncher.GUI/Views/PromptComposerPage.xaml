@@ -6,46 +6,46 @@
       NavigationCacheMode="Required"
       AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="{StaticResource GalleryGroupSpacing}" Padding="0,0,0,24">
+        <StackPanel Spacing="12" Padding="0,0,0,24">
 
-            <controls:GalleryExample Header="配置">
-                <StackPanel Spacing="12">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="4">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Skill 目录" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBox x:Name="SkillDirBox" Grid.Row="0" Grid.Column="1" PlaceholderText="留空使用内置清单" />
-                        <Button x:Name="BrowseSkillDirButton" Grid.Row="0" Grid.Column="2" Content="选择文件夹" Click="BrowseSkillDir_Click" />
-                        <Button x:Name="ReloadSkillsButton" Grid.Row="0" Grid.Column="3" Content="重新加载" Click="ReloadSkills_Click" />
-                        <TextBlock x:Name="SkillWarningText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
-                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
-                    </Grid>
-
-                    <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="12">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="生图 Skill" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <ComboBox x:Name="GenerationSkillCombo" HorizontalAlignment="Stretch" SelectionChanged="SkillCombo_SelectionChanged" />
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="配置" IsExpanded="True">
+                <StackPanel Padding="0,0,0,8">
+                    <controls:SettingsRow Title="Skill 目录" Description="外部技能清单目录，留空使用内置清单">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBox x:Name="SkillDirBox" Width="240" PlaceholderText="留空使用内置清单" />
+                            <Button x:Name="BrowseSkillDirButton" Content="选择文件夹" Click="BrowseSkillDir_Click" />
+                            <Button x:Name="ReloadSkillsButton" Content="重新加载" Click="ReloadSkills_Click" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="4">
-                            <TextBlock Text="读图 Skill（图像反推）" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <ComboBox x:Name="ReadSkillCombo" HorizontalAlignment="Stretch" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="生图 Skill" Description="决定最终输出的分组结构与词表风格">
+                        <ComboBox x:Name="GenerationSkillCombo" Width="260" SelectionChanged="SkillCombo_SelectionChanged" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="读图 Skill（图像反推）" Description="仅在图像反推模式下生效">
+                        <ComboBox x:Name="ReadSkillCombo" Width="260" IsEnabled="False" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="AI 模型" Description="来自你在设置页配置的 LLM API">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox x:Name="ModelCombo" Width="220" />
+                            <Button x:Name="ApiSettingsButton" Content="API 设置" Click="ApiSettings_Click" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="4">
-                            <TextBlock Text="AI 模型" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <ComboBox x:Name="ModelCombo" HorizontalAlignment="Stretch" />
-                        </StackPanel>
-                        <Button x:Name="ApiSettingsButton" Grid.Column="3" Content="API 设置" VerticalAlignment="Bottom" Click="ApiSettings_Click" />
-                    </Grid>
+                    </controls:SettingsRow>
+                    <TextBlock x:Name="SkillWarningText" Margin="8,4,8,0"
+                               Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                 </StackPanel>
-            </controls:GalleryExample>
+            </Expander>
 
-            <controls:GalleryExample Header="输入">
-                <StackPanel Spacing="12">
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="输入" IsExpanded="True">
+                <StackPanel Padding="8,0,8,12" Spacing="10">
                     <RadioButtons x:Name="InputModeOptions" MaxColumns="2" SelectionChanged="InputMode_SelectionChanged">
                         <RadioButton Content="文字模式" Tag="text" />
                         <RadioButton Content="图像反推" Tag="image" />
                     </RadioButtons>
 
                     <TextBox x:Name="FragmentBox" Header="碎片化输入（口语、不成体系均可）" AcceptsReturn="True"
-                             TextWrapping="Wrap" MinHeight="110" PlaceholderText="例如：一个红衣女孩站在雨夜霓虹街角，film感，浅景深，别太锐利…" />
+                             TextWrapping="Wrap" MinHeight="96" PlaceholderText="例如：一个红衣女孩站在雨夜霓虹街角，film感，浅景深，别太锐利…" />
 
                     <StackPanel x:Name="ImagePanel" Spacing="8" Visibility="Collapsed">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -71,10 +71,10 @@
                         <Button x:Name="ClearOutputButton" Content="清空输出" Click="ClearOutput_Click" />
                     </controls:ActionWrapPanel>
                 </StackPanel>
-            </controls:GalleryExample>
+            </Expander>
 
-            <controls:GalleryExample Header="输出">
-                <StackPanel Spacing="12">
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="输出" IsExpanded="True">
+                <StackPanel Padding="8,0,8,12" Spacing="12">
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                         <Grid RowDefinitions="Auto,*" RowSpacing="8">
                             <TextBlock Text="中文" Style="{StaticResource GallerySectionHeaderStyle}" />
@@ -108,7 +108,7 @@
                         </Border>
                     </Grid>
                 </StackPanel>
-            </controls:GalleryExample>
+            </Expander>
 
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"

@@ -11,64 +11,76 @@
                     <SelectorBarItem x:Name="ProjectTab" Text="ComfyUI 项目" />
                     <SelectorBarItem x:Name="WheelsTab" Text="Python 轮子" />
                 </SelectorBar>
-                <StackPanel Visibility="{x:Bind ToolsTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
-                    <controls:GalleryExample Header="外部工具">
-                        <StackPanel Spacing="12">
-                            <TextBlock Text="检测 PATH 与已知安装路径。安装经 winget（可能弹 UAC）；uv 亦支持用户级安装免 UAC。" Style="{StaticResource GalleryDescriptionStyle}" />
-                            <StackPanel x:Name="ToolList" Spacing="12" />
-                            <Button x:Name="RedetectButton" Content="重新检测" Click="Redetect_Click" />
+                <StackPanel Visibility="{x:Bind ToolsTab.IsSelected, Mode=OneWay}" Spacing="12">
+                    <Expander Style="{StaticResource GalleryExpanderStyle}" Header="外部工具" IsExpanded="True">
+                        <StackPanel Padding="0,0,0,8">
+                            <TextBlock Margin="8,0,8,8" Text="检测 PATH 与已知安装路径。安装经 winget（可能弹 UAC）；uv 亦支持用户级安装免 UAC。" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                            <StackPanel x:Name="ToolList" Spacing="4" Margin="8,0" />
+                            <Border Style="{StaticResource CardDividerStyle}" Margin="8,6,8,0" />
+                            <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="*,Auto">
+                                <TextBlock Text="工具链状态" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+                                <Button x:Name="RedetectButton" Grid.Column="1" Content="重新检测" Click="Redetect_Click" />
+                            </Grid>
                         </StackPanel>
-                    </controls:GalleryExample>
-                    <controls:GalleryExample Header="GPU 架构（自动检测）"><TextBlock x:Name="ArchText" Style="{StaticResource GalleryDescriptionStyle}" /></controls:GalleryExample>
-                    <controls:GalleryExample Header="下载镜像源">
-                        <StackPanel Spacing="12">
-                            <TextBlock Style="{StaticResource GalleryDescriptionStyle}"
-                                       Text="GitHub 镜像作用于 git clone、GitHub release 轮子，注入 ComfyUI 的 GITHUB_ENDPOINT，并从下次启动起接管 ComfyUI-Manager 的数据通道（channels.list / config.ini）；ComfyUI-Manager 装节点前判定风险等级时仍会直连一次 GitHub。PyPI 镜像仅作用于通用包与项目依赖；AMD 官方源永远直连。镜像清单为固定候选，公共镜像可用性会随时间变化，失效时切换另一项或选「直连」。" />
-                            <ComboBox x:Name="GithubMirrorBox" Header="GitHub 加速镜像" MaxWidth="{StaticResource GalleryFieldMaxWidth}" DisplayMemberPath="Display" SelectionChanged="GithubMirrorBox_SelectionChanged" />
-                            <ComboBox x:Name="PypiMirrorBox" Header="PyPI 镜像" MaxWidth="{StaticResource GalleryFieldMaxWidth}" DisplayMemberPath="Display" SelectionChanged="PypiMirrorBox_SelectionChanged" />
+                    </Expander>
+                    <Expander Style="{StaticResource GalleryExpanderStyle}" Header="镜像与架构" IsExpanded="True">
+                        <StackPanel>
+                            <controls:SettingsRow Title="GPU 架构（自动检测）">
+                                <TextBlock x:Name="ArchText" Style="{StaticResource GalleryDescriptionStyle}" VerticalAlignment="Center" />
+                            </controls:SettingsRow>
+                            <Border Style="{StaticResource CardDividerStyle}" />
+                            <controls:SettingsRow Title="GitHub 加速镜像" Description="作用于 git clone、GitHub release 轮子与 ComfyUI-Manager 数据通道">
+                                <ComboBox x:Name="GithubMirrorBox" Width="260" DisplayMemberPath="Display" SelectionChanged="GithubMirrorBox_SelectionChanged" />
+                            </controls:SettingsRow>
+                            <Border Style="{StaticResource CardDividerStyle}" />
+                            <controls:SettingsRow Title="PyPI 镜像" Description="仅作用于通用包与项目依赖；AMD 官方源始终直连">
+                                <ComboBox x:Name="PypiMirrorBox" Width="260" DisplayMemberPath="Display" SelectionChanged="PypiMirrorBox_SelectionChanged" />
+                            </controls:SettingsRow>
                         </StackPanel>
-                    </controls:GalleryExample>
+                    </Expander>
                 </StackPanel>
 
-                <controls:GalleryExample Header="仓库与安装" Visibility="{x:Bind ProjectTab.IsSelected, Mode=OneWay}">
-                    <StackPanel Spacing="12">
-                        <TextBlock Text="上游默认仓库已删除，仓库地址需自行指定。安装目录取主页「ComfyUI 目录」。" Style="{StaticResource GalleryDescriptionStyle}" />
-                        <TextBox x:Name="RepoUrlBox" Header="仓库地址（HTTPS git URL）" PlaceholderText="https://github.com/owner/repo.git" TextChanged="RepoUrlBox_TextChanged" />
-                        <TextBlock x:Name="ProjectStatusText" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
-                        <controls:ActionWrapPanel>
-                            <Button x:Name="CheckButton" Content="检查更新" Click="CheckUpdate_Click" />
-                            <Button x:Name="CloneButton" Content="克隆安装" Style="{StaticResource AccentButtonStyle}" Click="Clone_Click" />
-                            <Button x:Name="PullButton" Content="拉取更新" Click="Pull_Click" />
-                            <Button x:Name="ForceButton" Content="强制覆盖更新" Click="Force_Click" />
-                        </controls:ActionWrapPanel>
+                <Expander Style="{StaticResource GalleryExpanderStyle}" Header="仓库与安装" Visibility="{x:Bind ProjectTab.IsSelected, Mode=OneWay}" IsExpanded="True">
+                    <StackPanel>
+                        <controls:SettingsRow Title="仓库地址（HTTPS git URL）" Description="上游默认仓库已删除，仓库地址需自行指定。安装目录取主页「ComfyUI 目录」。">
+                            <TextBox x:Name="RepoUrlBox" Width="360" PlaceholderText="https://github.com/owner/repo.git" TextChanged="RepoUrlBox_TextChanged" />
+                        </controls:SettingsRow>
+                        <Border Style="{StaticResource CardDividerStyle}" />
+                        <StackPanel Padding="8,12" Spacing="8">
+                            <TextBlock x:Name="ProjectStatusText" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
+                            <controls:ActionWrapPanel>
+                                <Button x:Name="CheckButton" Content="检查更新" Click="CheckUpdate_Click" />
+                                <Button x:Name="CloneButton" Content="克隆安装" Style="{StaticResource AccentButtonStyle}" Click="Clone_Click" />
+                                <Button x:Name="PullButton" Content="拉取更新" Click="Pull_Click" />
+                                <Button x:Name="ForceButton" Content="强制覆盖更新" Click="Force_Click" />
+                            </controls:ActionWrapPanel>
+                        </StackPanel>
                     </StackPanel>
-                </controls:GalleryExample>
+                </Expander>
 
-                <StackPanel Visibility="{x:Bind WheelsTab.IsSelected, Mode=OneWay}" Spacing="{StaticResource GalleryGroupSpacing}">
-                    <controls:GalleryExample Header="Python 虚拟环境">
-                        <StackPanel Spacing="12">
-                            <TextBlock x:Name="VenvStatusText" Style="{StaticResource GalleryDescriptionStyle}" />
-                            <controls:ActionWrapPanel>
-                                <Button x:Name="CreateVenvButton" Content="创建 .venv（Python 3.12）" Click="CreateVenv_Click" />
-                                <Button x:Name="OpenTerminalButton" Content="在终端中激活环境" Click="OpenTerminal_Click" ToolTipService.ToolTip="打开 Windows Terminal，工作目录为 ComfyUI 目录并激活 .venv" />
-                            </controls:ActionWrapPanel>
+                <StackPanel Visibility="{x:Bind WheelsTab.IsSelected, Mode=OneWay}" Spacing="12">
+                    <Expander Style="{StaticResource GalleryExpanderStyle}" Header="部署与依赖" IsExpanded="True">
+                        <StackPanel>
+                            <controls:SettingsRow Title="Python 虚拟环境">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="CreateVenvButton" Content="创建 .venv（Python 3.12）" Click="CreateVenv_Click" />
+                                    <Button x:Name="OpenTerminalButton" Content="在终端中激活环境" Click="OpenTerminal_Click" ToolTipService.ToolTip="打开 Windows Terminal，工作目录为 ComfyUI 目录并激活 .venv" />
+                                </StackPanel>
+                            </controls:SettingsRow>
+                            <TextBlock x:Name="VenvStatusText" Margin="8,0,8,8" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                            <Border Style="{StaticResource CardDividerStyle}" />
+                            <controls:SettingsRow Title="PyTorch for ROCm（nightly）" Description="先下载验证再卸载；中断可尽力回滚到快照（原版本可能已下架）。AMD 源直连。">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="TorchUpdateButton" Content="更新 torch" Style="{StaticResource AccentButtonStyle}" Click="TorchUpdate_Click" />
+                                    <Button x:Name="RollbackButton" Content="回滚到快照" Click="Rollback_Click" IsEnabled="False" />
+                                </StackPanel>
+                            </controls:SettingsRow>
+                            <Border Style="{StaticResource CardDividerStyle}" />
+                            <controls:SettingsRow Title="项目通用依赖（三清单）" Description="依序安装 requirements.txt、manager_requirements.txt、agent_requirements.txt（剔除 torch 等）。初次部署在 torch 后执行。">
+                                <Button x:Name="DepsButton" Content="安装项目依赖" Click="SyncDeps_Click" />
+                            </controls:SettingsRow>
                         </StackPanel>
-                    </controls:GalleryExample>
-                    <controls:GalleryExample Header="PyTorch for ROCm（nightly）">
-                        <StackPanel Spacing="12">
-                            <TextBlock Text="先下载验证再卸载；中断可尽力回滚到快照（原版本可能已下架）。AMD 源直连。" Style="{StaticResource GalleryDescriptionStyle}" />
-                            <controls:ActionWrapPanel>
-                                <Button x:Name="TorchUpdateButton" Content="更新 torch" Style="{StaticResource AccentButtonStyle}" Click="TorchUpdate_Click" />
-                                <Button x:Name="RollbackButton" Content="回滚到快照" Click="Rollback_Click" IsEnabled="False" />
-                            </controls:ActionWrapPanel>
-                        </StackPanel>
-                    </controls:GalleryExample>
-                    <controls:GalleryExample Header="项目通用依赖（requirements / manager / agent 三清单）">
-                        <StackPanel Spacing="12">
-                            <TextBlock Style="{StaticResource GalleryDescriptionStyle}" Text="依序安装整合包 requirements.txt、manager_requirements.txt、agent_requirements.txt 列出的通用 whl 包（后两个不存在时自动跳过；torch / torchvision / torchaudio 已剔除，由上方「PyTorch for ROCm」单独管理）。初次部署在装完 torch 后执行本步，再装下方专用轮子。" />
-                            <Button x:Name="DepsButton" Content="安装项目依赖" Click="SyncDeps_Click" />
-                        </StackPanel>
-                    </controls:GalleryExample>
+                    </Expander>
                     <Button Style="{StaticResource GalleryTileButtonStyle}" Click="SpecialWheelsOpen_Click" AutomationProperties.Name="作者专用轮子">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <StackPanel Spacing="4">
