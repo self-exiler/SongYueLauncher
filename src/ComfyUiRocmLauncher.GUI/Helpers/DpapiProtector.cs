@@ -31,10 +31,13 @@ internal static class DpapiProtector
     private static extern IntPtr LocalFree(IntPtr hMem);
 
     private const uint CryptprotectUiForbidden = 0x1;
-    private const string Description = "ComfyUiRocmLauncher AI API credential";
+    private const string DefaultDescription = "ComfyUiRocmLauncher AI API credential";
+    public const string QqBotDescription = "ComfyUiRocmLauncher QQBot credential";
 
     /// <summary>明文 → DPAPI 密文（Base64）；空串原样返回。</summary>
-    public static string Protect(string plain)
+    public static string Protect(string plain) => Protect(plain, DefaultDescription);
+
+    public static string Protect(string plain, string description)
     {
         if (string.IsNullOrEmpty(plain)) return string.Empty;
         var bytes = Encoding.UTF8.GetBytes(plain);
@@ -46,7 +49,7 @@ internal static class DpapiProtector
             Marshal.Copy(bytes, 0, buffer, bytes.Length);
             input.cbData = bytes.Length;
             input.pbData = buffer;
-            if (!CryptProtectData(ref input, Description, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            if (!CryptProtectData(ref input, description, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
                     CryptprotectUiForbidden, out output))
             {
                 throw new InvalidOperationException($"DPAPI 加密失败（Win32 {Marshal.GetLastWin32Error()}）。");

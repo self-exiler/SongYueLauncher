@@ -111,6 +111,17 @@ public class LocalizerTests : IDisposable
     }
 
     [Fact]
+    public void UI模式禁用片段兜底后不产生中英混杂句且状态行走模板()
+    {
+        Assert.Equal("ComfyUI status: Stopped · Environment: Sandbox",
+            Localizer.T("ComfyUI 当前状态：已停止 · 网关环境：沙箱", allowFragmentFallback: false));
+        Assert.Equal("More options", Localizer.T("更多选项", allowFragmentFallback: false));
+        // 未命中整句/模板时整句保留中文，不把「状态」单独换成 Status
+        const string unknown = "未收录的自定义状态XYZ状态";
+        Assert.Equal(unknown, Localizer.T(unknown, allowFragmentFallback: false));
+    }
+
+    [Fact]
     public void 纯英文与路径不被改写()
     {
         Assert.Equal("ComfyUI", Localizer.T("ComfyUI"));

@@ -123,8 +123,12 @@ public static class Localizer
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern ushort GetUserDefaultUILanguage();
 
-    /// <summary>把一个中文源语言字符串转换为当前界面语言的显示文本。</summary>
-    public static string T(string? text)
+    /// <summary>
+    /// 把一个中文源语言字符串转换为当前界面语言的显示文本。
+    /// <paramref name="allowFragmentFallback"/> 仅对拼接型日志/异常文本开启（默认）；常规 UI 控件文案传 false，
+    /// 未命中精确键或模板时保留完整中文，避免输出半中半英的混杂句。
+    /// </summary>
+    public static string T(string? text, bool allowFragmentFallback = true)
     {
         if (string.IsNullOrEmpty(text) || !IsEnglish || !ContainsChinese(text)) return text ?? string.Empty;
 
@@ -153,7 +157,8 @@ public static class Localizer
 
         // ③ 兜底：拼接型日志/状态文本（如 "[错误] " + ex.Message）逐短语替换。
         //    只使用短且非整句的中文键，按长度降序，避免长句被当子串误替换。
-        return LooksLikePath(text) ? text : ReplaceFragments(text);
+        if (!allowFragmentFallback || LooksLikePath(text)) return text;
+        return ReplaceFragments(text);
     }
 
     private static string ReplaceFragments(string text)

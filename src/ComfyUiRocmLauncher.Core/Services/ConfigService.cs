@@ -9,6 +9,7 @@ namespace ComfyUiRocmLauncher.Core.Services;
 public sealed class ConfigService
 {
     private bool _saveBlocked;
+    private bool _suppressSaves;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -17,10 +18,21 @@ public sealed class ConfigService
     };
 
     public ConfigService()
-        : this(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "ComfyUI ROCm Launcher"))
+        : this(ResolveDefaultRootDirectory())
     {
+    }
+
+    /// <summary>
+    /// 默认数据根目录：优先读取 SONGYUE_LAUNCHER_DATA_DIR（用于自动化测试隔离与便携模式），
+    /// 未设置时返回 %APPDATA%\ComfyUI ROCm Launcher。
+    /// </summary>
+    public static string ResolveDefaultRootDirectory()
+    {
+        var overrideDir = Environment.GetEnvironmentVariable("SONGYUE_LAUNCHER_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(overrideDir)) return Path.GetFullPath(overrideDir);
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ComfyUI ROCm Launcher");
     }
 
     public ConfigService(string rootDirectory)
@@ -70,6 +82,7 @@ public sealed class ConfigService
     public void Save(AppConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        if (_suppressSaves) return;
         if (_saveBlocked)
             throw new IOException("原配置读取或备份失败，已阻止覆盖保存。请检查 config.json 的权限或占用后重新启动。");
         Directory.CreateDirectory(RootDirectory);
@@ -86,6 +99,9 @@ public sealed class ConfigService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>用户在设置页清除配置后调用：阻止本次会话退出或防抖保存把内存中的旧配置重新写回 config.json。</summary>
+    public void SuppressFutureSaves() => _suppressSaves = true;
 
     public string EnsureLogDirectory()
     {

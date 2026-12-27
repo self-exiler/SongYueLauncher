@@ -13,6 +13,7 @@
     "更改将在下次启动时生效。": "Changes take effect the next time you open the launcher.",
     "搜索页面…": "Search pages…",
     "启动器工具": "Launcher tools",
+    "扩展功能": "Extension Features",
     "启动、配置并维护本机的 ComfyUI 环境。": "Launch, configure, and maintain your local ComfyUI environment.",
     "检测工具链，安装和更新 Python 依赖。": "Check your tools and manage Python dependencies.",
     "安装、更新和管理自定义节点。": "Install, update, and manage custom nodes.",
@@ -251,7 +252,7 @@
     "复刻 comfyui-rocm.bat 的启动前流程": "Replicates the pre-launch flow of comfyui-rocm.bat",
     "外部工具": "External Tools",
     "外部数据根目录（留空并清除 = 使用整合包目录）": "External data root directory (leave blank and clear = use the extracted package directory)",
-    "外部文件 wheel-catalog.json（编辑后重启生效）": "External wheel-catalog.json file (takes effect after restart following edits)",
+    "外部文件 wheel-catalog.json（编辑后重启生效）": "External wheel-catalog.json (restart to apply)",
     "安装 / 卸载": "Install / Uninstall",
     "安装包": "Install Package",
     "安装插件": "Install Plugin",
@@ -616,9 +617,213 @@
     "依赖：跳过，只克隆代码": "Dependencies: skip, clone code only",
     "自动安装（requirements.txt 或 install.py，走已设的 PyPI 镜像）": "install automatically (requirements.txt or install.py via the configured PyPI mirror)",
     "跳过，只克隆代码": "skip, clone code only",
-    "GitHub 镜像：直连": "GitHub mirror: direct"
+    "GitHub 镜像：直连": "GitHub mirror: direct",
+    "未启动": "Not started",
+    "正在启动…": "Starting...",
+    "连接中…": "Connecting...",
+    "正在停止…": "Stopping...",
+    "在线": "Online",
+    "指令名不能为空或包含空格": "Command name cannot be empty or contain spaces",
+    "QQ 机器人": "QQ Bot",
+    "把 QQ 群与私聊指令接入 ComfyUI 出图。": "Connect QQ group and private chat commands to ComfyUI.",
+    "重启": "Restart",
+    "启动机器人": "Start Bot",
+    "停止机器人": "Stop Bot",
+    "配置": "Configuration",
+    "工作流与指令": "Workflows & Commands",
+    "日志与测试": "Logs & Test",
+    "QQ 开放平台凭据": "QQ Open Platform Credentials",
+    "运行环境": "Environment",
+    "沙箱环境（sandbox）": "Sandbox (sandbox)",
+    "正式环境（prod）": "Production (prod)",
+    "指令前缀（可留空）": "Command prefix (optional)",
+    "例如 / ；留空表示任何消息都尝试匹配指令名": "e.g. /; leave empty to match command names in any message",
+    "排队上限（不含正在生成的 1 单，0～50）": "Queue limit (excluding the 1 job running, 0-50)",
+    "ComfyUI 就绪后自动启动机器人": "Auto-start bot when ComfyUI is ready",
+    "不随 ComfyUI 自动启动": "Do not auto-start with ComfyUI",
+    "AppSecret 以 Windows DPAPI（当前用户）加密后写入 config.json，明文不落盘；机器人只在启动器运行期间驻留。": "AppSecret is encrypted with Windows DPAPI (current user) into config.json and never stored in plain text; the bot runs only while the launcher is open.",
+    "ComfyUI 连接地址": "ComfyUI URL",
+    "跟随启动器的启动参数（--listen / --port / TLS）": "Follow launcher startup args (--listen / --port / TLS)",
+    "使用下方自定义 ComfyUI 地址": "Use custom ComfyUI URL below",
+    "自定义 ComfyUI 地址": "Custom ComfyUI URL",
+    "保存配置": "Save Settings",
+    "打开数据目录": "Open Data Folder",
+    "测试连接会同时检查 ComfyUI /system_stats 与 QQ 开放平台 access_token 换取；若开启系统代理也不影响本机 ComfyUI 请求。": "Test Connection checks both ComfyUI /system_stats and QQ access_token retrieval; system proxy does not affect local ComfyUI requests.",
+    "在 ComfyUI 菜单里选择「导出(API)」保存 JSON 后添加。勾选启用，指令名不能含空格，且不能使用内置的 help。点「保存工作流」后生效；机器人运行中会自动重连加载新配置。": "In ComfyUI, choose Export (API) to save JSON, then add it here. Check Enable; command names cannot contain spaces or be the built-in 'help'. Click Save Workflows to apply; a running bot reconnects automatically.",
+    "添加工作流…": "Add Workflow...",
+    "保存工作流": "Save Workflows",
+    "重新加载": "Reload",
+    "打开模板目录": "Open Templates Folder",
+    "尚未添加工作流。点击上方「添加工作流…」选择 API 格式 JSON。": "No workflows yet. Click Add Workflow... above to pick an API-format JSON.",
+    "日志级别": "Log Level",
+    "清空日志": "Clear Logs",
+    "本地模拟测试（不连接 QQ）": "Local Simulation Test (no QQ connection)",
+    "不连 QQ 网关，直接按当前输入的地址与已配置的指令向 ComfyUI 提交一次任务，并把回复文字和图片路径写进上方日志。需要 ComfyUI 已启动。": "Submits one job to ComfyUI using the current URL and configured commands without connecting to the QQ gateway, and writes reply text and image paths to the log above. Requires ComfyUI running.",
+    "输入指令与提示词，例如：anima 1girl, orange cat": "Enter command and prompt, e.g.: anima 1girl, orange cat",
+    "开始模拟": "Run Simulation",
+    "（无注入点）": "(no injection points)",
+    "排队上限必须是 0～50 的整数": "Queue limit must be an integer between 0 and 50",
+    "配置已保存": "Settings saved",
+    "保存配置失败：": "Failed to save settings: ",
+    "正在停止机器人…": "Stopping bot...",
+    "机器人已停止": "Bot stopped",
+    "工作流保存失败：": "Failed to save workflows: ",
+    "请先添加并启用至少一个工作流指令": "Add and enable at least one workflow command first",
+    "正在启动机器人并连接 QQ 网关…": "Starting bot and connecting to QQ gateway...",
+    "机器人已启动，网关连接状态见上方提示": "Bot started; see status above for gateway connection",
+    "启动失败：": "Start failed: ",
+    "操作失败：": "Operation failed: ",
+    "启停操作异常": "Start/stop operation error",
+    "正在重启机器人…": "Restarting bot...",
+    "机器人已重启": "Bot restarted",
+    "重启后未能运行：": "Bot not running after restart: ",
+    "重启失败：": "Restart failed: ",
+    "，机器人已自动重连生效": "; bot reconnected automatically",
+    "，但自动重连失败：": ", but auto-reconnect failed: ",
+    "正在测试 ComfyUI 与 QQ 开放平台连接…": "Testing ComfyUI and QQ Open Platform connectivity...",
+    "测试失败：": "Test failed: ",
+    "机器人未连接 QQ": "Bot is not connected to QQ",
+    "取消模拟": "Cancel Simulation",
+    "(未填写)": "(not set)",
+    "当前生效地址：": "Effective URL: ",
+    "工作流加载失败：": "Failed to load workflows: ",
+    "加载工作流失败": "Failed to load workflows",
+    "工作流已保存": "Workflows saved",
+    "保存工作流失败：": "Failed to save workflows: ",
+    "已从磁盘重新加载工作流": "Workflows reloaded from disk",
+    "所选文件不是合法的 JSON 对象": "Selected file is not a valid JSON object",
+    "这是 ComfyUI 的 UI 格式，请在 ComfyUI 里选择「导出(API)」另存后再添加": "This is ComfyUI UI format; use Export (API) in ComfyUI and add that file instead",
+    "找不到文本提示词节点（如 CLIPTextEncode），无法定位正向提示词": "No text prompt node (such as CLIPTextEncode) found; cannot locate positive prompt",
+    "工作流未能保存：": "Workflows could not be saved: ",
+    "添加工作流失败：": "Failed to add workflow: ",
+    "导入工作流失败": "Failed to import workflow",
+    "指令名": "Command",
+    "显示名": "Display Name",
+    "预计秒数": "Est. Seconds",
+    "更换工作流模板文件": "Change workflow template file",
+    "重新探测注入点": "Re-detect Inputs",
+    "探测失败：": "Detection failed: ",
+    "删除指令": "Remove Command",
+    "删除后保存失败：": "Failed to save after removal: ",
+    "正在取消本地模拟…": "Canceling simulation...",
+    "请输入要模拟的指令和提示词": "Enter a command and prompt to simulate",
+    "本地模拟已开始，正在提交到 ComfyUI…": "Simulation started, submitting to ComfyUI...",
+    "本地模拟已结束，消息被忽略或未产生回复": "Simulation finished; message was ignored or produced no replies",
+    "本地模拟已取消": "Simulation canceled",
+    "本地模拟失败": "Simulation failed",
+    "本地模拟失败：": "Simulation failed: ",
+    "\\nQQ 机器人也在运行，关闭前会一并停止并断开 QQ 网关。": "\\nThe QQ bot is also running and will be stopped and disconnected from the QQ gateway before closing.",
+    "QQ 机器人正在运行。关闭启动器将停止机器人并断开 QQ 网关。": "The QQ bot is running. Closing the launcher will stop the bot and disconnect from the QQ gateway.",
+    "停止机器人并关闭": "Stop Bot and Close",
+    "[QQBot] 自动启动跳过：AppSecret 未配置或无法解密": "[QQBot] Auto-start skipped: AppSecret not configured or cannot be decrypted",
+    "[QQBot] 已随 ComfyUI 就绪自动启动": "[QQBot] Auto-started as ComfyUI became ready",
+    "设置": "Settings",
+    "调整界面主题与语言，查看版本信息并清理本地数据。": "Adjust theme and language, view version info, and manage local data.",
+    "界面主题": "Theme",
+    "跟随系统": "System default",
+    "浅色": "Light",
+    "深色": "Dark",
+    "选择后立即应用到所有窗口，并自动保存到配置文件。": "Applies to all open windows immediately and is saved automatically.",
+    "当前生效语言：": "Current language: ",
+    "更改语言将在下次启动时生效。": "Language changes take effect after restarting the launcher.",
+    "关于与开源项目": "About",
+    "版本号：": "Version: ",
+    "GitHub 项目地址": "GitHub Repository",
+    "打开项目主页": "Open GitHub",
+    "查看发布版本": "View Releases",
+    "复制链接": "Copy Link",
+    "项目链接已复制到剪贴板。": "Repository URL copied to clipboard.",
+    "AppData 数据清理": "AppData Cleanup",
+    "清理目录": "Data folder",
+    "仅清理本启动器自有的数据，不会删除 ComfyUI 整合包、模型与自定义节点，也不会触碰目录下其他软件的文件夹（如 our-free-model、qq-bot）。": "Only cleans data owned by this launcher. It never deletes your ComfyUI installation, models, or custom nodes, nor folders created by other software in this folder (such as our-free-model or qq-bot).",
+    "配置文件（config.json 与损坏备份）": "Configuration files (config.json and broken backups)",
+    "勾选后将重置全部路径、启动参数、AI API 密钥与 QQ 机器人凭据及界面偏好，下次启动恢复默认。": "Resets all paths, startup arguments, AI API keys, QQ bot credentials, and UI preferences. Defaults apply on next launch.",
+    "运行日志（logs 目录下的日志文件）": "Runtime logs (files in the logs folder)",
+    "QQ 机器人数据（qqbot 目录）": "QQ bot data (qqbot folder)",
+    "包含指令注册表、导入的工作流模板副本与已下载的出图结果；运行中的机器人需先停止。": "Includes command registry, workflow template copies, and downloaded images. Stop the bot before cleaning.",
+    "插件备份（plugin_backup 目录）": "Plugin backups (plugin_backup folder)",
+    "个文件": "files",
+    "清除所选数据…": "Clear Selected Data...",
+    "刷新占用统计": "Refresh Usage",
+    "无法打开数据目录": "Cannot open data folder",
+    "本次会话已暂停配置自动保存": "Automatic settings saving paused for this session",
+    "清除配置文件后，本次运行中的修改不会再写回 config.json。退出并重新启动后将使用默认配置并恢复自动保存。": "After deleting config.json, changes made in this session will not be written back. Quit and relaunch to start with default settings and resume auto-save.",
+    "立即退出启动器（稍后手动重新打开）": "Quit Launcher Now (reopen manually later)",
+    "请先勾选要清除的数据类型。": "Select at least one category of data to clear first.",
+    "暂时无法清除数据": "Cannot Clear Data Right Now",
+    "ComfyUI 正在运行或存在进行中的环境任务。请先停止 ComfyUI 并等待环境任务结束后再清理。": "ComfyUI is running or an environment task is in progress. Stop ComfyUI and wait for tasks to finish before cleaning.",
+    "暂时无法清除机器人数据": "Cannot Clear Bot Data Right Now",
+    "QQ 机器人正在运行或正在模拟测试，请先在「QQ 机器人」页停止后再清除。": "The QQ bot is running or running a simulation. Stop it on the QQ Bot page before cleaning.",
+    "· ": "· ",
+    "配置文件 config.json 及损坏备份": "Configuration file config.json and broken backups",
+    "logs 目录下的全部日志文件": "All log files in the logs folder",
+    "qqbot 目录（指令注册表、模板副本与生成图片）": "qqbot folder (command registry, template copies, and generated images)",
+    "plugin_backup 目录": "plugin_backup folder",
+    "即将永久删除以下数据（不可撤销）：": "The following data will be permanently deleted (cannot be undone):",
+    "注意：包含配置文件！下次启动将恢复默认路径、主题与语言，API 密钥与 QQ 机器人凭据需重新填写。": "Warning: Configuration is included! Paths, theme, and language will reset to defaults on next launch, and API keys and QQ bot credentials must be entered again.",
+    "不会删除 ComfyUI 整合包、模型、自定义节点或其他软件的文件夹。": "Your ComfyUI installation, models, custom nodes, and other software folders will not be touched.",
+    "确认清除 AppData 数据": "Confirm AppData Cleanup",
+    "确认清除": "Clear Now",
+    "检测到新任务已开始，已取消清除。": "A new task has started; cleanup was canceled.",
+    "清理失败：": "Cleanup failed: ",
+    "数据目录不能为空": "Data directory cannot be empty",
+    "统计占用失败：": "Failed to measure usage: ",
+    "打开日志目录": "Open Log Folder",
+    "维护可编辑的依赖列表，支持增删改与按架构安装": "Maintain an editable dependency list with add, edit, delete, and arch-aware install",
+    "专用轮子依赖列表": "Dedicated Wheel Dependencies",
+    "此列表保存在本机配置中，支持添加、编辑、删除与按当前架构安装。GitHub 项按 Release（默认最新或指定 Tag）解析 whl 直链并适用 GitHub 镜像；包名/规格项适用 PyPI 镜像。强制重装使用 --force-reinstall --no-deps，不会连带替换 torch。可选组件失败仅警告跳过。修改后即时保存。": "This list is saved in local configuration and supports adding, editing, deleting, and installing for the current GPU arch. GitHub entries resolve .whl URLs from a release (latest or pinned Tag) and use the GitHub mirror; package/spec entries use the PyPI mirror. Force reinstall uses --force-reinstall --no-deps so torch is not replaced. Optional components only warn and skip on failure. Changes are saved immediately.",
+    "添加依赖": "Add Dependency",
+    "恢复默认清单": "Restore Default List",
+    "列表为空，点击上方「添加依赖」新建，或点击「恢复默认清单」载入内置条目。": "The list is empty. Click \"Add Dependency\" above to create one, or \"Restore Default List\" to load built-in entries.",
+    "维护可编辑的专用轮子依赖列表，支持增删改与按架构安装": "Maintain an editable dedicated wheel dependency list with add, edit, delete, and arch-aware install",
+    "适用当前架构": "Applies to current arch",
+    "不适用当前架构": "Not for current arch",
+    "可选（失败仅警告跳过）": "Optional (warn and skip on failure)",
+    "强制重装（--no-deps）": "Force reinstall (--no-deps)",
+    "编辑": "Edit",
+    "未配置来源（编辑后指定包名规格或 GitHub 仓库）": "No source configured (edit to set a package spec or GitHub repo)",
+    "适用架构：全部": "Target arches: All",
+    "删除依赖项": "Delete Dependency",
+    "恢复默认": "Restore Defaults",
+    "将用程序内置清单覆盖当前专用轮子列表，你的增删改会被重置。确定继续？": "This will overwrite the current dedicated wheel list with the built-in defaults, discarding your edits. Continue?",
+    "已恢复为内置默认清单": "Restored the built-in default list",
+    "名称": "Name",
+    "例如：comfy-kitchen RDNA2": "e.g. comfy-kitchen RDNA2",
+    "来源类型": "Source Type",
+    "PyPI 包 / 规格 / whl 直链": "PyPI package / spec / whl URL",
+    "GitHub Release 动态解析": "GitHub Release (dynamic)",
+    "安装规格 / URL": "Package Spec / URL",
+    "包名==版本 或 https://.../*.whl": "package==version or https://.../*.whl",
+    "GitHub 仓库（owner/repo，也可粘贴仓库地址）": "GitHub repository (owner/repo, or paste URL)",
+    "Release Tag（留空 = 最新 release）": "Release Tag (leave empty for latest release)",
+    "轮子文件名匹配子串（留空 = 首个 .whl）": "Wheel filename match substring (empty = first .whl)",
+    "适用架构（逗号分隔，支持 gfx103* 通配；留空或 * 为全部架构）": "Target arches (comma-separated, gfx103* wildcards supported; empty or * for all)",
+    "GitHub 下载使用 GitHub 加速镜像": "Use GitHub mirror for downloads",
+    "可选组件（安装失败仅警告，不阻断其它项）": "Optional component (failure only warns, does not block others)",
+    "强制重装（--force-reinstall --no-deps，不替换 torch）": "Force reinstall (--force-reinstall --no-deps, does not replace torch)",
+    "名称不能为空。": "Name cannot be empty.",
+    "请填写安装规格、包名==版本或 whl URL。": "Please enter a package spec, name==version, or whl URL.",
+    "GitHub 仓库格式应为 owner/repo（例如 patientx/comfy-kitchen）。": "GitHub repository must be in owner/repo format (e.g. patientx/comfy-kitchen).",
+    "适用架构格式不正确：只能包含字母、数字、-、_、*，多个用逗号分隔（如 gfx103* 或 gfx1030,gfx1031）。": "Invalid arch filter: letters, digits, -, _, * only, separated by commas (e.g. gfx103* or gfx1030,gfx1031).",
+    "[提示] 专用轮子依赖列表为空，可在「作者专用轮子」二级页添加或恢复默认清单": "[Notice] Dedicated wheel list is empty; add entries or restore defaults on the \"Author Dedicated Wheels\" subpage",
+    "当前显卡架构：未识别（建议先确认工具链页的显卡架构检测）": "Current GPU arch: Unknown (check GPU detection on the Toolchain tab first)",
+    "未识别": "Unknown",
+    "编辑依赖": "Edit Dependency",
+    "取消任务": "Cancel task",
+    "返回": "Back",
+    "切换导航": "Toggle navigation",
+    "更多选项": "More options",
+    "沙箱": "Sandbox",
+    "正式": "Production",
+    "全部": "All",
+    "外部清单解析失败已回落内置：": "External catalog parse failed; using built-in: ",
+    "本地模拟": "Local simulation"
   },
   "templates": [
+    {
+      "pattern": "ComfyUI 当前状态：(.+?) · 网关环境：(.+?)",
+      "value": "ComfyUI status: {0} · Environment: {1}"
+    },
     {
       "pattern": "      警告：写入版本失败：(.+?)",
       "value": "      Warning: failed to write version: {0}"
@@ -1422,6 +1627,138 @@
     {
       "pattern": "GitHub 镜像：(.+?)（在「环境与更新」页设置）",
       "value": "GitHub mirror: {0} (configured on the \"Environment & Updates\" page)"
+    },
+    {
+      "pattern": "指令名「(.+?)」重复了",
+      "value": "Duplicate command name \"{0}\""
+    },
+    {
+      "pattern": "排队 (.+?) · 启用指令 (.+?)",
+      "value": "Queued {0} · Enabled commands {1}"
+    },
+    {
+      "pattern": "「(.+?)」是内置帮助指令，请换一个指令名",
+      "value": "\"{0}\" is a built-in help command; choose another name"
+    },
+    {
+      "pattern": "指令「(.+?)」的模板文件不存在：(.+?)",
+      "value": "Template file for command \"{0}\" does not exist: {1}"
+    },
+    {
+      "pattern": "指令「(.+?)」的预计秒数需大于 0，且不能超过超时上限（(.+?) 秒）",
+      "value": "Estimated seconds for \"{0}\" must be > 0 and within the timeout limit ({1} s)"
+    },
+    {
+      "pattern": "已添加工作流「(.+?)」，核对注入点后即可启动",
+      "value": "Added workflow \"{0}\"; review injection points before starting"
+    },
+    {
+      "pattern": "「(.+?)」的模板已更换",
+      "value": "Template for \"{0}\" has been changed"
+    },
+    {
+      "pattern": "确定移除指令「(.+?)」？模板 JSON 文件会保留在磁盘目录中，不会被删除。",
+      "value": "Remove command \"{0}\"? The template JSON file will be kept in the folder and not deleted."
+    },
+    {
+      "pattern": "已删除指令「(.+?)」",
+      "value": "Removed command \"{0}\""
+    },
+    {
+      "pattern": "开始本地模拟：(.+?)",
+      "value": "Starting local simulation: {0}"
+    },
+    {
+      "pattern": "本地模拟完成，产生 (.+?) 条回复（图片见上方日志中的路径）",
+      "value": "Simulation finished with {0} replies (see log above for image paths)"
+    },
+    {
+      "pattern": "\\[QQBot\\] 自动启动跳过：工作流配置无效（(.+?)）",
+      "value": "[QQBot] Auto-start skipped: invalid workflow config ({0})"
+    },
+    {
+      "pattern": "\\[QQBot\\] 自动启动未完成：(.+?)",
+      "value": "[QQBot] Auto-start did not complete: {0}"
+    },
+    {
+      "pattern": "\\[QQBot\\] 自动启动失败：(.+?)",
+      "value": "[QQBot] Auto-start failed: {0}"
+    },
+    {
+      "pattern": "本软件自有数据总占用：(.+?)（(.+?) 个文件）",
+      "value": "Total launcher data usage: {0} ({1} files)"
+    },
+    {
+      "pattern": "预计释放空间：(.+)",
+      "value": "Estimated space to free: {0}"
+    },
+    {
+      "pattern": "部分清理完成：已释放 (.+?)，但以下项目被占用或无法删除：",
+      "value": "Partially cleaned: freed {0}, but the following items are locked or could not be deleted:"
+    },
+    {
+      "pattern": "清理完成，已释放 (.+?)，删除 (.+?) 个文件。",
+      "value": "Cleanup finished: freed {0} and deleted {1} files."
+    },
+    {
+      "pattern": "拒绝清理磁盘根目录：(.+)",
+      "value": "Refusing to clean drive root: {0}"
+    },
+    {
+      "pattern": "安装专用轮子 (.+?)",
+      "value": "Install dedicated wheel {0}"
+    },
+    {
+      "pattern": "编辑专用轮子 (.+?)",
+      "value": "Edit dedicated wheel {0}"
+    },
+    {
+      "pattern": "删除专用轮子 (.+?)",
+      "value": "Delete dedicated wheel {0}"
+    },
+    {
+      "pattern": "共 (.+?) 项 · 当前架构适用 (.+?) 项（点击进入编辑）",
+      "value": "{0} items · {1} applicable to current arch (click to edit)"
+    },
+    {
+      "pattern": "当前显卡架构：(.+?)（仅安装或高亮适用该架构及全部架构的条目）",
+      "value": "Current GPU arch: {0} (only entries for this arch and all arches are installed)"
+    },
+    {
+      "pattern": "规格 / URL：(.+?)",
+      "value": "Spec / URL: {0}"
+    },
+    {
+      "pattern": "GitHub：(.+?) · Release：(.+?) · 资产匹配：(.+?)",
+      "value": "GitHub: {0} | Release: {1} | Asset match: {2}"
+    },
+    {
+      "pattern": "适用架构：(.+?)",
+      "value": "Target arches: {0}"
+    },
+    {
+      "pattern": "已添加「(.+?)」",
+      "value": "Added \"{0}\""
+    },
+    {
+      "pattern": "已保存「(.+?)」的修改",
+      "value": "Saved changes to \"{0}\""
+    },
+    {
+      "pattern": "将从专用轮子列表中移除「(.+?)」（只移除清单配置，不卸载环境中已安装的包）。确定删除？",
+      "value": "Remove \"{0}\" from the dedicated wheel list (only removes the list entry; installed packages are not uninstalled). Continue?"
+    },
+    {
+      "pattern": "已从列表移除「(.+?)」",
+      "value": "Removed \"{0}\" from the list"
+    },
+    {
+      "pattern": "\\[提示\\] 列表中没有适用于当前架构（(.+?)）的专用轮子",
+      "value": "[Notice] No dedicated wheels in the list apply to the current arch ({0})"
+    },
+    {
+      "pattern": "      \\[跳过\\] (.+?)：仅适用架构 (.+?)（当前 (.+?)）",
+      "value": "      [Skip] {0}: only for arch {1} (current: {2})"
     }
   ]
 }

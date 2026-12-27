@@ -31,5 +31,17 @@
   "更新 Triton Windows (钉死版本)失败（退出码 1），详见任务输出。",
   "卸载 Triton Windows (钉死版本)失败（退出码 1），详见任务输出。",
   "安装包失败（退出码 1），详见任务输出。",
-  "卸载包失败（退出码 1），详见任务输出。"
+  "卸载包失败（退出码 1），详见任务输出。",
+  "共 8 项 · 当前架构适用 7 项（点击进入编辑）",
+  "当前显卡架构：gfx1030（仅安装或高亮适用该架构及全部架构的条目）",
+  "规格 / URL：triton-windows==3.7.0.post26",
+  "GitHub：patientx/comfy-kitchen · Release：latest · 资产匹配：win_amd64",
+  "适用架构：gfx103*",
+  "已添加「comfy-kitchen RDNA2 (HIP INT8)」",
+  "已保存「comfy-kitchen RDNA2 (HIP INT8)」的修改",
+  "将从专用轮子列表中移除「comfy-kitchen RDNA2 (HIP INT8)」（只移除清单配置，不卸载环境中已安装的包）。确定删除？",
+  "已从列表移除「comfy-kitchen RDNA2 (HIP INT8)」",
+  "[提示] 列表中没有适用于当前架构（gfx1100）的专用轮子",
+  "      [跳过] comfy-kitchen RDNA2 (HIP INT8)：仅适用架构 gfx103*（当前 gfx1100）",
+  "ComfyUI 当前状态：已停止 · 网关环境：沙箱"
 ]

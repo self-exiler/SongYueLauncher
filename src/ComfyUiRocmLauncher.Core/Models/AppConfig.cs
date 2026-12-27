@@ -18,6 +18,8 @@ public sealed class AppConfig : IJsonOnDeserialized
     public EnvUpdateSettings EnvUpdate { get; set; } = new();
     /// <summary>AI 智能分析的自购 API 配置（SRS v3.5 FR-5.6/5.13）；旧配置缺该节点时按默认值处理。</summary>
     public AiApiSettings AiApi { get; set; } = new();
+    /// <summary>QQ 机器人桥接配置（AppSecret 以 DPAPI 密文保存）。</summary>
+    public QqBotConfig QqBot { get; set; } = new();
     public int LogRetainCount { get; set; } = 30;
     public int LogRetainTotalMB { get; set; } = 200;
 
@@ -48,9 +50,19 @@ public sealed class AppConfig : IJsonOnDeserialized
 
     /// <summary>
     /// 界面语言（SRS v3.6 FR-12.1）："auto"（默认，按 OS 显示语言二值判定）、"zh-CN"、"en-US"。
-    /// 可从标题栏语言菜单修改，下次启动生效；旧配置缺该节点时取默认 auto。
+    /// 可在设置页修改，下次启动生效；旧配置缺该节点时取默认 auto。
     /// </summary>
     public string Language { get; set; } = "auto";
+
+    /// <summary>界面主题："default"（跟随系统，默认）、"light"（浅色）、"dark"（深色）。</summary>
+    public string Theme { get; set; } = "default";
+
+    public static string NormalizeTheme(string? theme) => theme?.Trim().ToLowerInvariant() switch
+    {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "default",
+    };
 
     void IJsonOnDeserialized.OnDeserialized()
     {
@@ -58,9 +70,12 @@ public sealed class AppConfig : IJsonOnDeserialized
         PythonExe ??= string.Empty;
         ExtraArgs ??= string.Empty;
         Language ??= "auto";
+        Theme = NormalizeTheme(Theme);
         Args ??= new();
         EnvUpdate ??= new();
         AiApi ??= new();
+        QqBot ??= new();
+        ((IJsonOnDeserialized)QqBot).OnDeserialized();
         CustomEnvVars = NormalizeEnvVars(CustomEnvVars);
         CustomTemplates ??= new();
         CustomTemplates.RemoveAll(template => template is null);
@@ -93,11 +108,19 @@ public sealed class EnvUpdateSettings : IJsonOnDeserialized
     /// <summary>PyPI 镜像 URL（仅作用于通用包与项目依赖）；空 = 官方源。</summary>
     public string PypiMirror { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 「作者专用轮子」二级页维护的可编辑依赖列表（FR-8.6）。
+    /// null = 尚未编辑过（首次进入时由内置 wheel-catalog.json 展开生成）；
+    /// 非 null（含空列表）= 用户自己的列表，按原样保存与安装。
+    /// </summary>
+    public List<WheelCatalogEntry>? SpecialWheels { get; set; }
+
     void IJsonOnDeserialized.OnDeserialized()
     {
         RepoUrl ??= string.Empty;
         GithubMirror ??= string.Empty;
         PypiMirror ??= string.Empty;
+        if (SpecialWheels is not null) SpecialWheels.RemoveAll(e => e is null);
     }
 }
 

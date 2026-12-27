@@ -1,7 +1,10 @@
 using Microsoft.UI.Dispatching;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.Core.Models;
+using ComfyUiRocmLauncher.Core.QqBot;
+using ComfyUiRocmLauncher.Core.QqBot.Config;
 using ComfyUiRocmLauncher.Core.Services;
+using ComfyUiRocmLauncher.GUI.Helpers;
 
 namespace ComfyUiRocmLauncher.GUI.Services;
 
@@ -30,6 +33,12 @@ public sealed class AppServices : IDisposable
 
         Launch = new LaunchService(Log, Machine);
 
+        QqBot = new QqBotService(
+            Path.Combine(ConfigService.RootDirectoryPath, "qqbot"),
+            ConfigService.LogDirectory);
+        BotLog.MinLevel = Settings.QqBot.ParseBotLogLevel();
+        Machine.StateChanged += OnMachineStateChanged;
+
         Tasks = new TaskRunner();
         Tasks.BusyChanged += Machine.ReportEnvBusy;
 
@@ -44,6 +53,75 @@ public sealed class AppServices : IDisposable
     public LogService Log { get; }
 
     public LaunchService Launch { get; }
+
+    /// <summary>QQ 机器人托管服务（进程内运行，随启动器退出停止）。</summary>
+    public QqBotService QqBot { get; }
+
+    public string DecryptQqBotSecret() => DpapiProtector.Unprotect(Settings.QqBot.AppSecretCipher);
+
+    public string ProtectQqBotSecret(string plain) => DpapiProtector.Protect(plain, DpapiProtector.QqBotDescription);
+
+    public BotSettings BuildQqBotSettings() => Settings.QqBot.ToBotSettings(
+        DecryptQqBotSecret(),
+        ArgsBuilder.DeriveBrowserUrl(Settings.Args, Settings.ExtraArgs));
+
+    private bool _wasLaunchRunning;
+    private bool _qqBotAutoStartInFlight;
+
+    private void OnMachineStateChanged(LaunchState previousState)
+    {
+        var running = Machine.LaunchState == LaunchState.Running;
+        if (!running)
+        {
+            _wasLaunchRunning = false;
+            return;
+        }
+        if (_wasLaunchRunning) return;
+        _wasLaunchRunning = true;
+        if (Settings.QqBot.AutoStartWithComfyUi && QqBot.State is not (BotState.Running or BotState.Starting))
+            _ = AutoStartQqBotAsync();
+    }
+
+    private async Task AutoStartQqBotAsync()
+    {
+        if (_qqBotAutoStartInFlight || _disposed) return;
+        _qqBotAutoStartInFlight = true;
+        try
+        {
+            if (ShutdownToken.IsCancellationRequested) return;
+            WorkflowRegistry registry;
+            try
+            {
+                registry = WorkflowRegistry.Load(QqBot.DataRoot, allowMissing: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Append($"[QQBot] 自动启动跳过：工作流配置无效（{ex.Message}）");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(DecryptQqBotSecret()))
+            {
+                Log.Append("[QQBot] 自动启动跳过：AppSecret 未配置或无法解密");
+                return;
+            }
+
+            await QqBot.StartAsync(BuildQqBotSettings(), registry, ShutdownToken);
+            if (QqBot.State == BotState.Running)
+                Log.Append("[QQBot] 已随 ComfyUI 就绪自动启动");
+            else
+                Log.Append($"[QQBot] 自动启动未完成：{QqBot.LastError ?? QqBot.StatusText}");
+        }
+        catch (OperationCanceledException) when (ShutdownToken.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Log.Append($"[QQBot] 自动启动失败：{ex.Message}");
+        }
+        finally
+        {
+            _qqBotAutoStartInFlight = false;
+        }
+    }
 
     /// <summary>环境任务调度器（全局单任务互斥，供环境与更新页使用）。</summary>
     public TaskRunner Tasks { get; }
@@ -74,10 +152,26 @@ public sealed class AppServices : IDisposable
         _saveTimer.Start();
     }
 
+    /// <summary>清除 AppData 配置后暂停本会话配置回写；下次启动重新加载默认配置。</summary>
+    public bool ConfigSaveSuppressed { get; private set; }
+
+    public void SuppressConfigSave()
+    {
+        _saveTimer.Stop();
+        _savePending = false;
+        ConfigSaveSuppressed = true;
+        ConfigService.SuppressFutureSaves();
+    }
+
     /// <summary>立即落盘待写配置（窗口关闭前调用）；无待写变更时为空操作。</summary>
     public void FlushSave()
     {
         _saveTimer.Stop();
+        if (ConfigSaveSuppressed)
+        {
+            _savePending = false;
+            return;
+        }
         if (!_savePending) return;
         try
         {
@@ -128,6 +222,9 @@ public sealed class AppServices : IDisposable
         _saveTimer.Stop();
         _lifetime.Cancel();
         Tasks.Cancel();
+        Machine.StateChanged -= OnMachineStateChanged;
+        try { QqBot.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        catch { /* 退出兜底：不阻断其余资源释放 */ }
         _ai?.Dispose();
         Log.EndSession();
         StateChanged = null;

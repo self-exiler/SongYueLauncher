@@ -39,6 +39,11 @@ EXCLUDED_SUFFIXES = (
     os.path.join("AiDiagnostics", "AiRequest.cs"),
 )
 
+# QQ 机器人领域目录里的中文是发给 QQ 用户的消息正文与领域日志（如「帮助」指令名），不是启动器 UI 文案
+EXCLUDED_DIR_PARTS = (
+    os.path.join("Core", "QqBot"),
+)
+
 # 数据驱动资源：分组名、参数说明、轮子显示名都是上屏 UI 文案
 DATA_DIR = os.path.join(SRC, "ComfyUiRocmLauncher.Core", "Resources")
 DATA_FILES = ("cli-args.json", "gpu-templates.json", "wheel-catalog.json", "gpu-arch-map.json")
@@ -101,6 +106,8 @@ def collect() -> dict[str, list[str]]:
             path = os.path.join(dirpath, filename)
             rel = os.path.relpath(path, ROOT)
             if any(rel.endswith(s) for s in EXCLUDED_SUFFIXES):
+                continue
+            if any((part + os.sep) in rel for part in EXCLUDED_DIR_PARTS):
                 continue
             source = read_text(path)
             source = re.sub(r"<!--[\s\S]*?-->", "", source)

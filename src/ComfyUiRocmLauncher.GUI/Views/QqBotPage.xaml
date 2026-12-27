@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page x:Class="ComfyUiRocmLauncher.GUI.Views.QqBotPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls"
+      NavigationCacheMode="Required">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+        <!-- 紧凑运行状态卡：按钮组用不换行的横向 StackPanel 放在 Auto 列，避免被左侧文字挤压换行裁切；
+             通知单独占整行，不与 ComfyUI 状态行争抢横向宽度 -->
+        <Border Style="{StaticResource GalleryCardStyle}" Padding="12,8" AutomationProperties.Name="运行状态">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="4">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Ellipse x:Name="BotStateDot" Width="10" Height="10" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="BotStatusText" Text="未启动" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BotQueueText" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock x:Name="BotComfyStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Button x:Name="RestartBotButton" Content="重启" Click="RestartBot_Click" />
+                    <Button x:Name="ToggleBotButton" Content="启动机器人" Style="{StaticResource AccentButtonStyle}" Click="ToggleBot_Click" />
+                </StackPanel>
+                <TextBlock x:Name="BotNoticeText" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
+        </Border>
+
+        <SelectorBar x:Name="QqTabs" Grid.Row="1" AutomationProperties.Name="QQ 机器人">
+            <SelectorBarItem x:Name="SettingsTab" Text="配置" IsSelected="True" />
+            <SelectorBarItem x:Name="WorkflowsTab" Text="工作流与指令" />
+            <SelectorBarItem x:Name="LogsTab" Text="日志与测试" />
+        </SelectorBar>
+
+        <!-- 三个标签内容直接放在 Grid.Row=2，各自用 x:Bind 绑定对应 SelectorBarItem.IsSelected 互斥显示 -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="{x:Bind SettingsTab.IsSelected, Mode=OneWay}">
+            <StackPanel Spacing="{StaticResource GalleryGroupSpacing}">
+                <!-- 配置 -->
+                <controls:GalleryExample Header="QQ 开放平台凭据">
+                    <StackPanel Spacing="12">
+                        <!-- 用 Grid 列 MaxWidth 限宽而非直接给 TextBox 设 Left：Left+MaxWidth 会让输入框缩到 DesiredWidth（约 80px） -->
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryFieldMaxWidth}" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="AppIdBox" Header="AppID" FontFamily="{StaticResource MonoFontFamily}" />
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryFieldMaxWidth}" /></Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="AppSecretBox" Header="AppSecret" PasswordRevealMode="Peek" />
+                        </Grid>
+                        <ComboBox x:Name="EnvCombo" Header="运行环境" Width="240" HorizontalAlignment="Left" SelectionChanged="SettingsCombo_SelectionChanged">
+                            <ComboBoxItem Content="沙箱环境（sandbox）" Tag="sandbox" />
+                            <ComboBoxItem Content="正式环境（prod）" Tag="prod" />
+                        </ComboBox>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryFieldMaxWidth}" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="CommandPrefixBox" Header="指令前缀（可留空）"
+                                     PlaceholderText="例如 / ；留空表示任何消息都尝试匹配指令名" />
+                        </Grid>
+                        <TextBox x:Name="MaxWaitingBox" Header="排队上限（不含正在生成的 1 单，0～50）" Width="240" HorizontalAlignment="Left" />
+                        <ToggleSwitch x:Name="AutoStartToggle"
+                                      OnContent="ComfyUI 就绪后自动启动机器人"
+                                      OffContent="不随 ComfyUI 自动启动" />
+                        <TextBlock Text="AppSecret 以 Windows DPAPI（当前用户）加密后写入 config.json，明文不落盘；机器人只在启动器运行期间驻留。"
+                                   Style="{StaticResource GalleryDescriptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </controls:GalleryExample>
+
+                <controls:GalleryExample Header="ComfyUI 连接地址">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch x:Name="FollowAddressToggle"
+                                      OnContent="跟随启动器的启动参数（--listen / --port / TLS）"
+                                      OffContent="使用下方自定义 ComfyUI 地址"
+                                      Toggled="FollowAddressToggle_Toggled" />
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource GalleryFieldMaxWidth}" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="CustomComfyUrlBox" Header="自定义 ComfyUI 地址"
+                                     PlaceholderText="http://127.0.0.1:8188" TextChanged="CustomComfyUrlBox_TextChanged" />
+                        </Grid>
+                        <TextBlock x:Name="EffectiveComfyUrlText" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" />
+                        <controls:ActionWrapPanel>
+                            <Button x:Name="SaveSettingsButton" Content="保存配置" Style="{StaticResource AccentButtonStyle}" Click="SaveSettings_Click" />
+                            <Button x:Name="ProbeButton" Content="测试连接" Click="Probe_Click" />
+                            <Button Content="打开数据目录" Click="OpenDataDir_Click" />
+                        </controls:ActionWrapPanel>
+                        <TextBlock Text="测试连接会同时检查 ComfyUI /system_stats 与 QQ 开放平台 access_token 换取；若开启系统代理也不影响本机 ComfyUI 请求。"
+                                   Style="{StaticResource GalleryDescriptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </controls:GalleryExample>
+            </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="{x:Bind WorkflowsTab.IsSelected, Mode=OneWay}">
+            <StackPanel Spacing="{StaticResource GalleryGroupSpacing}">
+                <!-- 工作流与指令 -->
+                <TextBlock Text="在 ComfyUI 菜单里选择「导出(API)」保存 JSON 后添加。勾选启用，指令名不能含空格，且不能使用内置的 help。点「保存工作流」后生效；机器人运行中会自动重连加载新配置。"
+                           Style="{StaticResource GalleryDescriptionStyle}" TextWrapping="Wrap" />
+                <controls:ActionWrapPanel>
+                    <Button Content="添加工作流…" Click="AddWorkflow_Click" />
+                    <Button Content="保存工作流" Style="{StaticResource AccentButtonStyle}" Click="SaveWorkflows_Click" />
+                    <Button Content="重新加载" Click="ReloadWorkflows_Click" />
+                    <Button Content="打开模板目录" Click="OpenTemplatesDir_Click" />
+                </controls:ActionWrapPanel>
+                <TextBlock x:Name="WorkflowSummaryText" Style="{StaticResource SecondaryTextStyle}" />
+                <StackPanel x:Name="WorkflowListHost" Spacing="10" />
+                <TextBlock x:Name="WorkflowEmptyText" Text="尚未添加工作流。点击上方「添加工作流…」选择 API 格式 JSON。" Style="{StaticResource SecondaryTextStyle}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 日志与测试：ListView 自身负责日志滚动，不再用外层 ScrollViewer 嵌套它并写死高度；
+             上行为 *（日志框弹性占满剩余空间），下行为 Auto（工具栏+模拟输入底卡，始终完整显示在窗口内） -->
+        <Grid Grid.Row="2" RowDefinitions="*,Auto" RowSpacing="12" Visibility="{x:Bind LogsTab.IsSelected, Mode=OneWay}">
+            <Border Style="{StaticResource GalleryCardStyle}" Background="{ThemeResource ConsoleBackgroundBrush}" Padding="8">
+                <ListView x:Name="BotLogList" Background="Transparent" BorderThickness="0" SelectionMode="None" Padding="0">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" Foreground="{ThemeResource ConsoleForegroundBrush}"
+                                       FontSize="12" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource GalleryCardStyle}" Padding="12,8">
+                <StackPanel Spacing="6">
+                    <controls:ActionWrapPanel>
+                        <ComboBox x:Name="LogLevelCombo" Width="140" SelectionChanged="LogLevelCombo_SelectionChanged"
+                                  AutomationProperties.Name="日志级别" />
+                        <Button Content="清空日志" Click="ClearLogs_Click" />
+                        <Button Content="打开日志目录" Click="OpenLogsDir_Click" />
+                    </controls:ActionWrapPanel>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
+                          ToolTipService.ToolTip="不连 QQ 网关，直接按当前输入的地址与已配置的指令向 ComfyUI 提交一次任务，并把回复文字和图片路径写进上方日志。需要 ComfyUI 已启动。">
+                        <TextBlock x:Name="SimLabel" Text="本地模拟" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+                        <TextBox x:Name="SimulateInputBox" Grid.Column="1" PlaceholderText="输入指令与提示词，例如：anima 1girl, orange cat" />
+                        <Button x:Name="SimulateButton" Grid.Column="2" Content="开始模拟" Click="Simulate_Click" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>
