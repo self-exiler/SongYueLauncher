@@ -324,12 +324,17 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - **尽力回滚**：卸载后阶段失败或用户取消时提供「回滚到快照」。因 AMD nightly 为滚动发布，快照中的旧 dev 版本号可能已从 index 下架——回滚语义为**尽力恢复**：原版本可下载则装回原版本；已下架则明确提示，并提供「安装当前最新 nightly 恢复可运行」作为替代。
 - 更新成功后刷新本标签页的当前版本显示；`_pre_update_freeze.txt` 保留最近一份。
 
-**FR-8.6 项目通用依赖与作者专用轮子（v1.19 拆为两张卡）**
+**FR-8.6 项目通用依赖与作者专用轮子（v1.19 拆卡；作者专用轮子改为二级页可编辑依赖列表）**
 
-- 专用轮子清单来自 Core 内嵌 `wheel-catalog.json`（类似 gpu-templates.json，**仅随软件发版更新**；清单内容含 arch 分支规则与 releases/latest 动态 URL 解析；轮子 URL 属 GitHub release 的适用 GitHub 镜像）+ 用户自定义项（名称 + whl URL / 包名规格，持久化到 config.json）。轮子页显示内置清单的版本标识，提示「清单随软件发版更新」。
-- 内置清单初始条目（源自 install.bat / updater.bat）：sageattention（gfx1201 原生 cp312 轮子，其余架构 autotune 通用轮子，版本号不变需 `--force-reinstall`）、triton-windows（**版本钉死 3.7.0.post26**，不升级）、bitsandbytes（0xDELUXA win-rocm cp312 构建）、flash-attn + amd_aiter（可选组件，失败仅警告跳过）。
 - **项目通用依赖（独立卡片）**：按钮「安装项目依赖」——依序安装整合包根目录**三个依赖清单**（v1.20）：`requirements.txt`、`manager_requirements.txt`、`agent_requirements.txt`（后两个不存在时自动跳过；主清单也缺失才报错）。每个清单单独过滤 torch / torchvision / torchaudio 行并派生同名过滤件（`<源名>_filtered.txt`，与 updater.bat 的 `requirements_filtered.txt` 兼容）→ `uv pip install -r`（适用 PyPI 镜像）→ 全部成功后对比 freeze 报告变更包列表。整合包更新（FR-8.4）完成后提示执行本步骤。
-- **初次部署顺序**（与整合包 install.bat 同序，卡片按此排列）：创建 .venv → 安装 torch → **安装项目依赖** → 安装专用轮子；卡片说明文字中明示该顺序，避免「装了 torch 之后不知道下一步」。
+- **作者专用轮子（页内二级页）**：主标签只放钻取磁贴（副标题显示「共 N 项 · 当前架构适用 M 项」），点击进入覆盖主内容区的二级页，页头面包屑「环境与更新 › 作者专用轮子」与标题栏返回均可返回（`MainWindow.ShowBreadcrumb` 支持传入二级页专属副标题描述），离开页面自动退回主视图；与 FR-8.7 共用 `MainScroll` / 底部任务状态行，两个二级页互斥显示。
+- **可编辑依赖列表持久化**：存于 `config.json` 的 `envUpdate.specialWheels`（`List<WheelCatalogEntry>`）。`null`（字段缺省）= 从未编辑过，首次进入由内置 `wheel-catalog.json` 经 `WheelService.FlattenEditableWheels` 深拷贝展开成**单目标条目**（多 `ArchRules` 拆成多条独立条目、规则 arch 上移到条目级 `Archs`）并保存；非 null（含空列表 `[]`）= 用户自己的列表，删空后重开不会被默认清单重新填满。「恢复默认清单」经确认弹窗后用当前内置清单覆盖重建（`WheelCatalog.Instance`，exe 同目录外部 `wheel-catalog.json` 优先、内嵌资源兜底，来源与错误提示在二级页展示）。
+- **增删改与安装交互**：列表每项一张卡片（名称、适用当前架构与否、来源摘要、适用架构与可选/强制重装标签），行内提供「安装」（仅装该项，按当前 arch 适用性启用）、「编辑」「删除」（确认后只移除清单配置，不卸载已装包）；顶部工具条为「安装专用轮子」（主按钮，按序安装列表中 `MatchesArch` 为真的全部项，单项失败不阻断后续项）、「添加依赖」「恢复默认清单」。新增/编辑共用一个 `ContentDialog` 表单：名称、来源类型（PyPI 包/规格/whl 直链 `Spec` ↔ GitHub Release 动态解析 `GhRepo`/`Tag`/`AssetMatch`/`UseGhMirror`）、适用架构 `Archs`（逗号/分号/空格分隔，支持 `gfx103*` 通配，留空或 `*` 为全部）、可选 `Optional`、强制重装 `ForceReinstall`（`--force-reinstall --no-deps`，不连带替换 torch）；弹窗内校验名称非空、Spec 非空、`GhRepo` 归一化后为 `owner/repo`（支持粘贴 GitHub URL）、`Archs` 仅含合法架构字符，不通过时 `args.Cancel = true` 保留弹窗与输入。所有写操作修改后即时 `Save()`，并复用全局单任务互斥与 venv/uv/arch 前置守卫。
+- **内置清单 `wheel-catalog.json`（v4）**：
+  - 初始条目：sageattention（gfx1201 专用源 + `*` autotune 兜底源，`forceReinstall`）、triton-windows（钉死 `3.7.0.post26`）、bitsandbytes（`0xDELUXA/bitsandbytes_win_rocm`，`win_amd64`）、flash-attn + amd_aiter（钉 `v2.8.4_win-rocm` tag，可选）。
+  - **comfy-kitchen RDNA2（v4 新增，对齐原型 `install.bat` 的 `arch:~0,6=="gfx103"` 分支）**：安装 `patientx/comfy-kitchen`（HIP INT8 分支）覆盖官方 comfy-kitchen；`arch` 规则为 `gfx103*`（覆盖 gfx1030/1031/1032/1034 整个 RDNA2 家族），`assetMatch: "win_amd64"`，`releases/latest` 动态解析，`forceReinstall: true`（与 `install_kitchen_rdna2.py` 的 `--force-reinstall --no-deps` 一致，避免替换 ROCm torch），`optional: true`（与 install.bat 安装失败仅警告、保留官方构建的行为一致）。
+  - 匹配规则升级：`ResolveFor` 按「字面精确 arch > 通配 arch（非星号字面长度降序，`gfx103*` 先于 `*`）> `*` 兜底」选择 `ArchRules`（支持规则 `Arch` 逗号分隔多值）；`WheelCatalogEntry.MatchesArch` 先校验条目级 `Archs` 再校验规则命中/Spec 兜底，统一供列表适用标记、行内安装按钮启用与安装过滤调用。
+- **初次部署顺序**（与整合包 install.bat 同序）：创建 .venv → 安装 torch → **安装项目依赖** → 安装专用轮子（进「作者专用轮子」二级页点主按钮一键安装当前架构适用项）。
 
 **FR-8.7 通用 PyPI 包（页内二级页，v1.18）**
 
@@ -416,8 +421,17 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
     "repoUrl": "",
     "githubMirror": "",
     "pypiMirror": "",
-    "customWheels": [
-      { "name": "我的轮子", "spec": "https://example.com/foo-1.0-cp312-win_amd64.whl", "useGhMirror": false }
+    "specialWheels": [
+      {
+        "key": "comfy-kitchen-rdna2",
+        "displayName": "comfy-kitchen RDNA2 (HIP INT8)",
+        "optional": true,
+        "forceReinstall": true,
+        "archs": "gfx103*",
+        "archRules": [
+          { "arch": "*", "ghRepo": "patientx/comfy-kitchen", "assetMatch": "win_amd64", "useGhMirror": true }
+        ]
+      }
     ]
   },
   "log": { "retainCount": 30, "retainTotalMB": 200 }
@@ -427,7 +441,7 @@ spawn: <python.exe> main.py <ArgsBuilder输出>
 - 启动时读取，保存时原子写入（临时文件 + 替换）；解析失败备份为 `config.broken.json` 并用默认值重建。
 - `args.structured` 仅持久化"非默认"的参数。
 - `customTemplates`（FR-7.3）：每项含 `id` / `title` / `envSnapshot`（值内可含 `{comfyUiDir}`、`{venvDir}` 占位符）/ `argsSnapshot`（结构化参数全量快照）。内置 GPU 模板不落此字段，由 Core 内嵌 `gpu-templates.json` 提供。
-- `envUpdate`（FR-8）：`repoUrl` 用户指定的整合包仓库（无内置默认）；`githubMirror` / `pypiMirror` 空串 = 直连/官方源；`customWheels` 为用户补充的专用轮子。内置专用轮子清单由 Core 内嵌 `wheel-catalog.json` 提供（含 arch 分支、动态 URL、镜像适用标记），不落此字段。
+- `envUpdate`（FR-8）：`repoUrl` 用户指定的整合包仓库（无内置默认）；`githubMirror` / `pypiMirror` 空串 = 直连/官方源；`specialWheels` 为「作者专用轮子」二级页维护的可编辑依赖列表（`null`/缺省 = 首次进入时从 `wheel-catalog.json` 展开初始化；空数组 = 用户清空）。内置初始来源清单 `wheel-catalog.json`（含 arch 分支、`gfx103*` 通配、Tag、动态 URL、镜像适用标记）不重复写入此字段。
 - 界面状态（FR-9，与配置同文件）：`windowX` / `windowY` / `windowWidth` / `windowHeight`（AppWindow 像素坐标；宽高为 0 表示未记录，首次运行用系统默认）、`windowMaximized`。窗口变化即防抖落盘，关窗时再强刷一次。（v2.9 移除 `lastPage`：启动恒为主页。）`taskDrawerWidthRatio`（FR-5.1 任务输出抽屉宽度占宿主比例，首次 0.36；拖拽结束即落盘，窗口尺寸变化与下次启动按比例还原）。
 
 ### 5.2 其他文件
