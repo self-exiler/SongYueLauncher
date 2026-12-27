@@ -34,7 +34,7 @@
                     <StackPanel Spacing="12">
                         <TextBlock Text="上游默认仓库已删除，仓库地址需自行指定。安装目录取主页「ComfyUI 目录」。" Style="{StaticResource GalleryDescriptionStyle}" />
                         <TextBox x:Name="RepoUrlBox" Header="仓库地址（HTTPS git URL）" PlaceholderText="https://github.com/owner/repo.git" TextChanged="RepoUrlBox_TextChanged" />
-                        <TextBlock x:Name="ProjectStatusText" Style="{StaticResource SecondaryTextStyle}" />
+                        <TextBlock x:Name="ProjectStatusText" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
                         <controls:ActionWrapPanel>
                             <Button x:Name="CheckButton" Content="检查更新" Click="CheckUpdate_Click" />
                             <Button x:Name="CloneButton" Content="克隆安装" Style="{StaticResource AccentButtonStyle}" Click="Clone_Click" />
@@ -69,20 +69,22 @@
                             <Button x:Name="DepsButton" Content="安装项目依赖" Click="SyncDeps_Click" />
                         </StackPanel>
                     </controls:GalleryExample>
-                    <controls:GalleryExample Header="作者专用轮子">
-                        <StackPanel Spacing="12">
-                            <TextBlock x:Name="CatalogVersionText" Style="{StaticResource GalleryDescriptionStyle}" />
-                            <TextBlock x:Name="WheelListText" FontFamily="{StaticResource MonoFontFamily}" Style="{StaticResource SecondaryTextStyle}" />
-                            <Button x:Name="WheelsButton" Content="安装专用轮子" Click="InstallWheels_Click" />
-                        </StackPanel>
-                    </controls:GalleryExample>
+                    <Button Style="{StaticResource GalleryTileButtonStyle}" Click="SpecialWheelsOpen_Click" AutomationProperties.Name="作者专用轮子">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="作者专用轮子" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="SpecialWheelsSubtitle" Text="维护可编辑的依赖列表，支持增删改与按架构安装" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                    </Button>
                     <Button Style="{StaticResource GalleryTileButtonStyle}" Click="PackagesOpen_Click" AutomationProperties.Name="通用 PyPI 包">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="通用 PyPI 包" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock Text="查看已装列表、按包名 / 版本 / whl URL 安装与卸载" Style="{StaticResource SecondaryTextStyle}" />
                             </StackPanel>
-                            <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="14" />
+                            <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
                         </Grid>
                     </Button>
                 </StackPanel>
@@ -102,7 +104,7 @@
                             <TextBlock Grid.Column="1" Text="版本" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock Grid.Column="2" Text="操作" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         </Grid>
-                        <ListView x:Name="PackageList" MaxHeight="420" SelectionMode="None" IsSwipeEnabled="False">
+                        <ListView x:Name="PackageList" AutomationProperties.Name="已安装 Python 包列表" MaxHeight="420" SelectionMode="None" IsSwipeEnabled="False">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="0" />
@@ -114,17 +116,17 @@
                                         <TextBlock Text="{Binding Name}" FontFamily="{StaticResource MonoFontFamily}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Grid.Column="1" Text="{Binding Version}" FontFamily="{StaticResource MonoFontFamily}" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                            <Button Content="更新" ToolTipService.ToolTip="安装最新版或指定版本">
+                                            <Button Content="更新" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="更新此包" ToolTipService.ToolTip="安装最新版或指定版本">
                                                 <Button.Flyout>
                                                     <Flyout Placement="Bottom" Opening="PackageUpdateFlyout_Opening">
                                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                                            <TextBox MinWidth="180" PlaceholderText="版本号，留空 = 最新" />
+                                                            <TextBox MinWidth="180" Header="版本号（留空 = 最新）" PlaceholderText="版本号，留空 = 最新" />
                                                             <Button Content="确认" Style="{StaticResource AccentButtonStyle}" Click="PackageUpdateConfirm_Click" />
                                                         </StackPanel>
                                                     </Flyout>
                                                 </Button.Flyout>
                                             </Button>
-                                            <Button Content="卸载" Click="PackageRowUninstall_Click" />
+                                            <Button Content="卸载" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="卸载此包" Click="PackageRowUninstall_Click" />
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
@@ -144,9 +146,30 @@
                 </controls:GalleryExample>
             </StackPanel>
         </ScrollViewer>
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock x:Name="ConsoleHintText" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
-            <Button x:Name="CancelButton" Grid.Column="1" Content="取消" Click="Cancel_Click" IsEnabled="False" />
+
+        <ScrollViewer x:Name="SpecialWheelsPanel" Grid.Row="0" Visibility="Collapsed">
+            <StackPanel Spacing="{StaticResource GalleryGroupSpacing}">
+                <controls:GalleryExample Header="专用轮子依赖列表">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource GalleryDescriptionStyle}" TextWrapping="Wrap"
+                                   Text="此列表保存在本机配置中，支持添加、编辑、删除与按当前架构安装。GitHub 项按 Release（默认最新或指定 Tag）解析 whl 直链并适用 GitHub 镜像；包名/规格项适用 PyPI 镜像。强制重装使用 --force-reinstall --no-deps，不会连带替换 torch。可选组件失败仅警告跳过。修改后即时保存。" />
+                        <TextBlock x:Name="WheelCatalogInfoText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="SpecialWheelArchText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <controls:ActionWrapPanel>
+                            <Button x:Name="InstallAllSpecialWheelsButton" Content="安装专用轮子" Style="{StaticResource AccentButtonStyle}" Click="InstallAllSpecialWheels_Click" />
+                            <Button x:Name="AddSpecialWheelButton" Content="添加依赖" Click="AddSpecialWheel_Click" />
+                            <Button x:Name="ResetSpecialWheelsButton" Content="恢复默认清单" Click="ResetSpecialWheels_Click" />
+                        </controls:ActionWrapPanel>
+                        <InfoBar x:Name="SpecialWheelInfoBar" Severity="Informational" IsClosable="True" IsOpen="False" />
+                    </StackPanel>
+                </controls:GalleryExample>
+                <TextBlock x:Name="SpecialWheelEmptyText" Text="列表为空，点击上方「添加依赖」新建，或点击「恢复默认清单」载入内置条目。" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                <StackPanel x:Name="SpecialWheelList" Spacing="8" />
+            </StackPanel>
+        </ScrollViewer>
+        <Grid x:Name="TaskFooter" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock x:Name="ConsoleHintText" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="CancelButton" Grid.Column="1" Content="取消任务" AutomationProperties.Name="取消任务" Click="Cancel_Click" IsEnabled="False" />
         </Grid>
     </Grid>
 </Page>

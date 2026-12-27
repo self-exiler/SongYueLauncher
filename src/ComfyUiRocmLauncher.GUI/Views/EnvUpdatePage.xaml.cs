@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using System.Text.RegularExpressions;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
@@ -29,6 +31,7 @@ public sealed partial class EnvUpdatePage : Page
             _detectCts?.Cancel();
             _mirrorsReady = false;
             // 离开页面时退回主视图，下次进入不从二级页中间状态续起
+            ShowSpecialWheels(false);
             ShowPackages(false);
         };
     }
@@ -54,9 +57,9 @@ public sealed partial class EnvUpdatePage : Page
         }
         _mirrorsReady = true;
 
-        CatalogVersionText.Text = DescribeWheelCatalog();
-        WheelListText.Text = string.Join("   ",
-            WheelCatalog.Instance.Wheels.Select(w => w.DisplayName + (w.Optional ? "（可选）" : string.Empty)));
+        EnsureSpecialWheelsInitialized();
+        WheelCatalogInfoText.Text = DescribeWheelCatalog();
+        BuildSpecialWheelList();
 
         RefreshStatus();
         ApplyGuards();
@@ -75,6 +78,7 @@ public sealed partial class EnvUpdatePage : Page
             if (!IsLoaded || token.IsCancellationRequested) return;
             _arch = arch;
             ArchText.Text = DescribeArch(arch);
+            BuildSpecialWheelList();
             ApplyGuards();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -104,6 +108,7 @@ public sealed partial class EnvUpdatePage : Page
         }
 
         CancelButton.IsEnabled = true;
+        UpdateFooterVisibility();
         ConsoleHintText.Text = label + " 进行中…";
         ApplyGuards();
         try
@@ -122,6 +127,7 @@ public sealed partial class EnvUpdatePage : Page
         {
             App.Services.Tasks.Complete();
             CancelButton.IsEnabled = false;
+            UpdateFooterVisibility();
             ConsoleHintText.Text = label + " 结束";
             RefreshStatus();
             ApplyGuards();
@@ -205,6 +211,7 @@ public sealed partial class EnvUpdatePage : Page
             if (!tool.Installed && tool.Name != "winget")
             {
                 var btn = new Button { Content = "安装", Tag = tool.Name, VerticalAlignment = VerticalAlignment.Center };
+                AutomationProperties.SetName(btn, $"安装 {tool.Name}");
                 btn.Click += InstallTool_Click;
                 Grid.SetColumn(btn, 2);
                 row.Children.Add(btn);
@@ -344,12 +351,6 @@ public sealed partial class EnvUpdatePage : Page
             await WheelService.RollbackAsync(App.Services.Tasks, Settings, snapshot, arch, Append));
     }
 
-    private async void InstallWheels_Click(object sender, RoutedEventArgs e)
-    {
-        if (_arch is not { } arch) return;
-        await RunOpAsync("安装专用轮子", () => WheelService.InstallSpecialWheelsAsync(App.Services.Tasks, Settings, arch, Append));
-    }
-
     private async void SyncDeps_Click(object sender, RoutedEventArgs e)
     {
         await RunOpAsync("安装项目依赖", async () =>
@@ -360,15 +361,457 @@ public sealed partial class EnvUpdatePage : Page
         });
     }
 
+    // ---------- 二级页：作者专用轮子（可编辑依赖列表） ----------
+    private readonly List<(Button Button, WheelCatalogEntry Entry)> _specialWheelInstallButtons = new();
+    private readonly List<Control> _specialWheelEditControls = new();
+
+    private List<WheelCatalogEntry> SpecialWheels
+    {
+        get
+        {
+            EnsureSpecialWheelsInitialized();
+            return Settings.EnvUpdate.SpecialWheels!;
+        }
+    }
+
+    private void EnsureSpecialWheelsInitialized()
+    {
+        if (Settings.EnvUpdate.SpecialWheels is not null) return;
+        Settings.EnvUpdate.SpecialWheels = WheelService.FlattenEditableWheels(WheelCatalog.Instance.Wheels);
+        App.Services.Save();
+    }
+
+    private void SpecialWheelsOpen_Click(object sender, RoutedEventArgs e)
+    {
+        ShowSpecialWheels(true);
+        BuildSpecialWheelList();
+        ApplyGuards();
+    }
+
+    private void BuildSpecialWheelList()
+    {
+        var list = SpecialWheels;
+        SpecialWheelList.Children.Clear();
+        _specialWheelInstallButtons.Clear();
+        _specialWheelEditControls.Clear();
+
+        foreach (var entry in list)
+        {
+            var card = new Border
+            {
+                Background = ThemeHelper.Brush("CardBackgroundFillColorSecondaryBrush", ActualTheme),
+                BorderBrush = ThemeHelper.Brush("CardStrokeColorDefaultBrush", ActualTheme),
+                BorderThickness = new Thickness(1),
+                CornerRadius = (CornerRadius)Application.Current.Resources["ControlCornerRadius"],
+                Padding = (Thickness)Application.Current.Resources["GallerySamplePadding"],
+            };
+            var body = new StackPanel { Spacing = 8 };
+
+            var headerGrid = new Grid { ColumnSpacing = 12 };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerGrid.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.Key : entry.DisplayName,
+                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            var matchText = new TextBlock
+            {
+                Text = entry.MatchesArch(_arch?.Arch) ? "适用当前架构" : "不适用当前架构",
+                Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(matchText, 1);
+            headerGrid.Children.Add(matchText);
+            body.Children.Add(headerGrid);
+
+            body.Children.Add(new TextBlock
+            {
+                Text = DescribeSpecialWheelSource(entry),
+                FontFamily = ThemeHelper.Mono,
+                Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
+                TextWrapping = TextWrapping.Wrap,
+            });
+
+            // 逐条翻译后再拼接：避免「适用架构：(.+?)」贪婪吞掉后面的中文标签形成半中半英句
+            var tags = new List<string> { Localizer.T(FormatArchScope(entry.Archs), allowFragmentFallback: false) };
+            if (entry.Optional) tags.Add(Localizer.T("可选（失败仅警告跳过）", allowFragmentFallback: false));
+            if (entry.ForceReinstall) tags.Add(Localizer.T("强制重装（--no-deps）", allowFragmentFallback: false));
+            body.Children.Add(new TextBlock
+            {
+                Text = string.Join(" · ", tags),
+                Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
+                TextWrapping = TextWrapping.Wrap,
+            });
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var name = string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.Key : entry.DisplayName;
+            var installBtn = new Button { Content = "安装", Tag = entry, MinWidth = 72 };
+            AutomationProperties.SetName(installBtn, $"安装专用轮子 {name}");
+            installBtn.Click += InstallOneSpecialWheel_Click;
+            var editBtn = new Button { Content = "编辑", Tag = entry, MinWidth = 72 };
+            AutomationProperties.SetName(editBtn, $"编辑专用轮子 {name}");
+            editBtn.Click += EditSpecialWheel_Click;
+            var deleteBtn = new Button { Content = "删除", Tag = entry, MinWidth = 72 };
+            AutomationProperties.SetName(deleteBtn, $"删除专用轮子 {name}");
+            deleteBtn.Click += DeleteSpecialWheel_Click;
+
+            actions.Children.Add(installBtn);
+            actions.Children.Add(editBtn);
+            actions.Children.Add(deleteBtn);
+            body.Children.Add(actions);
+
+            _specialWheelInstallButtons.Add((installBtn, entry));
+            _specialWheelEditControls.Add(editBtn);
+            _specialWheelEditControls.Add(deleteBtn);
+
+            card.Child = body;
+            SpecialWheelList.Children.Add(card);
+        }
+
+        SpecialWheelEmptyText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var applicableCount = list.Count(e => e.MatchesArch(_arch?.Arch));
+        SpecialWheelsSubtitle.Text = $"共 {list.Count} 项 · 当前架构适用 {applicableCount} 项（点击进入编辑）";
+        SpecialWheelArchText.Text = _arch?.Arch is { } a
+            ? $"当前显卡架构：{a}（仅安装或高亮适用该架构及全部架构的条目）"
+            : "当前显卡架构：未识别（建议先确认工具链页的显卡架构检测）";
+    }
+
+    private static string DescribeSpecialWheelSource(WheelCatalogEntry entry)
+    {
+        if (entry.Spec is not null) return $"规格 / URL：{entry.Spec}";
+        var rule = entry.ArchRules.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.GhRepo));
+        if (rule is null) return "未配置来源（编辑后指定包名规格或 GitHub 仓库）";
+        var tag = string.IsNullOrEmpty(rule.Tag) ? "latest" : rule.Tag;
+        var asset = string.IsNullOrEmpty(rule.AssetMatch) ? "any .whl" : rule.AssetMatch;
+        return $"GitHub：{rule.GhRepo} · Release：{tag} · 资产匹配：{asset}";
+    }
+
+    private static string FormatArchScope(string? archs)
+    {
+        var tokens = WheelCatalogEntry.SplitArchTokens(archs).ToArray();
+        return tokens.Length == 0 || tokens.Contains("*") ? "适用架构：全部" : $"适用架构：{string.Join(", ", tokens)}";
+    }
+
+    private async void InstallAllSpecialWheels_Click(object sender, RoutedEventArgs e)
+    {
+        if (_arch is not { } arch) return;
+        var snapshot = SpecialWheels.Select(w => w.Clone()).ToList();
+        SpecialWheelInfoBar.IsOpen = false;
+        await RunOpAsync("安装专用轮子", async () =>
+        {
+            await WheelService.InstallSpecialWheelsAsync(App.Services.Tasks, Settings, arch, snapshot, Append);
+        });
+    }
+
+    private async void InstallOneSpecialWheel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: WheelCatalogEntry entry } || _arch is not { } arch) return;
+        SpecialWheelInfoBar.IsOpen = false;
+        await RunOpAsync($"安装 {entry.DisplayName}", async () =>
+            await WheelService.InstallSpecialWheelAsync(App.Services.Tasks, Settings, arch, entry.Clone(), Append));
+    }
+
+    private async void AddSpecialWheel_Click(object sender, RoutedEventArgs e)
+    {
+        var created = await EditSpecialWheelDialogAsync(null);
+        if (created is null) return;
+        SpecialWheels.Add(created);
+        App.Services.Save();
+        BuildSpecialWheelList();
+        ApplyGuards();
+        ShowSpecialWheelMessage($"已添加「{created.DisplayName}」", InfoBarSeverity.Success);
+    }
+
+    private async void EditSpecialWheel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: WheelCatalogEntry entry }) return;
+        var updated = await EditSpecialWheelDialogAsync(entry);
+        if (updated is null) return;
+
+        // 原位替换，保留列表位置与 Key
+        var index = SpecialWheels.IndexOf(entry);
+        if (index >= 0) SpecialWheels[index] = updated;
+        App.Services.Save();
+        BuildSpecialWheelList();
+        ApplyGuards();
+        ShowSpecialWheelMessage($"已保存「{updated.DisplayName}」的修改", InfoBarSeverity.Success);
+    }
+
+    private async void DeleteSpecialWheel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: WheelCatalogEntry entry }) return;
+        var name = string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.Key : entry.DisplayName;
+        var ok = await UiHelpers.ConfirmAsync(
+            XamlRoot,
+            "删除依赖项",
+            $"将从专用轮子列表中移除「{name}」（只移除清单配置，不卸载环境中已安装的包）。确定删除？",
+            "删除");
+        if (!ok) return;
+
+        SpecialWheels.Remove(entry);
+        App.Services.Save();
+        BuildSpecialWheelList();
+        ApplyGuards();
+        ShowSpecialWheelMessage($"已从列表移除「{name}」", InfoBarSeverity.Informational);
+    }
+
+    private async void ResetSpecialWheels_Click(object sender, RoutedEventArgs e)
+    {
+        var ok = await UiHelpers.ConfirmAsync(
+            XamlRoot,
+            "恢复默认清单",
+            "将用程序内置清单覆盖当前专用轮子列表，你的增删改会被重置。确定继续？",
+            "恢复默认");
+        if (!ok) return;
+
+        Settings.EnvUpdate.SpecialWheels = WheelService.FlattenEditableWheels(WheelCatalog.Instance.Wheels);
+        App.Services.Save();
+        BuildSpecialWheelList();
+        ApplyGuards();
+        ShowSpecialWheelMessage("已恢复为内置默认清单", InfoBarSeverity.Success);
+    }
+
+    private void ShowSpecialWheelMessage(string message, InfoBarSeverity severity)
+    {
+        SpecialWheelInfoBar.Message = message;
+        SpecialWheelInfoBar.Severity = severity;
+        SpecialWheelInfoBar.IsOpen = true;
+    }
+
+    /// <summary>弹出新增 / 编辑专用轮子对话框；取消或校验未通过（未保存）时返回 null。</summary>
+    private async Task<WheelCatalogEntry?> EditSpecialWheelDialogAsync(WheelCatalogEntry? existing)
+    {
+        if (XamlRoot is null) return null;
+        var isGithubInit = existing is not null && existing.Spec is null;
+        var existingRule = existing?.ArchRules.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.GhRepo))
+                           ?? existing?.ArchRules.FirstOrDefault();
+
+        var panel = new StackPanel { Spacing = 12, MaxWidth = 520, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var nameBox = new TextBox
+        {
+            Header = "名称",
+            Text = existing?.DisplayName ?? string.Empty,
+            PlaceholderText = "例如：comfy-kitchen RDNA2",
+        };
+        var sourceBox = new ComboBox
+        {
+            Header = "来源类型",
+            ItemsSource = new[] { "PyPI 包 / 规格 / whl 直链", "GitHub Release 动态解析" },
+            SelectedIndex = isGithubInit ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var specBox = new TextBox
+        {
+            Header = "安装规格 / URL",
+            Text = existing?.Spec ?? string.Empty,
+            PlaceholderText = "包名==版本 或 https://.../*.whl",
+        };
+        var ghPanel = new StackPanel { Spacing = 12 };
+        var repoBox = new TextBox
+        {
+            Header = "GitHub 仓库（owner/repo，也可粘贴仓库地址）",
+            Text = existingRule?.GhRepo ?? string.Empty,
+            PlaceholderText = "patientx/comfy-kitchen",
+        };
+        var tagBox = new TextBox
+        {
+            Header = "Release Tag（留空 = 最新 release）",
+            Text = existingRule?.Tag ?? string.Empty,
+            PlaceholderText = "latest",
+        };
+        var assetBox = new TextBox
+        {
+            Header = "轮子文件名匹配子串（留空 = 首个 .whl）",
+            Text = existingRule?.AssetMatch ?? string.Empty,
+            PlaceholderText = "win_amd64",
+        };
+        ghPanel.Children.Add(repoBox);
+        ghPanel.Children.Add(tagBox);
+        ghPanel.Children.Add(assetBox);
+
+        var archsBox = new TextBox
+        {
+            Header = "适用架构（逗号分隔，支持 gfx103* 通配；留空或 * 为全部架构）",
+            Text = existing?.Archs ?? string.Empty,
+            PlaceholderText = "*",
+        };
+        var mirrorCheck = new CheckBox
+        {
+            Content = "GitHub 下载使用 GitHub 加速镜像",
+            IsChecked = existingRule?.UseGhMirror ?? true,
+        };
+        var optionalCheck = new CheckBox
+        {
+            Content = "可选组件（安装失败仅警告，不阻断其它项）",
+            IsChecked = existing?.Optional ?? false,
+        };
+        var forceCheck = new CheckBox
+        {
+            Content = "强制重装（--force-reinstall --no-deps，不替换 torch）",
+            IsChecked = existing?.ForceReinstall ?? false,
+        };
+        var dialogInfo = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, IsOpen = false };
+
+        void SyncVisibility()
+        {
+            var gh = sourceBox.SelectedIndex == 1;
+            specBox.Visibility = gh ? Visibility.Collapsed : Visibility.Visible;
+            ghPanel.Visibility = gh ? Visibility.Visible : Visibility.Collapsed;
+            mirrorCheck.Visibility = gh ? Visibility.Visible : Visibility.Collapsed;
+        }
+        SyncVisibility();
+        sourceBox.SelectionChanged += (_, _) => SyncVisibility();
+
+        panel.Children.Add(nameBox);
+        panel.Children.Add(sourceBox);
+        panel.Children.Add(specBox);
+        panel.Children.Add(ghPanel);
+        panel.Children.Add(archsBox);
+        panel.Children.Add(mirrorCheck);
+        panel.Children.Add(optionalCheck);
+        panel.Children.Add(forceCheck);
+        panel.Children.Add(dialogInfo);
+
+        WheelCatalogEntry? result = null;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ThemeHelper.HostTheme(XamlRoot),
+            Title = existing is null ? "添加依赖" : "编辑依赖",
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = Math.Max(200, XamlRoot.Size.Height - 210),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            },
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            var name = nameBox.Text.Trim();
+            var isGh = sourceBox.SelectedIndex == 1;
+            var spec = specBox.Text.Trim();
+            var repo = NormalizeGhRepo(repoBox.Text);
+            var archTokens = WheelCatalogEntry.SplitArchTokens(archsBox.Text).ToArray();
+
+            string? error = null;
+            if (name.Length == 0) error = "名称不能为空。";
+            else if (!isGh && spec.Length == 0) error = "请填写安装规格、包名==版本或 whl URL。";
+            else if (isGh && !Regex.IsMatch(repo, @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
+                error = "GitHub 仓库格式应为 owner/repo（例如 patientx/comfy-kitchen）。";
+            else if (archTokens.Any(t => !Regex.IsMatch(t, @"^[A-Za-z0-9._*-]+$") || (t.Trim('*').Length == 0 && t != "*")))
+                error = "适用架构格式不正确：只能包含字母、数字、-、_、*，多个用逗号分隔（如 gfx103* 或 gfx1030,gfx1031）。";
+
+            if (error is not null)
+            {
+                dialogInfo.Message = error;
+                dialogInfo.IsOpen = true;
+                args.Cancel = true;
+                return;
+            }
+
+            var archs = archTokens.Length == 0 || archTokens.Contains("*") ? null : string.Join(",", archTokens);
+            var tag = tagBox.Text.Trim();
+            var asset = assetBox.Text.Trim();
+            result = new WheelCatalogEntry
+            {
+                Key = existing?.Key ?? $"custom-{Guid.NewGuid():N}"[..16],
+                DisplayName = name,
+                Optional = optionalCheck.IsChecked == true,
+                ForceReinstall = forceCheck.IsChecked == true,
+                Archs = archs,
+                Spec = isGh ? null : spec,
+                ArchRules = isGh
+                    ? new List<WheelArchRule>
+                    {
+                        new()
+                        {
+                            Arch = "*",
+                            GhRepo = repo,
+                            Tag = tag.Length == 0 ? null : tag,
+                            AssetMatch = asset.Length == 0 ? null : asset,
+                            UseGhMirror = mirrorCheck.IsChecked == true,
+                        },
+                    }
+                    : new List<WheelArchRule>(),
+            };
+        };
+
+        await dialog.ShowAsync();
+        return result;
+    }
+
+    private static string NormalizeGhRepo(string raw)
+    {
+        var s = raw.Trim();
+        foreach (var prefix in new[] { "https://github.com/", "http://github.com/", "github.com/" })
+        {
+            if (!s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            s = s[prefix.Length..];
+            break;
+        }
+        s = s.TrimEnd('/');
+        if (s.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        return s.TrimEnd('/');
+    }
+
+    private void ApplySpecialWheelGuards(bool idle, bool hasUv, bool venv)
+    {
+        var archReady = _arch?.Arch is not null;
+        var canInstall = idle && hasUv && venv && archReady;
+        InstallAllSpecialWheelsButton.IsEnabled = canInstall && SpecialWheels.Count > 0;
+        AddSpecialWheelButton.IsEnabled = idle;
+        ResetSpecialWheelsButton.IsEnabled = idle;
+        foreach (var (button, entry) in _specialWheelInstallButtons)
+            button.IsEnabled = canInstall && entry.MatchesArch(_arch?.Arch);
+        foreach (var control in _specialWheelEditControls)
+            control.IsEnabled = idle;
+    }
+
     // ---------- 二级页：通用 PyPI 包 ----------
     // 二级页同时支持 Gallery 页头面包屑和标题栏返回。
     private void ShowPackages(bool on)
     {
         PackagesPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        MainScroll.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (on) SpecialWheelsPanel.Visibility = Visibility.Collapsed;
+        UpdateSecondaryChrome();
+    }
+
+    private void ShowSpecialWheels(bool on)
+    {
+        SpecialWheelsPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on) PackagesPanel.Visibility = Visibility.Collapsed;
+        UpdateSecondaryChrome();
+    }
+
+    private void UpdateSecondaryChrome()
+    {
+        var pkgOn = PackagesPanel.Visibility == Visibility.Visible;
+        var whlOn = SpecialWheelsPanel.Visibility == Visibility.Visible;
+        MainScroll.Visibility = pkgOn || whlOn ? Visibility.Collapsed : Visibility.Visible;
+        UpdateFooterVisibility();
         var header = (MainWindow)App.Window;
-        if (on) header.ShowBreadcrumb("环境与更新", "通用 PyPI 包", () => ShowPackages(false));
-        else header.HideBreadcrumb();
+        if (whlOn)
+            header.ShowBreadcrumb("环境与更新", "作者专用轮子", () => ShowSpecialWheels(false),
+                "维护可编辑的专用轮子依赖列表，支持增删改与按架构安装");
+        else if (pkgOn)
+            header.ShowBreadcrumb("环境与更新", "通用 PyPI 包", () => ShowPackages(false));
+        else
+            header.HideBreadcrumb();
+    }
+
+    /// <summary>二级页空闲时收起底部任务栏（避免常驻灰「取消任务」和无关提示），任务运行期间再展开供取消。</summary>
+    private void UpdateFooterVisibility()
+    {
+        var subView = PackagesPanel.Visibility == Visibility.Visible || SpecialWheelsPanel.Visibility == Visibility.Visible;
+        TaskFooter.Visibility = !subView || CancelButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void PackagesOpen_Click(object sender, RoutedEventArgs e)
@@ -561,7 +1004,7 @@ public sealed partial class EnvUpdatePage : Page
 
         TorchUpdateButton.IsEnabled = idle && hasUv && venv && arch is { Known: true, IsAvailable: true };
         RollbackButton.IsEnabled = idle && hasUv && venv && arch is not null && File.Exists(WheelService.SnapshotPath(Settings));
-        WheelsButton.IsEnabled = idle && hasUv && venv && arch is not null;
+        ApplySpecialWheelGuards(idle, hasUv, venv);
         DepsButton.IsEnabled = idle && hasUv && venv && installed;
         RefreshListButton.IsEnabled = idle && hasUv && venv;
         PkgInstallButton.IsEnabled = idle && hasUv && venv;
@@ -569,17 +1012,22 @@ public sealed partial class EnvUpdatePage : Page
 
         if (idle && !venv) ConsoleHintText.Text = "提示：请先创建 .venv";
         else if (idle && arch is { Known: true, IsAvailable: false }) ConsoleHintText.Text = "当前架构暂无可用 torch 构建";
+        UpdateFooterVisibility();
     }
 
     /// <summary>轮子清单来源提示：外部文件优先（可替换更新），解析失败回落内嵌时附上原因。</summary>
     private static string DescribeWheelCatalog()
     {
         var catalog = WheelCatalog.Instance;
+        // source 先各自精确翻译，再套整句模板；避免整串走片段替换留下中文来源标签
         var source = catalog.FromExternalFile
-            ? "外部文件 wheel-catalog.json（编辑后重启生效）"
-            : "程序内置";
-        var text = $"轮子清单 v{catalog.Version}（{catalog.Updated}）· 来源：{source}";
-        return catalog.ExternalError is null ? text : $"{text} ⚠ 外部清单解析失败已回落内置：{catalog.ExternalError}";
+            ? Localizer.T("外部文件 wheel-catalog.json（编辑后重启生效）", allowFragmentFallback: false)
+            : Localizer.T("程序内置", allowFragmentFallback: false);
+        var text = Localizer.T($"轮子清单 v{catalog.Version}（{catalog.Updated}）· 来源：{source}", allowFragmentFallback: false);
+        if (catalog.ExternalError is null) return text;
+        var warn = Localizer.T("外部清单解析失败已回落内置：", allowFragmentFallback: false);
+        var detail = Localizer.T(catalog.ExternalError, allowFragmentFallback: false);
+        return $"{text} ⚠ {warn}{detail}";
     }
 
     private static string DescribeArch(ArchInfo arch)

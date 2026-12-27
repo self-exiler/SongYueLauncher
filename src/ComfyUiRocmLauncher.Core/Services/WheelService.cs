@@ -362,57 +362,150 @@ public static class WheelService
         }
     }
 
-    /// <summary>安装专用轮子（内置清单命中 arch）。</summary>
-    public static async Task InstallSpecialWheelsAsync(TaskRunner runner, AppConfig config, ArchInfo arch, Action<string>? onOutput = null)
+    /// <summary>
+    /// 把内置清单展开为二级页可编辑的单目标条目列表（深拷贝，不与全局清单单例共享引用）。
+    /// 多条 ArchRules（如 SageAttention 的 gfx1201 专用源 + "*" 兜底源）拆成多条独立条目，
+    /// 规则的 Arch 上移到条目级 Archs，便于用户在简单表单里增删改而不丢规则。
+    /// </summary>
+    public static List<WheelCatalogEntry> FlattenEditableWheels(IEnumerable<WheelCatalogEntry> source)
     {
-        foreach (var entry in WheelCatalog.Instance.Wheels)
-        {
-            var rule = entry.ResolveFor(arch.Arch);
-            string target;
-            if (entry.Spec is not null && rule is null) target = entry.Spec;
-            else if (rule?.GhRepo is not null)
-            {
-                string? url;
-                try
-                {
-                    url = await FetchLatestWheelUrlAsync(rule.GhRepo, rule.AssetMatch, runner.Token, rule.Tag)
-                        .ConfigureAwait(false);
-                    if (url is null)
-                        onOutput?.Invoke($"      [跳过] {entry.DisplayName}：{rule.GhRepo} 最新 release 未找到可用 .whl");
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    // 404 = 仓库已删除或从未发布 release：这是清单过期/上游弃坑，不是网络故障，
-                    // 按「跳过」提示而不是甩原始异常文本
-                    url = null;
-                    onOutput?.Invoke($"      [跳过] {entry.DisplayName}：上游仓库 {rule.GhRepo} 无可用 release（可能已下架），已跳过");
-                }
-                catch (Exception ex)
-                {
-                    url = null;
-                    onOutput?.Invoke($"      [警告] {entry.DisplayName}：查询 GitHub release 失败（{ex.Message}）");
-                }
-                if (url is null) continue;
-                target = rule.UseGhMirror ? MirrorPolicy.Github(url, config.EnvUpdate.GithubMirror) : url;
-                onOutput?.Invoke($"      {entry.DisplayName}：{target}");
-            }
-            else if (entry.Spec is null)
-            {
-                // 有清单条目但当前架构没有任何 gh 规则命中：上游本就没有该架构的构建
-                onOutput?.Invoke($"      [跳过] {entry.DisplayName}：当前架构（{arch.Arch ?? "未识别"}）无可用构建，已跳过");
-                continue;
-            }
-            else { continue; }
+        var result = new List<WheelCatalogEntry>();
+        var usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            var extra = entry.ForceReinstall ? " --force-reinstall --no-deps" : string.Empty;
-            var idx = MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror);
-            var code = await RunUvAsync(runner, config, $"pip install {CommandLine.Quote(target)}{extra} {idx}{PythonArg(config)}", onOutput)
-                .ConfigureAwait(false);
-            if (code != 0)
-                onOutput?.Invoke(entry.Optional ? $"      {entry.DisplayName} 跳过（可选组件失败）"
-                                               : $"      [警告] {entry.DisplayName} 安装失败（退出码 {code}）");
+        string UniqueKey(string baseKey)
+        {
+            var stem = string.IsNullOrWhiteSpace(baseKey) ? "wheel" : baseKey.Trim();
+            var candidate = stem;
+            for (var i = 2; !usedKeys.Add(candidate); i++) candidate = $"{stem}-{i}";
+            return candidate;
         }
+
+        foreach (var entry in source)
+        {
+            var ghRules = entry.ArchRules.Where(r => !string.IsNullOrWhiteSpace(r.GhRepo)).ToList();
+            foreach (var rule in ghRules)
+            {
+                var ruleArch = (rule.Arch ?? "*").Trim();
+                var isAny = ruleArch == "*";
+                result.Add(new WheelCatalogEntry
+                {
+                    Key = UniqueKey(ghRules.Count > 1 && !isAny ? $"{entry.Key}-{ruleArch}" : entry.Key),
+                    DisplayName = isAny ? entry.DisplayName : $"{entry.DisplayName} ({ruleArch})",
+                    Optional = entry.Optional,
+                    ForceReinstall = entry.ForceReinstall,
+                    Archs = isAny ? null : ruleArch,
+                    ArchRules = new List<WheelArchRule>
+                    {
+                        new()
+                        {
+                            Arch = "*",
+                            GhRepo = rule.GhRepo,
+                            Tag = rule.Tag,
+                            AssetMatch = rule.AssetMatch,
+                            UseGhMirror = rule.UseGhMirror,
+                        },
+                    },
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(entry.Spec))
+            {
+                result.Add(new WheelCatalogEntry
+                {
+                    Key = UniqueKey(entry.Key),
+                    DisplayName = entry.DisplayName,
+                    Optional = entry.Optional,
+                    ForceReinstall = entry.ForceReinstall,
+                    Spec = entry.Spec,
+                    Archs = null,
+                });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>安装专用轮子（内置清单命中 arch）。</summary>
+    public static Task InstallSpecialWheelsAsync(TaskRunner runner, AppConfig config, ArchInfo arch, Action<string>? onOutput = null) =>
+        InstallSpecialWheelsAsync(runner, config, arch, WheelCatalog.Instance.Wheels, onOutput);
+
+    /// <summary>安装专用轮子列表（二级页用户列表）中适用于当前 arch 的全部条目；单项失败不阻断后续项。</summary>
+    public static async Task InstallSpecialWheelsAsync(TaskRunner runner, AppConfig config, ArchInfo arch,
+        IEnumerable<WheelCatalogEntry> entries, Action<string>? onOutput = null)
+    {
+        var list = entries.ToList();
+        var applicable = list.Where(e => e.MatchesArch(arch.Arch)).ToList();
+        if (applicable.Count == 0)
+        {
+            var archLabel = arch.Arch ?? "未识别";
+            onOutput?.Invoke(list.Count == 0
+                ? "[提示] 专用轮子依赖列表为空，可在「作者专用轮子」二级页添加或恢复默认清单"
+                : $"[提示] 列表中没有适用于当前架构（{archLabel}）的专用轮子");
+            return;
+        }
+        foreach (var entry in applicable)
+            await InstallSpecialWheelAsync(runner, config, arch, entry, onOutput).ConfigureAwait(false);
+    }
+
+    /// <summary>安装单个专用轮子条目（需已在 TaskRunner 任务槽内）。返回是否安装成功（跳过/失败返回 false）。</summary>
+    public static async Task<bool> InstallSpecialWheelAsync(TaskRunner runner, AppConfig config, ArchInfo arch,
+        WheelCatalogEntry entry, Action<string>? onOutput = null)
+    {
+        if (!entry.MatchesArch(arch.Arch))
+        {
+            var currentArch = arch.Arch ?? "未识别";
+            onOutput?.Invoke($"      [跳过] {entry.DisplayName}：仅适用架构 {entry.Archs}（当前 {currentArch}）");
+            return false;
+        }
+
+        var rule = entry.ResolveFor(arch.Arch);
+        string target;
+        if (entry.Spec is not null && rule is null) target = entry.Spec;
+        else if (rule?.GhRepo is not null)
+        {
+            string? url;
+            try
+            {
+                url = await FetchLatestWheelUrlAsync(rule.GhRepo, rule.AssetMatch, runner.Token, rule.Tag)
+                    .ConfigureAwait(false);
+                if (url is null)
+                    onOutput?.Invoke($"      [跳过] {entry.DisplayName}：{rule.GhRepo} 最新 release 未找到可用 .whl");
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // 404 = 仓库已删除或从未发布 release：这是清单过期/上游弃坑，不是网络故障，
+                // 按「跳过」提示而不是甩原始异常文本
+                url = null;
+                onOutput?.Invoke($"      [跳过] {entry.DisplayName}：上游仓库 {rule.GhRepo} 无可用 release（可能已下架），已跳过");
+            }
+            catch (Exception ex)
+            {
+                url = null;
+                onOutput?.Invoke($"      [警告] {entry.DisplayName}：查询 GitHub release 失败（{ex.Message}）");
+            }
+            if (url is null) return false;
+            target = rule.UseGhMirror ? MirrorPolicy.Github(url, config.EnvUpdate.GithubMirror) : url;
+            onOutput?.Invoke($"      {entry.DisplayName}：{target}");
+        }
+        else if (entry.Spec is null)
+        {
+            // 有清单条目但当前架构没有任何 gh 规则命中：上游本就没有该架构的构建
+            onOutput?.Invoke($"      [跳过] {entry.DisplayName}：当前架构（{arch.Arch ?? "未识别"}）无可用构建，已跳过");
+            return false;
+        }
+        else { return false; }
+
+        var extra = entry.ForceReinstall ? " --force-reinstall --no-deps" : string.Empty;
+        var idx = MirrorPolicy.PypiIndexArg(config.EnvUpdate.PypiMirror);
+        var code = await RunUvAsync(runner, config, $"pip install {CommandLine.Quote(target)}{extra} {idx}{PythonArg(config)}", onOutput)
+            .ConfigureAwait(false);
+        if (code != 0)
+        {
+            onOutput?.Invoke(entry.Optional ? $"      {entry.DisplayName} 跳过（可选组件失败）"
+                                           : $"      [警告] {entry.DisplayName} 安装失败（退出码 {code}）");
+            return false;
+        }
+        return true;
     }
 
     /// <summary>整合包根目录的项目通用依赖清单（SRS FR-8.6）：按序安装，除主清单外缺失即跳过。</summary>
