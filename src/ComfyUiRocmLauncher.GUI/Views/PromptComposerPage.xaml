@@ -3,7 +3,8 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls"
-      NavigationCacheMode="Required">
+      NavigationCacheMode="Required"
+      AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="{StaticResource GalleryGroupSpacing}" Padding="0,0,0,24">
 
@@ -56,7 +57,7 @@
                                     <Button x:Name="PickImageButton" Content="选择图片" Click="PickImage_Click" />
                                     <Button x:Name="ClearImageButton" Content="清除图片" Click="ClearImage_Click" />
                                 </controls:ActionWrapPanel>
-                                <TextBlock Text="图片会压缩后随请求发送到你在「API 设置」中配置的服务；仅支持支持视觉的模型。"
+                                <TextBlock Text="点击「选择图片」或把图片文件拖入窗口即可加载；图片压缩后发送至你配置的 API，需支持视觉的模型。"
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>

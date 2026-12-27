@@ -33,6 +33,26 @@
                 </StackPanel>
             </controls:GalleryExample>
 
+            <controls:GalleryExample x:Name="AiApiCard" Header="LLM API 设置">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="自购 OpenAI 兼容接口（/v1/chat/completions），供 AI 智能分析与提示词编写共用。Key 经 Windows DPAPI 按当前用户加密后落盘。"
+                               Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                    <TextBox x:Name="AiBaseUrlBox" Header="API 地址（BaseUrl）" PlaceholderText="https://api.example.com/v1" />
+                    <PasswordBox x:Name="AiApiKeyBox" Header="API Key" PlaceholderText="sk-..." />
+                    <TextBox x:Name="AiModelBox" Header="默认模型" PlaceholderText="可留空，保存后在页面下拉中选择" />
+                    <TextBox x:Name="AiSearchEndpointBox" Header="搜索端点（可选）" PlaceholderText="可选：SearXNG 兼容 JSON 端点（留空则只提供 webfetch）" />
+                    <PasswordBox x:Name="AiSearchKeyBox" Header="搜索端点 Key（可选）" PlaceholderText="可选" />
+                    <TextBox x:Name="AiTimeoutBox" Header="回答超时（分钟）" PlaceholderText="10" />
+                    <ToggleSwitch x:Name="AiEnableToolsToggle" Header="允许联网查证（function calling 工具循环）" />
+                    <controls:ActionWrapPanel>
+                        <Button x:Name="SaveAiApiButton" Content="保存 API 配置" Style="{StaticResource AccentButtonStyle}" Click="SaveAiApi_Click" />
+                        <Button x:Name="TestAiApiButton" Content="测试连接" Click="TestAiApi_Click" />
+                    </controls:ActionWrapPanel>
+                    <TextBlock x:Name="AiApiStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Text="测试连接只读取 /v1/models，不会发送对话内容或消耗对话额度。" />
+                </StackPanel>
+            </controls:GalleryExample>
+
             <controls:GalleryExample Header="关于与开源项目">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">

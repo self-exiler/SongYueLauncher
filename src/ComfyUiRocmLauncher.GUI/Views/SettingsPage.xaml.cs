@@ -1,6 +1,8 @@
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
 using ComfyUiRocmLauncher.Core.QqBot;
@@ -17,6 +19,7 @@ public sealed partial class SettingsPage : Page
     private bool _suppressEvents;
     private bool _cleaning;
     private int _usageVersion;
+    private CancellationTokenSource? _aiTestCts;
 
     public SettingsPage()
     {
@@ -45,7 +48,141 @@ public sealed partial class SettingsPage : Page
         GitHubUrlText.Text = RepoUrl;
         RefreshLanguageStatus();
         if (App.Services.ConfigSaveSuppressed) ConfigSuppressedPanel.Visibility = Visibility.Visible;
+        LoadAiApiForm();
         _ = RefreshUsageAsync();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is string s && s.Equals("api", StringComparison.OrdinalIgnoreCase))
+        {
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(200);
+                AiApiCard.StartBringIntoView();
+            });
+        }
+    }
+
+    // ---------- LLM API 配置卡（与 AI 日志诊断 / 提示词编写共用 AppConfig.AiApi） ----------
+
+    private void LoadAiApiForm()
+    {
+        var cfg = App.Services.Settings.AiApi;
+        AiBaseUrlBox.Text = cfg.BaseUrl;
+        AiApiKeyBox.Password = string.Empty;
+        AiApiKeyBox.PlaceholderText = string.IsNullOrWhiteSpace(cfg.ApiKeyCipher) ? "sk-..." : "已保存，留空表示不修改";
+        AiModelBox.Text = cfg.Model;
+        AiSearchEndpointBox.Text = cfg.SearchEndpoint;
+        AiSearchKeyBox.Password = string.Empty;
+        AiSearchKeyBox.PlaceholderText = string.IsNullOrWhiteSpace(cfg.SearchApiKeyCipher) ? "可选" : "已保存，留空表示不修改";
+        AiTimeoutBox.Text = Math.Max(1, cfg.AnswerTimeoutMs / 60_000).ToString();
+        AiEnableToolsToggle.IsOn = cfg.EnableTools;
+    }
+
+    private void SaveAiApi_Click(object sender, RoutedEventArgs e)
+    {
+        var cfg = App.Services.Settings.AiApi;
+        if (!TryValidateBaseUrl(AiBaseUrlBox.Text, out var error))
+        {
+            SetAiApiStatus(error, false);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(cfg.ApiKeyCipher) && string.IsNullOrWhiteSpace(AiApiKeyBox.Password))
+        {
+            SetAiApiStatus("请填写 API Key。", false);
+            return;
+        }
+
+        try
+        {
+            // 加密全部成功后才改共享配置，避免留下半份新配置
+            var apiKeyCipher = string.IsNullOrWhiteSpace(AiApiKeyBox.Password)
+                ? cfg.ApiKeyCipher : DpapiProtector.Protect(AiApiKeyBox.Password);
+            var searchKeyCipher = string.IsNullOrWhiteSpace(AiSearchKeyBox.Password)
+                ? cfg.SearchApiKeyCipher : DpapiProtector.Protect(AiSearchKeyBox.Password);
+            var minutes = int.TryParse(AiTimeoutBox.Text.Trim(), out var m) && m is >= 1 and <= 120 ? m : 10;
+
+            cfg.BaseUrl = AiBaseUrlBox.Text.Trim();
+            cfg.ApiKeyCipher = apiKeyCipher;
+            cfg.Model = AiModelBox.Text.Trim();
+            cfg.SearchEndpoint = AiSearchEndpointBox.Text.Trim();
+            cfg.SearchApiKeyCipher = searchKeyCipher;
+            cfg.EnableTools = AiEnableToolsToggle.IsOn;
+            cfg.AnswerTimeoutMs = minutes * 60_000;
+            App.Services.Save();
+            App.Services.FlushSave();
+            AiApiKeyBox.Password = string.Empty;
+            AiSearchKeyBox.Password = string.Empty;
+            LoadAiApiForm();
+            SetAiApiStatus("AI API 配置已保存，AI 分析与提示词编写将读取最新配置。", true);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidOperationException
+            or ArgumentException or PlatformNotSupportedException)
+        {
+            SetAiApiStatus("保存设置失败：" + ex.Message, false);
+        }
+    }
+
+    private async void TestAiApi_Click(object sender, RoutedEventArgs e)
+    {
+        if (_aiTestCts is not null) return;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(App.Services.ShutdownToken);
+        _aiTestCts = cts;
+        SetAiApiTesting(true);
+        try
+        {
+            var cfg = App.Services.Settings.AiApi;
+            var key = !string.IsNullOrWhiteSpace(AiApiKeyBox.Password)
+                ? AiApiKeyBox.Password
+                : DpapiProtector.Unprotect(cfg.ApiKeyCipher);
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                SetAiApiStatus("请填写 API Key 后再测试连接。", false);
+                return;
+            }
+            SetAiApiStatus("正在测试连接…", true);
+            var (ok, message) = await ComfyUiAiService.TestConnectionAsync(
+                AiBaseUrlBox.Text.Trim(), key, cancellationToken: cts.Token);
+            SetAiApiStatus(message, ok);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            SetAiApiStatus("测试连接出错：" + ex.Message, false);
+        }
+        finally
+        {
+            _aiTestCts = null;
+            SetAiApiTesting(false);
+        }
+    }
+
+    private void SetAiApiTesting(bool testing)
+    {
+        SaveAiApiButton.IsEnabled = !testing;
+        TestAiApiButton.IsEnabled = !testing;
+    }
+
+    private static bool TryValidateBaseUrl(string url, out string error)
+    {
+        url = url.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+        {
+            error = "请填写不含凭据、查询参数和片段的 http/https API 地址（例如 https://api.example.com/v1）。";
+            return false;
+        }
+        error = string.Empty;
+        return true;
+    }
+
+    private void SetAiApiStatus(string text, bool ok)
+    {
+        AiApiStatusText.Text = text;
+        AiApiStatusText.Foreground = ThemeHelper.Brush(ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush", ActualTheme);
     }
 
     private static void SelectByTag(RadioButtons group, string tag)

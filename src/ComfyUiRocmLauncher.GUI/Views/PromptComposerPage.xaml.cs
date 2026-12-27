@@ -38,8 +38,19 @@ public sealed partial class PromptComposerPage : Page
         ModelCombo.ItemsSource = _models;
         SkillDirBox.Text = App.Services.Settings.PromptComposer.SkillDirectory;
         InputModeOptions.SelectedIndex = 0;
-        Loaded += async (_, _) => await InitializeAsync();
+        Loaded += async (_, _) =>
+        {
+            _closed = false;
+            await InitializeAsync();
+        };
+        // NavigationCacheMode=Required 下切走页面会触发 Unloaded，但不能把页面永久标记为关闭
         Unloaded += (_, _) => CancelPending();
+    }
+
+    protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        CancelPending();
     }
 
     private bool IsImageMode =>
@@ -47,8 +58,6 @@ public sealed partial class PromptComposerPage : Page
 
     private void CancelPending()
     {
-        if (_closed) return;
-        _closed = true;
         _cts?.Cancel();
         _modelCts?.Cancel();
     }
@@ -174,9 +183,13 @@ public sealed partial class PromptComposerPage : Page
         if (_closed) return;
         var path = await UiHelpers.PickFileAsync(".png", ".jpg", ".jpeg", ".webp", ".bmp");
         if (string.IsNullOrWhiteSpace(path)) return;
+        await LoadImageFileAsync(await StorageFile.GetFileFromPathAsync(path));
+    }
+
+    private async Task LoadImageFileAsync(StorageFile file)
+    {
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(path);
             var attachment = await ImageAttachmentService.LoadAsync(file, App.Services.ShutdownToken);
             _image = attachment;
             var source = new SoftwareBitmapSource();
@@ -184,11 +197,62 @@ public sealed partial class PromptComposerPage : Page
             ImagePreview.Source = source;
             SetStatus("图片已压缩并就绪。", StatusKind.Ok);
         }
+        catch (OperationCanceledException) when (App.Services.ShutdownToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             SetStatus("读取图片失败：" + ex.Message, StatusKind.Err);
         }
     }
+
+    private void Page_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            if (e.DragUIOverride is { } ui)
+            {
+                ui.Caption = "导入图片用于反推";
+                ui.IsCaptionVisible = true;
+            }
+        }
+        else
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+        }
+        e.Handled = true;
+    }
+
+    private async void Page_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            var items = await e.DataView.GetStorageItemsAsync();
+            var file = items.OfType<StorageFile>().FirstOrDefault(IsImageFile);
+            if (file is null)
+            {
+                SetStatus("请拖入图片文件（png / jpg / jpeg / webp / bmp）。", StatusKind.Err);
+                return;
+            }
+            // 拖到窗口任意位置都自动切到图像反推模式
+            var imageRadio = InputModeOptions.Items.OfType<RadioButton>()
+                .FirstOrDefault(r => Equals(r.Tag, "image"));
+            if (imageRadio is not null && !IsImageMode)
+            {
+                imageRadio.IsChecked = true;
+                InputMode_SelectionChanged(this, new RoutedEventArgs());
+            }
+            await LoadImageFileAsync(file);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("拖入文件加载失败：" + ex.Message, StatusKind.Err);
+        }
+    }
+
+    private static bool IsImageFile(StorageFile file) =>
+        file.FileType.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
 
     private void ClearImage_Click(object sender, RoutedEventArgs e)
     {
@@ -397,7 +461,7 @@ public sealed partial class PromptComposerPage : Page
     private void ApiSettings_Click(object sender, RoutedEventArgs e)
     {
         if (_cts is not null) return;
-        Frame?.Navigate(typeof(SettingsPage));
+        Frame?.Navigate(typeof(SettingsPage), "api");
     }
 
     private void SetStatus(string text, StatusKind kind)
