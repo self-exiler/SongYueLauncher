@@ -134,13 +134,50 @@ public sealed class UiaDriver
         }
 
         Thread.Sleep(800);
+        if (!IsVisibleNamed(window, visibleGroupHeader))
+        {
+            // 兜底：WinUI TitleBar 内建汉堡按钮可能没有含 PaneToggle 的 AutomationId，
+            // 它位于窗口左上角标题栏区域，按几何位置点击。
+            var left = window.Current.BoundingRectangle.Left;
+            var top = window.Current.BoundingRectangle.Top;
+            var candidates = new List<(double Score, AutomationElement Button)>();
+            foreach (AutomationElement b in window.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)))
+            {
+                try
+                {
+                    var r = b.Current.BoundingRectangle;
+                    if (r.X - left is >= 0 and <= 80 && r.Y - top is >= 0 and <= 90)
+                        candidates.Add((r.X + r.Y, b));
+                }
+                catch (ElementNotAvailableException) { /* 页面切换中被销毁的瞬时按钮跳过 */ }
+            }
+            candidates.Sort((a, b) => a.Score.CompareTo(b.Score));
+            foreach (var (_, b) in candidates)
+            {
+                try
+                {
+                    if (b.GetCurrentPattern(InvokePattern.Pattern) is InvokePattern ip2)
+                    {
+                        ip2.Invoke();
+                        break;
+                    }
+                }
+                catch (ElementNotAvailableException) { }
+            }
+            Thread.Sleep(900);
+        }
         Assert(IsVisibleNamed(window, visibleGroupHeader), $"侧栏展开后仍未看到分组标题 '{visibleGroupHeader}'");
     }
 
     private static bool IsVisibleNamed(AutomationElement root, string exactName)
     {
-        var el = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, exactName));
-        return el is not null && !el.Current.IsOffscreen;
+        try
+        {
+            var el = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, exactName));
+            return el is not null && !el.Current.IsOffscreen;
+        }
+        catch (ElementNotAvailableException) { return false; }
     }
 
     public AutomationElement? FindElementNamed(AutomationElement root, string exactName) =>
@@ -225,6 +262,60 @@ public sealed class UiaDriver
     public void Assert(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    /// <summary>导航到指定页面：紧凑侧栏直接按名称选择；不可见时展开侧栏再选。</summary>
+    public void NavigateToPage(AutomationElement window, string groupHeader, string itemName)
+    {
+        var direct = FindElementNamed(window, itemName);
+        bool directVisible = false;
+        try { directVisible = direct is not null && !direct.Current.IsOffscreen; }
+        catch (ElementNotAvailableException) { }
+        if (directVisible && direct is not null)
+        {
+            SelectElement(direct);
+            Thread.Sleep(1000);
+            return;
+        }
+        ExpandNavigationPane(window, groupHeader);
+        SelectByName(window, itemName);
+        Thread.Sleep(1000);
+    }
+
+    /// <summary>展开指定 ComboBox 并选择下拉项，返回选中后的 Name。</summary>
+    public string? SelectComboItem(AutomationElement window, string comboAutomationId, string itemName)
+    {
+        var combo = FindByAutomationId(window, comboAutomationId)
+            ?? throw new InvalidOperationException($"未找到下拉框 {comboAutomationId}");
+        if (combo.GetCurrentPattern(ExpandCollapsePattern.Pattern) is ExpandCollapsePattern ecp)
+        {
+            ecp.Expand();
+            Thread.Sleep(500);
+        }
+        var item = FindByExact(combo, ControlType.ListItem, itemName)
+            ?? window.FindAll(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                new PropertyCondition(AutomationElement.NameProperty, itemName))).Cast<AutomationElement>().FirstOrDefault();
+        Assert(item is not null, $"下拉框 {comboAutomationId} 中未找到项 {itemName}");
+        SelectElement(item!);
+        Thread.Sleep(500);
+        try { if (combo.GetCurrentPattern(ExpandCollapsePattern.Pattern) is ExpandCollapsePattern ecp2) ecp2.Collapse(); }
+        catch (ElementNotAvailableException) { }
+        Thread.Sleep(300);
+
+        if (combo.GetCurrentPattern(SelectionPattern.Pattern) is SelectionPattern sp)
+            return sp.Current.GetSelection().FirstOrDefault()?.Current.Name;
+        var selectedText = combo.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+        return selectedText?.Current.Name;
+    }
+
+    /// <summary>按 Name 选择侧栏项、单选或按钮（供页面导航使用）。</summary>
+    public void SelectByName(AutomationElement window, string name)
+    {
+        var el = FindElementNamed(window, name) ?? throw new InvalidOperationException($"未找到 UIA 元素 '{name}'");
+        SelectElement(el);
+        Thread.Sleep(800);
     }
 
     private void SelectElement(AutomationElement el)

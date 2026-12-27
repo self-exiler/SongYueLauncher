@@ -7,7 +7,10 @@ public sealed record PromptSkillView(
     string Description,
     PromptSkillKindView Kind,
     bool Enabled,
-    IReadOnlyList<string> RequiredCapabilities);
+    IReadOnlyList<string> RequiredCapabilities)
+{
+    public override string ToString() => Name;
+}
 
 public enum PromptSkillKindView
 {

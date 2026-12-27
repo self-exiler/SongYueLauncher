@@ -86,10 +86,10 @@ public static class Program
                 {
                     driver.ResizeWindow(win!, 720, 800);
                     Thread.Sleep(800);
-                    string[] tileNames = ["环境与更新", "插件管理", "启动参数", "环境变量", "QQ 机器人"];
+                    string[] tileNames = ["环境与更新", "插件管理", "启动参数", "环境变量", "QQ 机器人", "提示词编写"];
                     var tiles = tileNames.Select(n => driver.FindButton(win!, n)).ToList();
                     if (tiles.Any(t => t is null))
-                        throw new InvalidOperationException("窄窗口下未找到全部 5 个主页磁贴按钮");
+                        throw new InvalidOperationException("窄窗口下未找到全部 6 个主页磁贴按钮");
 
                     var strip = driver.FindByAutomationId(win!, "FeatureTilesScroller");
                     if (strip?.GetCurrentPattern(ScrollPattern.Pattern) is not ScrollPattern sp)
@@ -133,18 +133,20 @@ public static class Program
                 driver.OpenSettingsPage(win!, "界面主题");
                 driver.Assert(driver.HasElementNamed(win!, "AppData 数据清理"), "AppData 清理卡片标题未显示");
 
-                // 侧栏分组：启动器工具 → 环境变量 → 扩展功能 → QQ 机器人（最后一个菜单项，设置齿轮在其下方）
+                // 侧栏分组：启动器工具 → 环境变量 → 扩展功能 → QQ 机器人 → 提示词编写 → 设置（齿轮在底部）
                 driver.ExpandNavigationPane(win!, "扩展功能");
                 var extHeader = driver.FindElementNamed(win!, "扩展功能");
                 var qqBotItem = driver.FindElementNamed(win!, "QQ 机器人");
+                var promptItem = driver.FindElementNamed(win!, "提示词编写");
                 var envVarsItem = driver.FindElementNamed(win!, "环境变量");
                 var settingsItem = driver.FindByAutomationId(win!, "SettingsItem");
-                if (extHeader is null || qqBotItem is null || envVarsItem is null || settingsItem is null)
-                    throw new InvalidOperationException("缺少「扩展功能」分组标题、「QQ 机器人」、「环境变量」或底部设置入口");
+                if (extHeader is null || qqBotItem is null || promptItem is null || envVarsItem is null || settingsItem is null)
+                    throw new InvalidOperationException("缺少「扩展功能」分组标题、「QQ 机器人」、「提示词编写」、「环境变量」或底部设置入口");
                 driver.Assert(envVarsItem.Current.BoundingRectangle.Y < extHeader.Current.BoundingRectangle.Y &&
                               extHeader.Current.BoundingRectangle.Y < qqBotItem.Current.BoundingRectangle.Y &&
-                              qqBotItem.Current.BoundingRectangle.Y < settingsItem.Current.BoundingRectangle.Y,
-                    "侧栏顺序应为：环境变量 → 扩展功能 → QQ 机器人 → 设置");
+                              qqBotItem.Current.BoundingRectangle.Y < promptItem.Current.BoundingRectangle.Y &&
+                              promptItem.Current.BoundingRectangle.Y < settingsItem.Current.BoundingRectangle.Y,
+                    "侧栏顺序应为：环境变量 → 扩展功能 → QQ 机器人 → 提示词编写 → 设置");
             });
 
             // 2. 版本与 GitHub
@@ -272,6 +274,74 @@ public static class Program
                 driver.BringToFront(win!);
                 ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "08-defaults-restored.png"));
                 driver.CloseWindowGracefully(proc!, win!);
+            });
+
+            // 7b. 提示词编写页（在设置恢复默认中文后、AppData 清理前的顺序无关位置执行）
+            Step("提示词编写页：导航、Skill 目录导入持久化、双模式切换与未配置保护", () =>
+            {
+                // 上一步末尾已关闭窗口，这里启动新的隔离实例
+                (proc, win) = driver.LaunchIsolated(exePath, dataDir);
+                driver.NavigateToPage(win!, "扩展功能", "提示词编写");
+                driver.Assert(driver.WaitFor(() => driver.HasElementNamed(win!, "碎片化输入（口语、不成体系均可）") ||
+                    driver.HasElementNamed(win!, "Fragmented Input (casual or unstructured is fine)"),
+                    TimeSpan.FromSeconds(10), "提示词编写页未加载"), "提示词编写页输入区未出现");
+
+                var dirBox = driver.FindByAutomationId(win!, "SkillDirBox");
+                var fragBox = driver.FindByAutomationId(win!, "FragmentBox");
+                var imagePanel = driver.FindByAutomationId(win!, "ImagePanel");
+                driver.Assert(dirBox is not null && fragBox is not null,
+                    "Skill 目录 / 碎片化输入控件缺失");
+
+                // 默认文字模式：图片面板隐藏（Collapsed 时不在 UIA 树中或宽度为 0）；切换图像反推后出现选择图片按钮
+                var pickImageBefore = driver.FindButton(win!, "选择图片");
+                driver.Assert(pickImageBefore is null || pickImageBefore.Current.BoundingRectangle.Width == 0,
+                    "文字模式下「选择图片」按钮不应可见");
+                driver.SelectRadioByName(win!, "图像反推");
+                Thread.Sleep(600);
+                var pickImageAfter = driver.FindButton(win!, "选择图片");
+                driver.Assert(pickImageAfter is not null && pickImageAfter.Current.BoundingRectangle.Width > 0,
+                    "切换图像反推后「选择图片」按钮仍不可见");
+
+                // 外部 Skill 清单目录导入并落盘
+                var skillDir = Path.Combine(tempRoot, "external-skills");
+                Directory.CreateDirectory(skillDir);
+                File.WriteAllText(Path.Combine(skillDir, "manifest.json"), """
+                {
+                  "schemaVersion": 1,
+                  "skills": [
+                    {
+                      "id": "uia-test-gen", "name": "UIA 测试生图 Skill", "kind": "generation",
+                      "groups": [{"id":"subject","labelZh":"主体","labelEn":"Subject"}]
+                    }
+                  ]
+                }
+                """);
+                var dirEdit = dirBox is not null && dirBox.GetCurrentPattern(ValuePattern.Pattern) is not null
+                    ? dirBox
+                    : dirBox?.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+                driver.Assert(dirEdit is not null, "Skill 目录输入框未找到");
+                ((ValuePattern)dirEdit!.GetCurrentPattern(ValuePattern.Pattern)).SetValue(skillDir);
+                Thread.Sleep(300);
+                driver.ClickButton(win!, "重新加载");
+                Thread.Sleep(1200);
+
+                // ComboBox 未展开时其非选中项不在 UIA 树中：通过下拉选择新增的测试 Skill 并核对选中项
+                var selectedSkill = driver.SelectComboItem(win!, "GenerationSkillCombo", "UIA 测试生图 Skill");
+                driver.Assert(selectedSkill == "UIA 测试生图 Skill", $"生图 Skill 未成功选中，当前选中为：{selectedSkill}");
+
+                var cfg = ReadJsonConfig(dataDir);
+                driver.Assert(cfg.GetProperty("PromptComposer").GetProperty("SkillDirectory").GetString() == skillDir,
+                    "SkillDirectory 未持久化到 config.json");
+
+                // 切回文字模式并验证未配置 API 的保护提示（不崩溃、不发请求）
+                driver.SelectRadioByName(win!, "文字模式");
+                driver.ClickButton(win!, "生成提示词");
+                Thread.Sleep(800);
+                driver.Assert(driver.HasText(win!, "尚未配置 AI API：请点击「API 设置」。"), "未配置 API 时缺少保护提示");
+
+                driver.BringToFront(win!);
+                ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "09-prompt-composer.png"));
             });
 
             // 8. 真实配置保护校验
@@ -406,7 +476,7 @@ public static class Program
         {
             _failures++;
             Results.Add($"[FAIL] {name} -> {ex.Message}");
-            Console.WriteLine($"[FAIL] {name} -> {ex.Message}");
+            Console.WriteLine($"[FAIL] {name} -> {ex}");
         }
     }
 
