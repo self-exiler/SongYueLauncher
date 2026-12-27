@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AiLogDiagnostics</RootNamespace>
+    <AssemblyName>AiLogDiagnostics</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <Description>AI 日志诊断功能模块：错误日志三类扫描与指纹归并、内嵌诊断系统提示词与领域画像，依赖 AiAgent.Core 底座。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AiAgent.Core\AiAgent.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AiLogDiagnostics.Test" />
+  </ItemGroup>
+
+</Project>
