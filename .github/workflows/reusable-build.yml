@@ -86,7 +86,29 @@ jobs:
         env:
           BUILD_VERSION: ${{ inputs.version }}
           BUILD_ARGS: ${{ inputs.build_args }}
-        run: ./installer/build.ps1 -Version $env:BUILD_VERSION $env:BUILD_ARGS
+        run: |
+          # BUILD_ARGS 为空时不能直接展开进命令行：PowerShell 会把空环境变量当成一个
+          # 空字符串位置参数，脚本立刻报 "A positional parameter cannot be found"。
+          # 同时变量值不会在解析期被识别为开关名，必须解析后按哈希表 splat 传参。
+          $params = @{ Version = $env:BUILD_VERSION }
+          if (-not [string]::IsNullOrWhiteSpace($env:BUILD_ARGS)) {
+            $tokens = @($env:BUILD_ARGS -split '\s+' | Where-Object { $_ })
+            for ($i = 0; $i -lt $tokens.Count; $i++) {
+              $tok = $tokens[$i]
+              if ($tok -notmatch '^-([A-Za-z][A-Za-z0-9]*)(?::(.+))?$') {
+                throw "无法识别的 build_args 片段：'$tok'（仅支持 -开关 或 -参数 值 形式）"
+              }
+              $name = $Matches[1]
+              $inline = $Matches[2]
+              if ($inline) { $params[$name] = $inline; continue }
+              if ($i + 1 -lt $tokens.Count -and $tokens[$i + 1] -notmatch '^-') {
+                $params[$name] = $tokens[++$i]
+              } else {
+                $params[$name] = $true
+              }
+            }
+          }
+          ./installer/build.ps1 @params
 
       - name: 上传产物
         uses: actions/upload-artifact@v7
