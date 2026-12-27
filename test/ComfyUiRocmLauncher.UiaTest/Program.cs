@@ -344,6 +344,48 @@ public static class Program
                 ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "09-prompt-composer.png"));
             });
 
+            // 7c. 设置页 LLM API 配置卡 + 缓存页面往返可用性
+            Step("设置页提供 LLM API 配置卡，且提示词页离开再回来后仍可交互", () =>
+            {
+                driver.OpenSettingsPage(win!, "LLM API 设置");
+                driver.Assert(driver.FindByAutomationId(win!, "AiBaseUrlBox") is not null &&
+                              driver.FindByAutomationId(win!, "SaveAiApiButton") is not null &&
+                              driver.FindByAutomationId(win!, "TestAiApiButton") is not null,
+                    "设置页缺少 BaseUrl / 保存 / 测试连接控件");
+
+                string BaseUrl() => ReadJsonConfig(dataDir).GetProperty("AiApi").GetProperty("BaseUrl").GetString() ?? string.Empty;
+                void SetBox(string id, string value)
+                {
+                    var box = driver.FindByAutomationId(win!, id)!;
+                    var target = box.GetCurrentPattern(ValuePattern.Pattern) is not null ? box :
+                        box.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))!;
+                    ((ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+                }
+
+                SetBox("AiBaseUrlBox", "not-a-valid-url");
+                driver.ClickButton(win!, "保存 API 配置");
+                Thread.Sleep(600);
+                driver.Assert(BaseUrl() == string.Empty, "非法 BaseUrl 不应写入 config.json");
+
+                SetBox("AiBaseUrlBox", "https://api.example.com/v1");
+                SetBox("AiApiKeyBox", "uia-dummy-key-12345");
+                driver.ClickButton(win!, "保存 API 配置");
+                Thread.Sleep(900);
+                driver.Assert(BaseUrl() == "https://api.example.com/v1", "有效 BaseUrl 未写入 config.json");
+                var cipher = ReadJsonConfig(dataDir).GetProperty("AiApi").GetProperty("ApiKeyCipher").GetString();
+                driver.Assert(!string.IsNullOrWhiteSpace(cipher) && !cipher.Contains("uia-dummy-key"), "API Key 未加密或明文落盘");
+
+                driver.BringToFront(win!);
+                ScreenCapture.Capture(win!, Path.Combine(artifactsDir, "10-settings-api-card.png"));
+
+                // 往返到提示词页（NavigationCacheMode=Required 缓存实例），确认输入框仍可编辑
+                driver.NavigateToPage(win!, "扩展功能", "提示词编写");
+                driver.Assert(driver.WaitFor(() => driver.FindByAutomationId(win!, "FragmentBox") is not null,
+                    TimeSpan.FromSeconds(8), "返回提示词页后未找到输入框"), "提示词页缓存实例往返失败");
+                SetBox("FragmentBox", "缓存页面往返测试输入");
+                Thread.Sleep(300);
+            });
+
             // 8. 真实配置保护校验
             Step("用户真实 AppData config.json 未被测试改动", () =>
             {
