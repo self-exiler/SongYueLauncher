@@ -65,16 +65,30 @@ public sealed class AgentRuntime : IDisposable
         Action<string>? onStatus = null,
         CancellationToken cancellationToken = default)
     {
+        var prompt = userPrompt ?? spec.ResolveUserPrompt();
+        if (string.IsNullOrWhiteSpace(prompt))
+            return new AgentRunResult(false, string.Empty, "缺少用户提示词。");
+        return await RunAsync(spec, modelId, [new ChatMessage(ChatRole.User, prompt)],
+            onDelta, onStatus, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>多模态运行入口：支持文本 + 图片 data URL 等 <see cref="ChatMessage"/> 内容片段。</summary>
+    public async Task<AgentRunResult> RunAsync(
+        AgentSpec spec,
+        string modelId,
+        IReadOnlyList<ChatMessage> messages,
+        Action<string>? onDelta = null,
+        Action<string>? onStatus = null,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(spec);
+        if (messages is null || messages.Count == 0)
+            return new AgentRunResult(false, string.Empty, "缺少用户提示词。");
         var options = _optionsFactory();
         if (!options.IsConfigured)
             return new AgentRunResult(false, string.Empty, "尚未配置 AI API：请点击「API 设置」填写 BaseUrl 与 API Key。");
         if (string.IsNullOrWhiteSpace(modelId))
             return new AgentRunResult(false, string.Empty, "请先选择一个模型。");
-
-        var prompt = userPrompt ?? spec.ResolveUserPrompt();
-        if (string.IsNullOrWhiteSpace(prompt))
-            return new AgentRunResult(false, string.Empty, "缺少用户提示词。");
 
         var policy = spec.Policy;
         var timeoutMs = policy.TimeoutMs > 0 ? policy.TimeoutMs : options.AnswerTimeoutMs;
@@ -114,7 +128,7 @@ public sealed class AgentRuntime : IDisposable
             };
 
             var agent = new ChatClientAgent(pipeline, agentOptions);
-            await foreach (var update in agent.RunStreamingAsync(prompt, cancellationToken: timeout.Token)
+            await foreach (var update in agent.RunStreamingAsync(messages, cancellationToken: timeout.Token)
                 .ConfigureAwait(false))
             {
                 if (string.IsNullOrEmpty(update.Text)) continue;

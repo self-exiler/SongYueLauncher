@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AiPromptComposer</RootNamespace>
+    <AssemblyName>AiPromptComposer</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <Description>AI 提示词编写功能模块：内嵌元系统提示词、外部 skill 清单导入、文字/图像反推双模式与中英文成对标签输出，依赖 AiAgent.Core。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AiAgent.Core\AiAgent.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\default-skills.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AiPromptComposer.Test" />
+  </ItemGroup>
+
+</Project>
