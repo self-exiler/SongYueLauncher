@@ -117,5 +117,25 @@
         <Setter Property="Height" Value="1" />
         <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
     </Style>
+    <!-- Fluent Settings 平底行：左标题/副说明，右紧凑控件；供 Expander 组内使用 -->
+    <Style TargetType="controls:SettingsRow">
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:SettingsRow">
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnSpacing="12" ColumnDefinitions="*,Auto">
+                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{TemplateBinding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="{TemplateBinding Description}" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ContentPresenter Grid.Column="1" VerticalAlignment="Center"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas</FontFamily>
 </ResourceDictionary>

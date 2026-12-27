@@ -5,136 +5,158 @@
       xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls"
       NavigationCacheMode="Required">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="{StaticResource GalleryGroupSpacing}">
+        <StackPanel Spacing="12" Padding="0,0,0,24">
 
-            <controls:GalleryExample Header="界面主题">
-                <StackPanel Spacing="10">
-                    <RadioButtons x:Name="ThemeOptions" MaxColumns="3" SelectionChanged="ThemeOptions_SelectionChanged">
-                        <RadioButton Content="跟随系统" Tag="default" />
-                        <RadioButton Content="浅色" Tag="light" />
-                        <RadioButton Content="深色" Tag="dark" />
-                    </RadioButtons>
-                    <TextBlock Text="选择后立即应用到所有窗口，并自动保存到配置文件。" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                </StackPanel>
-            </controls:GalleryExample>
-
-            <controls:GalleryExample Header="界面语言">
-                <StackPanel Spacing="10">
-                    <RadioButtons x:Name="LanguageRadioOptions" MaxColumns="3" SelectionChanged="LanguageRadioOptions_SelectionChanged">
-                        <RadioButton Content="跟随 Windows 显示语言" Tag="auto" />
-                        <RadioButton Content="简体中文" Tag="zh-CN" />
-                        <RadioButton Content="English" Tag="en-US" />
-                    </RadioButtons>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="当前生效语言：" Style="{StaticResource SecondaryTextStyle}" />
-                        <TextBlock x:Name="CurrentLanguageText" Style="{StaticResource SecondaryTextStyle}" />
-                    </StackPanel>
-                    <TextBlock Text="更改语言将在下次启动时生效。" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                </StackPanel>
-            </controls:GalleryExample>
-
-            <controls:GalleryExample x:Name="AiApiCard" Header="LLM API 设置">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="自购 OpenAI 兼容接口（/v1/chat/completions），供 AI 智能分析与提示词编写共用。Key 经 Windows DPAPI 按当前用户加密后落盘。"
-                               Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                    <TextBox x:Name="AiBaseUrlBox" Header="API 地址（BaseUrl）" PlaceholderText="https://api.example.com/v1" />
-                    <PasswordBox x:Name="AiApiKeyBox" Header="API Key" PlaceholderText="sk-..." />
-                    <TextBox x:Name="AiModelBox" Header="默认模型" PlaceholderText="可留空，保存后在页面下拉中选择" />
-                    <TextBox x:Name="AiSearchEndpointBox" Header="搜索端点（可选）" PlaceholderText="可选：SearXNG 兼容 JSON 端点（留空则只提供 webfetch）" />
-                    <PasswordBox x:Name="AiSearchKeyBox" Header="搜索端点 Key（可选）" PlaceholderText="可选" />
-                    <TextBox x:Name="AiTimeoutBox" Header="回答超时（分钟）" PlaceholderText="10" />
-                    <ToggleSwitch x:Name="AiEnableToolsToggle" Header="允许联网查证（function calling 工具循环）" />
-                    <controls:ActionWrapPanel>
-                        <Button x:Name="SaveAiApiButton" Content="保存 API 配置" Style="{StaticResource AccentButtonStyle}" Click="SaveAiApi_Click" />
-                        <Button x:Name="TestAiApiButton" Content="测试连接" Click="TestAiApi_Click" />
-                    </controls:ActionWrapPanel>
-                    <TextBlock x:Name="AiApiStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                               AutomationProperties.LiveSetting="Polite" Text="测试连接只读取 /v1/models，不会发送对话内容或消耗对话额度。" />
-                </StackPanel>
-            </controls:GalleryExample>
-
-            <controls:GalleryExample Header="关于与开源项目">
-                <StackPanel Spacing="12">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
-                        <Image Source="/Assets/AppIcon.ico" Width="44" Height="44" VerticalAlignment="Top" />
-                        <StackPanel Grid.Column="1" Spacing="4">
-                            <TextBlock Text="松月启动器" Style="{StaticResource SubtitleTextBlockStyle}" FontWeight="SemiBold" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="版本号：" Style="{StaticResource SecondaryTextStyle}" />
-                                <TextBlock x:Name="VersionText" FontFamily="{StaticResource MonoFontFamily}" />
+            <!-- 1. 外观与语言 -->
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="外观与语言" IsExpanded="True">
+                <StackPanel>
+                    <controls:SettingsRow Title="界面主题" Description="更改后立即应用到所有窗口，并自动保存到配置文件。">
+                        <RadioButtons x:Name="ThemeOptions" MaxColumns="3" SelectionChanged="ThemeOptions_SelectionChanged">
+                            <RadioButton Content="跟随系统" Tag="default" />
+                            <RadioButton Content="浅色" Tag="light" />
+                            <RadioButton Content="深色" Tag="dark" />
+                        </RadioButtons>
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="界面语言" Description="更改语言将在下次启动时生效。">
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
+                            <RadioButtons x:Name="LanguageRadioOptions" MaxColumns="3" SelectionChanged="LanguageRadioOptions_SelectionChanged">
+                                <RadioButton Content="跟随 Windows 显示语言" Tag="auto" />
+                                <RadioButton Content="简体中文" Tag="zh-CN" />
+                                <RadioButton Content="English" Tag="en-US" />
+                            </RadioButtons>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                <TextBlock Text="当前生效语言：" Style="{StaticResource SecondaryTextStyle}" />
+                                <TextBlock x:Name="CurrentLanguageText" Style="{StaticResource SecondaryTextStyle}" />
                             </StackPanel>
                         </StackPanel>
-                    </Grid>
+                    </controls:SettingsRow>
+                </StackPanel>
+            </Expander>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="GitHub 项目地址" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <!-- 2. LLM API 设置 -->
+            <Expander x:Name="AiApiCard" Style="{StaticResource GalleryExpanderStyle}" Header="LLM API 设置" IsExpanded="True">
+                <StackPanel>
+                    <TextBlock Margin="8,0,8,8" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                               Text="自购 OpenAI 兼容接口（/v1/chat/completions），供 AI 智能分析与提示词编写共用。Key 经 Windows DPAPI 按当前用户加密后落盘。" />
+                    <controls:SettingsRow Title="API 地址（BaseUrl）" Description="通常以 /v1 结尾，客户端会自动补全并归一化斜杠">
+                        <TextBox x:Name="AiBaseUrlBox" Width="280" PlaceholderText="https://api.example.com/v1" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="API Key" Description="明文只在内存中存在，不会写入配置文件">
+                        <PasswordBox x:Name="AiApiKeyBox" Width="280" PlaceholderText="sk-..." />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="默认模型" Description="可留空，保存后在页面下拉中选择">
+                        <TextBox x:Name="AiModelBox" Width="280" PlaceholderText="可留空，保存后在页面下拉中选择" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="搜索端点（可选）" Description="SearXNG 兼容 JSON 端点（留空则只提供 webfetch）">
+                        <TextBox x:Name="AiSearchEndpointBox" Width="280" PlaceholderText="可选：SearXNG 兼容 JSON 端点（留空则只提供 webfetch）" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="搜索端点 Key（可选）" Description="同样以 DPAPI 加密落盘">
+                        <PasswordBox x:Name="AiSearchKeyBox" Width="280" PlaceholderText="可选" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="回答超时（分钟）" Description="默认 10 分钟；联网查证可能较慢">
+                        <TextBox x:Name="AiTimeoutBox" Width="120" PlaceholderText="10" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <controls:SettingsRow Title="允许联网查证（function calling 工具循环）" Description="开启后 agent 可调用 webfetch 与已配置的 websearch 工具">
+                        <ToggleSwitch x:Name="AiEnableToolsToggle" OnContent="" OffContent=""
+                                      AutomationProperties.Name="允许联网查证（function calling 工具循环）" />
+                    </controls:SettingsRow>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <StackPanel Padding="8,12" Spacing="8">
+                        <controls:ActionWrapPanel>
+                            <Button x:Name="SaveAiApiButton" Content="保存 API 配置" Style="{StaticResource AccentButtonStyle}" Click="SaveAiApi_Click" />
+                            <Button x:Name="TestAiApiButton" Content="测试连接" Click="TestAiApi_Click" />
+                        </controls:ActionWrapPanel>
+                        <TextBlock Text="测试连接只读取 /v1/models，不会发送对话内容或消耗对话额度。" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="AiApiStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 3. AppData 数据清理 -->
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="AppData 数据清理" IsExpanded="True">
+                <StackPanel Padding="0,0,0,8">
+                    <Grid Margin="8,0,8,8" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <TextBlock Text="清理目录" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Name="DataDirText" Grid.Column="1" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <CheckBox x:Name="ClearConfigCheck" VerticalAlignment="Center" Content="配置文件（config.json 与损坏备份）" />
+                        <TextBlock x:Name="ConfigUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <TextBlock Margin="36,0,8,6" Text="勾选后将重置全部路径、启动参数、AI API 密钥与 QQ 机器人凭据及界面偏好，下次启动恢复默认。"
+                               Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <CheckBox x:Name="ClearLogsCheck" VerticalAlignment="Center" Content="运行日志（logs 目录下的日志文件）" IsChecked="True" />
+                        <TextBlock x:Name="LogsUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <CheckBox x:Name="ClearBotCheck" VerticalAlignment="Center" Content="QQ 机器人数据（qqbot 目录）" />
+                        <TextBlock x:Name="BotUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <CheckBox x:Name="ClearBackupCheck" VerticalAlignment="Center" Content="插件备份（plugin_backup 目录）" />
+                        <TextBlock x:Name="BackupUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <StackPanel Padding="8,8,8,0" Spacing="8">
+                        <TextBlock x:Name="DataUsageText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <TextBlock Text="仅清理本启动器自有的数据，不会删除 ComfyUI 整合包、模型与自定义节点，也不会触碰目录下其他软件的文件夹。"
+                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <controls:ActionWrapPanel>
+                            <Button x:Name="ClearDataButton" Content="清除所选数据…" Click="ClearData_Click" />
+                            <Button x:Name="RefreshUsageButton" Content="刷新占用统计" Click="RefreshUsage_Click" />
+                            <Button Content="打开数据目录" Click="OpenDataDir_Click" />
+                        </controls:ActionWrapPanel>
+                        <TextBlock x:Name="DataCleanStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel x:Name="ConfigSuppressedPanel" Visibility="Collapsed" Spacing="10">
+                            <InfoBar IsOpen="True" IsClosable="False" Severity="Warning"
+                                     Title="本次会话已暂停配置自动保存"
+                                     Message="清除配置文件后，本次运行中的修改不会再写回 config.json。退出并重新启动后将使用默认配置并恢复自动保存。" />
+                            <Button Content="立即退出启动器（稍后手动重新打开）" HorizontalAlignment="Left"
+                                    Style="{StaticResource AccentButtonStyle}" Click="ExitAfterClean_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- 4. 关于与开源项目 -->
+            <Expander Style="{StaticResource GalleryExpanderStyle}" Header="关于与开源项目" IsExpanded="True">
+                <StackPanel Padding="0,0,0,8">
+                    <Grid Style="{StaticResource GallerySubRowStyle}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <Image Source="/Assets/AppIcon.ico" Width="32" Height="32" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="松月启动器" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="版本号：" Style="{StaticResource SecondaryTextStyle}" />
+                                <TextBlock x:Name="VersionText" FontFamily="{StaticResource MonoFontFamily}" Style="{StaticResource SecondaryTextStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="GitHub 项目地址" Style="{StaticResource SecondaryTextStyle}" />
+                    </Grid>
+                    <Border Style="{StaticResource CardDividerStyle}" />
+                    <StackPanel Padding="8,12,8,4" Spacing="8">
                         <TextBlock x:Name="GitHubUrlText" Text="https://github.com/self-exiler/SongYueLauncher"
                                    FontFamily="{StaticResource MonoFontFamily}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <controls:ActionWrapPanel>
-                        <Button Content="打开项目主页" Click="OpenRepo_Click" />
-                        <Button Content="查看发布版本" Click="OpenReleases_Click" />
-                        <Button Content="复制链接" Click="CopyRepoUrl_Click" />
-                    </controls:ActionWrapPanel>
-                </StackPanel>
-            </controls:GalleryExample>
-
-            <controls:GalleryExample Header="AppData 数据清理">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="清理目录" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <TextBlock x:Name="DataDirText" FontFamily="{StaticResource MonoFontFamily}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" />
-                    <TextBlock Text="仅清理本启动器自有的数据，不会删除 ComfyUI 整合包、模型与自定义节点，也不会触碰目录下其他软件的文件夹（如 our-free-model、qq-bot）。"
-                               Style="{StaticResource GalleryDescriptionStyle}" TextWrapping="Wrap" />
-
-                    <StackPanel Spacing="6">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <CheckBox x:Name="ClearConfigCheck" Content="配置文件（config.json 与损坏备份）" />
-                            <TextBlock x:Name="ConfigUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
-                        </Grid>
-                        <TextBlock Margin="32,0,0,0" Text="勾选后将重置全部路径、启动参数、AI API 密钥与 QQ 机器人凭据及界面偏好，下次启动恢复默认。"
-                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <CheckBox x:Name="ClearLogsCheck" Content="运行日志（logs 目录下的日志文件）" IsChecked="True" />
-                            <TextBlock x:Name="LogsUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
-                        </Grid>
-
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <CheckBox x:Name="ClearBotCheck" Content="QQ 机器人数据（qqbot 目录）" />
-                            <TextBlock x:Name="BotUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
-                        </Grid>
-                        <TextBlock Margin="32,0,0,0" Text="包含指令注册表、导入的工作流模板副本与已下载的出图结果；运行中的机器人需先停止。"
-                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <CheckBox x:Name="ClearBackupCheck" Content="插件备份（plugin_backup 目录）" />
-                            <TextBlock x:Name="BackupUsageText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
-                        </Grid>
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock x:Name="DataUsageText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    </StackPanel>
-
-                    <controls:ActionWrapPanel>
-                        <Button x:Name="ClearDataButton" Content="清除所选数据…" Click="ClearData_Click" />
-                        <Button x:Name="RefreshUsageButton" Content="刷新占用统计" Click="RefreshUsage_Click" />
-                        <Button Content="打开数据目录" Click="OpenDataDir_Click" />
-                    </controls:ActionWrapPanel>
-
-                    <TextBlock x:Name="DataCleanStatusText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                               AutomationProperties.LiveSetting="Polite" />
-
-                    <StackPanel x:Name="ConfigSuppressedPanel" Visibility="Collapsed" Spacing="10">
-                        <InfoBar IsOpen="True" IsClosable="False" Severity="Warning"
-                                 Title="本次会话已暂停配置自动保存"
-                                 Message="清除配置文件后，本次运行中的修改不会再写回 config.json。退出并重新启动后将使用默认配置并恢复自动保存。" />
-                        <Button Content="立即退出启动器（稍后手动重新打开）" HorizontalAlignment="Left"
-                                Style="{StaticResource AccentButtonStyle}" Click="ExitAfterClean_Click" />
+                        <controls:ActionWrapPanel>
+                            <Button Content="打开项目主页" Click="OpenRepo_Click" />
+                            <Button Content="查看发布版本" Click="OpenReleases_Click" />
+                            <Button Content="复制链接" Click="CopyRepoUrl_Click" />
+                        </controls:ActionWrapPanel>
                     </StackPanel>
                 </StackPanel>
-            </controls:GalleryExample>
+            </Expander>
 
         </StackPanel>
     </ScrollViewer>
