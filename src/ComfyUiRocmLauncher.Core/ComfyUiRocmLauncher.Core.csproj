@@ -13,9 +13,10 @@
     <PackageReference Include="System.Management" Version="9.0.0" />
   </ItemGroup>
 
-  <!-- AI 日志诊断功能模块（内部依赖 AiAgent.Core 底座） -->
+  <!-- AI 功能模块（内部依赖 AiAgent.Core 底座） -->
   <ItemGroup>
     <ProjectReference Include="..\AiLogDiagnostics\AiLogDiagnostics.csproj" />
+    <ProjectReference Include="..\AiPromptComposer\AiPromptComposer.csproj" />
   </ItemGroup>
 
   <!-- 单测访问内部解析辅助方法（HTTP / SSE 解析契约） -->

@@ -37,6 +37,13 @@ EXCLUDED_SUFFIXES = (
     os.path.join("Core", "Ai", "ComfyUiDiagnosis.cs"),
     os.path.join("Services", "Ps1ScriptBuilder.cs"),
     os.path.join("AiDiagnostics", "AiRequest.cs"),
+    # 拆分后的 LLM 功能性提示词与技能文本拼接（不改变模型行为，不参与 UI 翻译）
+    os.path.join("AiLogDiagnostics", "Diagnosis", "DiagnosisProfile.cs"),
+    os.path.join("AiPromptComposer", "Prompts", "MetaPrompts.cs"),
+    os.path.join("AiAgent.Core", "Agents", "AgentSpec.cs"),
+    # 提示词合成元指令与技能清单校验文案（发给模型的输入 / 内部错误，不上屏）
+    os.path.join("AiPromptComposer", "Pipeline", "PromptComposerPipeline.cs"),
+    os.path.join("AiPromptComposer", "Skills", "SkillCatalog.cs"),
 )
 
 # QQ 机器人领域目录里的中文是发给 QQ 用户的消息正文与领域日志（如「帮助」指令名），不是启动器 UI 文案

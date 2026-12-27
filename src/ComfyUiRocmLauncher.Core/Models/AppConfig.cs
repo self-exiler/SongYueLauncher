@@ -18,6 +18,8 @@ public sealed class AppConfig : IJsonOnDeserialized
     public EnvUpdateSettings EnvUpdate { get; set; } = new();
     /// <summary>AI 智能分析的自购 API 配置（SRS v3.5 FR-5.6/5.13）；旧配置缺该节点时按默认值处理。</summary>
     public AiApiSettings AiApi { get; set; } = new();
+    /// <summary>AI 提示词编写模块配置（外部 skill 清单目录）。</summary>
+    public PromptComposerSettings PromptComposer { get; set; } = new();
     /// <summary>QQ 机器人桥接配置（AppSecret 以 DPAPI 密文保存）。</summary>
     public QqBotConfig QqBot { get; set; } = new();
     public int LogRetainCount { get; set; } = 30;
@@ -74,6 +76,7 @@ public sealed class AppConfig : IJsonOnDeserialized
         Args ??= new();
         EnvUpdate ??= new();
         AiApi ??= new();
+        PromptComposer ??= new();
         QqBot ??= new();
         ((IJsonOnDeserialized)QqBot).OnDeserialized();
         CustomEnvVars = NormalizeEnvVars(CustomEnvVars);

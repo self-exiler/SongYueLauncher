@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page x:Class="ComfyUiRocmLauncher.GUI.Views.PromptComposerPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ComfyUiRocmLauncher.GUI.Controls"
+      NavigationCacheMode="Required">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="{StaticResource GalleryGroupSpacing}" Padding="0,0,0,24">
+
+            <controls:GalleryExample Header="配置">
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="4">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Skill 目录" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBox x:Name="SkillDirBox" Grid.Row="0" Grid.Column="1" PlaceholderText="留空使用内置清单" />
+                        <Button x:Name="BrowseSkillDirButton" Grid.Row="0" Grid.Column="2" Content="选择文件夹" Click="BrowseSkillDir_Click" />
+                        <Button x:Name="ReloadSkillsButton" Grid.Row="0" Grid.Column="3" Content="重新加载" Click="ReloadSkills_Click" />
+                        <TextBlock x:Name="SkillWarningText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="生图 Skill" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <ComboBox x:Name="GenerationSkillCombo" HorizontalAlignment="Stretch" SelectionChanged="SkillCombo_SelectionChanged" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="读图 Skill（图像反推）" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <ComboBox x:Name="ReadSkillCombo" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="4">
+                            <TextBlock Text="AI 模型" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <ComboBox x:Name="ModelCombo" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                        <Button x:Name="ApiSettingsButton" Grid.Column="3" Content="API 设置" VerticalAlignment="Bottom" Click="ApiSettings_Click" />
+                    </Grid>
+                </StackPanel>
+            </controls:GalleryExample>
+
+            <controls:GalleryExample Header="输入">
+                <StackPanel Spacing="12">
+                    <RadioButtons x:Name="InputModeOptions" MaxColumns="2" SelectionChanged="InputMode_SelectionChanged">
+                        <RadioButton Content="文字模式" Tag="text" />
+                        <RadioButton Content="图像反推" Tag="image" />
+                    </RadioButtons>
+
+                    <TextBox x:Name="FragmentBox" Header="碎片化输入（口语、不成体系均可）" AcceptsReturn="True"
+                             TextWrapping="Wrap" MinHeight="110" PlaceholderText="例如：一个红衣女孩站在雨夜霓虹街角，film感，浅景深，别太锐利…" />
+
+                    <StackPanel x:Name="ImagePanel" Spacing="8" Visibility="Collapsed">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <Border Width="160" Height="110" Style="{StaticResource GalleryCardStyle}" Padding="0">
+                                <Image x:Name="ImagePreview" Stretch="Uniform" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                                <controls:ActionWrapPanel>
+                                    <Button x:Name="PickImageButton" Content="选择图片" Click="PickImage_Click" />
+                                    <Button x:Name="ClearImageButton" Content="清除图片" Click="ClearImage_Click" />
+                                </controls:ActionWrapPanel>
+                                <TextBlock Text="图片会压缩后随请求发送到你在「API 设置」中配置的服务；仅支持支持视觉的模型。"
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBox x:Name="SupplementBox" Header="补充文字（约束与意图，不作为画面事实）"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                 PlaceholderText="例如：偏胶片感、横版、不要文字" />
+                    </StackPanel>
+
+                    <controls:ActionWrapPanel>
+                        <Button x:Name="GenerateButton" Style="{StaticResource AccentButtonStyle}" Content="生成提示词" Click="Generate_Click" />
+                        <Button x:Name="ClearOutputButton" Content="清空输出" Click="ClearOutput_Click" />
+                    </controls:ActionWrapPanel>
+                </StackPanel>
+            </controls:GalleryExample>
+
+            <controls:GalleryExample Header="输出">
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                            <TextBlock Text="中文" Style="{StaticResource GallerySectionHeaderStyle}" />
+                            <Border Grid.Row="1" Style="{StaticResource GalleryCardStyle}" MinHeight="180">
+                                <ScrollViewer>
+                                    <StackPanel x:Name="ChinesePanel" Spacing="10" Margin="12" />
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="英文" Style="{StaticResource GallerySectionHeaderStyle}" />
+                                <Button x:Name="CopyEnglishButton" Grid.Column="1" Content="复制英文" IsEnabled="False" Click="CopyEnglish_Click" />
+                            </Grid>
+                            <Border Grid.Row="1" Style="{StaticResource GalleryCardStyle}" MinHeight="180">
+                                <ScrollViewer>
+                                    <StackPanel x:Name="EnglishPanel" Spacing="10" Margin="12" />
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="全局批注（本轮输出）" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <Button x:Name="CopyAnnotationButton" Grid.Column="1" Content="复制批注" IsEnabled="False" Click="CopyAnnotation_Click" />
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource GalleryCardStyle}" Padding="12">
+                            <TextBlock x:Name="AnnotationText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       Style="{StaticResource SecondaryTextStyle}" Text="尚未生成。" />
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </controls:GalleryExample>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"
+                         Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="StatusText" Grid.Column="1" Text="就绪。" Style="{StaticResource SecondaryTextStyle}" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

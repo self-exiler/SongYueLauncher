@@ -142,7 +142,7 @@ foreach ($item in $required) {
 
 # R2R 哨兵：ReadyToRun 交叉编译会在程序集里写入 "RTR\0" 签名。
 # 只在本次真正发布时校验（-SkipPublish 复用旧产物时跳过，避免与上次参数不同而误报）。
-# 说明：这是启发式校验 —— 扫的是本项目自己的四个程序集（体积小、扫描快）。
+# 说明：这是启发式校验 —— 扫的是本项目自己的五个程序集（体积小、扫描快）。
 # 漏报方向（未开 R2R 却扫到该字节序列）概率约 0.03%，且只会让检查少拦一次，不会产出坏包；
 # 漏检方向（开了 R2R 却没扫到）会直接抛错 —— 显式传了 true 却没有 R2R 标记，
 # 说明 publish 参数被 pubxml 或其他属性覆盖，必须当场炸。
@@ -151,7 +151,8 @@ if (-not $SkipPublish) {
         'ComfyUiRocmLauncher.GUI.dll',
         'ComfyUiRocmLauncher.Core.dll',
         'AiAgent.Core.dll',
-        'AiLogDiagnostics.dll'
+        'AiLogDiagnostics.dll',
+        'AiPromptComposer.dll'
     )
     foreach ($asm in $r2rAssemblies) {
         $asmPath = Join-Path $publishDir $asm

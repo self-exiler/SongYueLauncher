@@ -26,6 +26,7 @@ public sealed class GalleryPageInfo(Type pageType, string title, string descript
         new GalleryPageInfo[]
         {
             new(typeof(QqBotPage), "QQ 机器人", "把 QQ 群与私聊指令接入 ComfyUI 出图。", "\uE77B"),
+            new(typeof(PromptComposerPage), "提示词编写", "从碎片文字或图片反推生成体系化的中英文提示词。", "\uE9A6"),
         };
 
     public static GalleryPageInfo[] Features { get; } = [.. CoreFeatures, .. ExtensionFeatures];

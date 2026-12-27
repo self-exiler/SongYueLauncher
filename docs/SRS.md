@@ -121,16 +121,20 @@ ComfyUiRocmLauncher.sln（根目录，经典 sln 格式）
 │    中间件、工具白名单与 SSRF 防护；保留既有 OpenAI 兼容传输契约与 Runtime/* 公共设施供 Core 复用
 ├─ src/AiLogDiagnostics                AI 日志诊断功能模块
 │    net10.0，依赖 AiAgent.Core：错误日志三类扫描与指纹归并、内嵌诊断系统提示词与领域画像
+├─ src/AiPromptComposer                AI 提示词编写功能模块
+│    net10.0，依赖 AiAgent.Core：内嵌元系统提示词、外部 Skill 清单导入与校验、文字/图像反推流水线、
+│    中英文成对标签与全局批注输出契约
 ├─ test/ComfyUiRocmLauncher.Core.Test  xUnit 测试项目（net10.0），仅引用 Core
 ├─ test/AiAgent.Core.Test              xUnit 测试项目（net10.0），仅引用 AiAgent.Core
-└─ test/AiLogDiagnostics.Test          xUnit 测试项目（net10.0），仅引用 AiLogDiagnostics
+├─ test/AiLogDiagnostics.Test          xUnit 测试项目（net10.0），仅引用 AiLogDiagnostics
+└─ test/AiPromptComposer.Test          xUnit 测试项目（net10.0），仅引用 AiPromptComposer
 ```
 
 **约束（NFR-5 的编译级保证）**
 
 - 依赖方向固定为 `GUI → Core → {AiLogDiagnostics, AiPromptComposer} → AiAgent.Core`，测试工程各自只引用被测库；不允许反向或跨层引用。
 - `AiAgent.Core` 不得引用 Core / GUI，也不得引用任何 `Microsoft.UI.*` / `Microsoft.Windows.App.*` 类型；业务知识（agent 人设、日志关键词、提示词模板）只能由上层功能模块以 `AgentSpec` 注入，底座内不出现 ComfyUI 字样。
-- `AiLogDiagnostics` 内嵌日志诊断系统提示词与领域画像，不引用 Core 类型；Core 只做 DTO 映射与门面。
+- `AiLogDiagnostics` 内嵌日志诊断系统提示词与领域画像，`AiPromptComposer` 内嵌元系统提示词并从外部目录导入 skill 清单（不可信输入，限大小/条数/字段长度，禁止声明工具）；两者均不引用 Core 类型，Core 只做 DTO 映射与门面。
 - Core 不得引用任何 `Microsoft.UI.*` / `Microsoft.Windows.App.*` 类型；服务与 UI 之间一律通过 `event` / `Action<T>` 回调通信，日志与进度由 GUI 侧切回 UI 线程渲染。
 - 不引入独立的 Packaging 项目，也不启用 MSIX 打包工具链；ViewModels 不独立成程序集。
 - 参数清单与 GPU 模板统一放在 Core 的内嵌资源中，GUI 与单元测试共用同一份数据；发版时对照上游 `cli_args.py` 更新（参见第 8 节风险表）。

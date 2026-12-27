@@ -19,6 +19,7 @@ public sealed class AppServices : IDisposable
     private bool _savePending;
     private bool _disposed;
     private ComfyUiAiService? _ai;
+    private PromptComposerFacade? _promptComposer;
 
     public AppServices()
     {
@@ -129,6 +130,10 @@ public sealed class AppServices : IDisposable
     /// <summary>首次打开 AI 分析时创建客户端，请求仍读取最新配置。</summary>
     public ComfyUiAiService Ai => _ai ??= new(() => AiApiOptionsFactory.From(Settings));
 
+    /// <summary>首次打开提示词编写页时创建服务，后续读取最新 API 与技能目录配置。</summary>
+    public PromptComposerFacade PromptComposer => _promptComposer ??=
+        new(() => AiApiOptionsFactory.From(Settings), () => Settings.PromptComposer.SkillDirectory);
+
     public AppConfig Settings { get; }
 
     /// <summary>窗口最终关闭时取消短时后台检测与 AI 请求，已取消的令牌在 Dispose 后仍可安全读取。</summary>
@@ -226,6 +231,7 @@ public sealed class AppServices : IDisposable
         try { QqBot.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         catch { /* 退出兜底：不阻断其余资源释放 */ }
         _ai?.Dispose();
+        _promptComposer?.Dispose();
         Log.EndSession();
         StateChanged = null;
         _lifetime.Dispose();
