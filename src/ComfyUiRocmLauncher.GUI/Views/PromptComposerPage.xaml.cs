@@ -45,6 +45,11 @@ public sealed partial class PromptComposerPage : Page
         };
         // NavigationCacheMode=Required 下切走页面会触发 Unloaded，但不能把页面永久标记为关闭
         Unloaded += (_, _) => CancelPending();
+        // 主题切换后按新主题重绘标签块，刷新外框线颜色
+        ActualThemeChanged += (_, _) =>
+        {
+            if (_draft is not null) RenderDraft(_draft);
+        };
     }
 
     protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -376,13 +381,14 @@ public sealed partial class PromptComposerPage : Page
 
     private ActionWrapPanel BuildChipPanel(PromptGroupView group, bool chinese)
     {
+        var chipStyle = (Style)Application.Current.Resources["PromptTagChipStyle"];
         var panel = new ActionWrapPanel();
         foreach (var pair in group.Pairs)
         {
             var text = chinese ? pair.Zh : pair.En;
             var chip = new Border
             {
-                Style = (Style)Application.Current.Resources["GalleryCardStyle"],
+                Style = chipStyle,
                 Padding = new Thickness(8, 4, 4, 4),
                 CornerRadius = new CornerRadius(6),
                 Child = new StackPanel

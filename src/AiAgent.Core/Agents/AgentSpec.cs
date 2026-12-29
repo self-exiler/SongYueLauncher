@@ -68,6 +68,9 @@ public sealed record AgentExecutionPolicy
     /// <summary>是否允许携带工具。</summary>
     public bool EnableTools { get; init; } = true;
 
+    /// <summary>启用工具时是否同时挂载框架内置的联网工具（webfetch/websearch）；模块自带的只读工具不受此开关影响。</summary>
+    public bool IncludeBuiltInTools { get; init; } = true;
+
     /// <summary>工具循环最大轮次；用尽后禁用工具强制收尾。</summary>
     public int MaxToolRounds { get; init; } = 2;
 

@@ -46,8 +46,26 @@ public class PromptComposerPipelineTests
         ApiKey = "test-key",
     };
 
-    private static PromptSkill GenSkill => SkillCatalog.LoadBuiltIn().First(s => s.Kind == PromptSkillKind.Generation);
-    private static PromptSkill ReadSkill => SkillCatalog.LoadBuiltIn().First(s => s.Kind == PromptSkillKind.Read);
+    private static PromptSkill GenSkill => new()
+    {
+        Id = "test-gen",
+        Name = "测试生图",
+        Groups =
+        [
+            new PromptGroupSpec("subject", "主体", "Subject"),
+            new PromptGroupSpec("negative", "负面词", "Negative"),
+        ],
+        SystemPromptAddendum = "测试技能提示词",
+    };
+
+    private static PromptSkill ReadSkill => new()
+    {
+        Id = "test-read",
+        Name = "测试读图",
+        Kind = PromptSkillKind.Read,
+        RequiredCapabilities = ["vision"],
+        SystemPromptAddendum = "测试读图提示词",
+    };
 
     private const string ValidDraft = """
     {
@@ -128,6 +146,45 @@ public class PromptComposerPipelineTests
         Assert.True(result.Success);
         Assert.Equal(2, client.Calls.Count);
         Assert.Contains("不符合 JSON 契约", string.Join("\n", client.Calls[1].Select(m => m.Text)));
+    }
+
+    [Fact]
+    public async Task ComposeAsync_SkillWithoutDeclaredGroups_AcceptsModelDefinedGroups()
+    {
+        var client = new ScriptedChatClient((_, _) => """
+        {
+          "groups": [
+            {"id":"Character","labelZh":"角色","labelEn":"Character","pairs":[
+              {"id":"p-01","en":"1girl","zh":"一个女孩","source":"text"}]},
+            {"id":"负面词","labelZh":"负面词","labelEn":"Negative","pairs":[
+              {"id":"p-02","en":"lowres","zh":"低分辨率","source":"inferred"}]}
+          ],
+          "annotation": "按技能自定义分组。"
+        }
+        """);
+        var pipeline = CreatePipeline(client);
+        var skill = new PromptSkill
+        {
+            Id = "sd-prompt",
+            Name = "sd-prompt",
+            SystemPromptAddendum = "技能正文",
+            Groups = [],
+        };
+        var result = await pipeline.ComposeAsync(new PromptComposeOptions
+        {
+            GenerationSkill = skill,
+            InputText = "一个女孩",
+            ModelId = "gpt-4o-mini",
+        });
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(2, result.Draft!.Groups.Count);
+        Assert.Equal("character", result.Draft.Groups[0].Id);
+        Assert.Equal("角色", result.Draft.Groups[0].LabelZh);
+        Assert.Equal("negative", result.Draft.Groups[1].Id);
+        Assert.Equal("negative", result.Draft.Groups[1].Id.ToLowerInvariant());
+        Assert.Contains("未预定义分组", client.Calls[0][0].Text);
+        Assert.Contains("技能正文", client.Options[0]?.Instructions ?? string.Empty);
     }
 
     [Fact]

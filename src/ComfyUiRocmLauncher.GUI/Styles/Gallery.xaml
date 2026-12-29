@@ -13,6 +13,8 @@
             </LinearGradientBrush>
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="#6367AA" />
             <x:Double x:Key="GalleryArtworkOpacity">1</x:Double>
+            <!-- 提示词标签块外框线：深色卡片同底时默认卡片描边过淡，按主题单独取色 -->
+            <SolidColorBrush x:Key="PromptTagChipBorderBrush" Color="#24000000" />
             <!-- 普通浅/深主题下终端统一用深色底以保证 ANSI 调色板对比度 -->
             <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
             <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
@@ -25,6 +27,8 @@
             </LinearGradientBrush>
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="#AFADF4" />
             <x:Double x:Key="GalleryArtworkOpacity">1</x:Double>
+            <!-- 提示词标签块外框线：深色卡片同底时默认卡片描边过淡，按主题单独取色 -->
+            <SolidColorBrush x:Key="PromptTagChipBorderBrush" Color="#5CFFFFFF" />
             <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#161616" />
             <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="#E8E8E8" />
         </ResourceDictionary>
@@ -32,6 +36,7 @@
             <SolidColorBrush x:Key="GalleryHeroBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="GalleryLandscapeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <x:Double x:Key="GalleryArtworkOpacity">0</x:Double>
+            <SolidColorBrush x:Key="PromptTagChipBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <!-- 高对比度下交给系统窗口/文字颜色 -->
             <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="ConsoleForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
@@ -71,6 +76,10 @@
         <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+    </Style>
+    <!-- 提示词标签块：使用主题资源绑定，随元素实际主题解析，不依赖代码侧主题判断 -->
+    <Style x:Key="PromptTagChipStyle" TargetType="Border" BasedOn="{StaticResource GalleryCardStyle}">
+        <Setter Property="BorderBrush" Value="{ThemeResource PromptTagChipBorderBrush}" />
     </Style>
     <Style TargetType="controls:GalleryExample">
         <Setter Property="IsTabStop" Value="False" />

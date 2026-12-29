@@ -7,7 +7,7 @@
     <RootNamespace>AiLogDiagnostics</RootNamespace>
     <AssemblyName>AiLogDiagnostics</AssemblyName>
     <IsPackable>true</IsPackable>
-    <Description>AI 日志诊断功能模块：错误日志三类扫描与指纹归并、内嵌诊断系统提示词与领域画像，依赖 AiAgent.Core 底座。</Description>
+    <Description>AI 日志诊断功能模块：错误日志三类扫描与指纹归并、外置 JSON 诊断系统提示词与领域画像，依赖 AiAgent.Core 底座。</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +16,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AiLogDiagnostics.Test" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Resources\diagnosis-system-prompts.json" Link="diagnosis-system-prompts.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

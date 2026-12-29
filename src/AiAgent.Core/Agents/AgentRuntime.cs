@@ -104,7 +104,15 @@ public sealed class AgentRuntime : IDisposable
         {
             baseClient = _chatClientFactory?.Invoke(options) ?? CreateChatClient(options, modelId);
             var compat = new GatewayCompatChatClient(baseClient, onStatus);
-            var useTools = policy.EnableTools && options.EnableTools;
+            var tools = new List<AIFunction>();
+            if (policy.EnableTools)
+            {
+                // 内置联网工具仍受全局开关（AiApiOptions.EnableTools）约束；模块自带的只读工具只受策略开关约束。
+                if (policy.IncludeBuiltInTools && options.EnableTools)
+                    tools.AddRange(AgentToolPolicy.CreateBuiltInFunctions(options));
+                tools.AddRange(spec.Tools);
+            }
+            var useTools = tools.Count > 0;
             IChatClient pipeline = compat;
             if (useTools)
             {
@@ -112,10 +120,6 @@ public sealed class AgentRuntime : IDisposable
                     .UseFunctionInvocation(null, f => f.MaximumIterationsPerRequest = Math.Clamp(policy.MaxToolRounds, 1, 8))
                     .Build();
             }
-
-            var tools = useTools
-                ? AgentToolPolicy.CreateBuiltInFunctions(options).Concat(spec.Tools).ToList()
-                : [];
             var agentOptions = new ChatClientAgentOptions
             {
                 Name = spec.Name,

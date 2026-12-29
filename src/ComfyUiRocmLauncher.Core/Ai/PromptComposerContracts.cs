@@ -1,13 +1,19 @@
 namespace ComfyUiRocmLauncher.Core.Ai;
 
-/// <summary>提示词模块对界面暴露的 Skill 视图（不泄漏底层提示词文本）。</summary>
+/// <summary>生图/读图 Skill 的分组定义视图（与 AiPromptComposer 的 PromptGroupSpec 一一对应）。</summary>
+public sealed record PromptGroupSpecView(string Id, string LabelZh, string LabelEn);
+
+/// <summary>提示词模块对界面暴露的 Skill 视图；随视图携带分组定义与技能提示词，确保编解码往返不丢字段。</summary>
 public sealed record PromptSkillView(
     string Id,
     string Name,
     string Description,
     PromptSkillKindView Kind,
     bool Enabled,
-    IReadOnlyList<string> RequiredCapabilities)
+    IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<PromptGroupSpecView>? Groups = null,
+    string SystemPromptAddendum = "",
+    string? ResourceDirectory = null)
 {
     public override string ToString() => Name;
 }

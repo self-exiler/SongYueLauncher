@@ -15,11 +15,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\default-skills.json" />
+    <InternalsVisibleTo Include="AiPromptComposer.Test" />
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="AiPromptComposer.Test" />
+    <Content Include="Resources\prompt-composer-system-prompts.json" Link="prompt-composer-system-prompts.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -40,8 +40,8 @@ public sealed class PromptComposerFacade : IDisposable
     {
         var options = new PromptComposeOptions
         {
-            GenerationSkill = ToDomain(request.GenerationSkill),
-            ReadSkill = request.ReadSkill is null ? null : ToDomain(request.ReadSkill),
+            GenerationSkill = ResolveSkill(request.GenerationSkill),
+            ReadSkill = request.ReadSkill is null ? null : ResolveSkill(request.ReadSkill),
             InputText = request.InputText,
             ModelId = request.ModelId,
             ImageDataUrl = request.ImageDataUrl,
@@ -59,7 +59,19 @@ public sealed class PromptComposerFacade : IDisposable
     private static PromptSkillView MapSkill(PromptSkill s) => new(
         s.Id, s.Name, s.Description,
         s.Kind == PromptSkillKind.Read ? PromptSkillKindView.Read : PromptSkillKindView.Generation,
-        s.Enabled, s.RequiredCapabilities);
+        s.Enabled, s.RequiredCapabilities,
+        s.Groups.Select(g => new PromptGroupSpecView(g.Id, g.LabelZh, g.LabelEn)).ToList(),
+        s.SystemPromptAddendum,
+        s.ResourceDirectory);
+
+    /// <summary>优先从最新技能目录解析完整技能（含分组定义与技能提示词），找不到时回退 DTO 自带字段。</summary>
+    private PromptSkill ResolveSkill(PromptSkillView view)
+    {
+        var expected = view.Kind == PromptSkillKindView.Read ? PromptSkillKind.Read : PromptSkillKind.Generation;
+        return _service.Skills.FirstOrDefault(s =>
+                s.Id.Equals(view.Id, StringComparison.OrdinalIgnoreCase) && s.Kind == expected)
+            ?? ToDomain(view);
+    }
 
     private static PromptSkill ToDomain(PromptSkillView s) => new()
     {
@@ -69,6 +81,9 @@ public sealed class PromptComposerFacade : IDisposable
         Kind = s.Kind == PromptSkillKindView.Read ? PromptSkillKind.Read : PromptSkillKind.Generation,
         Enabled = s.Enabled,
         RequiredCapabilities = s.RequiredCapabilities,
+        Groups = s.Groups?.Select(g => new PromptGroupSpec(g.Id, g.LabelZh, g.LabelEn)).ToList() ?? [],
+        SystemPromptAddendum = s.SystemPromptAddendum,
+        ResourceDirectory = s.ResourceDirectory,
     };
 
     private static PromptDraftView MapDraft(PromptDraft d) => new(

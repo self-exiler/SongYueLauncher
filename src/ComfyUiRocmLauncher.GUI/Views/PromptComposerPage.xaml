@@ -10,9 +10,9 @@
 
             <Expander Style="{StaticResource GalleryExpanderStyle}" Header="配置" IsExpanded="True">
                 <StackPanel Padding="0,0,0,8">
-                    <controls:SettingsRow Title="Skill 目录" Description="外部技能清单目录，留空使用内置清单">
+                    <controls:SettingsRow Title="Skill 目录" Description="外部 Skill 根目录，其下需包含 generate（生图）与 image_reverse（识图）子文件夹">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBox x:Name="SkillDirBox" Width="240" PlaceholderText="留空使用内置清单" />
+                            <TextBox x:Name="SkillDirBox" Width="240" PlaceholderText="选择含 generate 与 image_reverse 的文件夹" />
                             <Button x:Name="BrowseSkillDirButton" Content="选择文件夹" Click="BrowseSkillDir_Click" />
                             <Button x:Name="ReloadSkillsButton" Content="重新加载" Click="ReloadSkills_Click" />
                         </StackPanel>

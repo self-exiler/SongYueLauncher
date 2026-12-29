@@ -30,6 +30,8 @@ public sealed record PromptSkill
     public IReadOnlyList<string> RequiredCapabilities { get; init; } = [];
     public bool Enabled { get; init; } = true;
     public string Version { get; init; } = "1.0";
+    /// <summary>SKILL.md 所在技能文件夹的绝对路径；用于只读渐进披露该文件夹内的知识文件。JSON 单技能为 null。</summary>
+    public string? ResourceDirectory { get; init; }
 }
 
 /// <summary>
@@ -98,7 +100,7 @@ public sealed record PromptComposeOptions
     public bool IsImageMode => !string.IsNullOrWhiteSpace(ImageDataUrl);
 }
 
-/// <summary>技能清单加载结果：外部清单失败时降级为内置保底并附带可读原因。</summary>
+/// <summary>技能加载结果：只含外部目录技能；外部目录不可用或个别技能非法时附带可读原因。</summary>
 public sealed record SkillCatalogResult(
     IReadOnlyList<PromptSkill> Skills,
     string? Warning = null);
