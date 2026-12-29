@@ -78,6 +78,28 @@ public class WebToolBoundaryTests
     }
 
     [Fact]
+    public async Task Fetch_StripsScriptStyleNoscriptAndDecodesEntities()
+    {
+        const string html = """
+            <!doctype html>
+            <html><head><style>.x > p { color: red; }</style></head>
+            <body><h1>Title &amp; More</h1><script>if (a < b) { alert("x"); }</script><noscript>enable js</noscript><p>Body &lt;tag&gt; text</p></body></html>
+            """;
+        using var handler = new StubHandler
+        {
+            Respond = _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html"),
+            },
+        };
+        using var fetch = new WebFetchTool(1000, handler);
+
+        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("""{"url":"https://example.com"}""", default));
+
+        Assert.Equal("Title & More Body <tag> text", result.RootElement.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task Fetch_DnsMixedPublicAndPrivateAddressesCannotReachConnector()
     {
         var connections = 0;

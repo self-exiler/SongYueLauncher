@@ -3,6 +3,8 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 
 namespace AiDiagnostics.Tools;
 
@@ -207,13 +209,45 @@ internal sealed class WebFetchTool : IDisposable
         }
     }
 
+    private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset",
+        "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+        "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "tbody", "td", "tfoot",
+        "th", "thead", "tr", "ul",
+    };
+
+    private static readonly HtmlParser HtmlParser = new(new HtmlParserOptions
+    {
+        IsScripting = false,
+        IsEmbedded = false,
+    });
+
     private static string ToPlainText(string html)
     {
-        var limit = TimeSpan.FromSeconds(1);
-        var withoutScripts = Regex.Replace(html, @"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", RegexOptions.None, limit);
-        var withoutTags = Regex.Replace(withoutScripts, "(?s)<[^>]+>", " ", RegexOptions.None, limit);
-        var collapsed = Regex.Replace(WebUtility.HtmlDecode(withoutTags), @"\s+", " ", RegexOptions.None, limit).Trim();
-        return collapsed;
+        var document = HtmlParser.ParseDocument(html);
+        foreach (var node in document.QuerySelectorAll("script, style, noscript").ToArray())
+            node.Remove();
+
+        // TextContent 会把相邻块元素直接粘连；按块边界补空格后再压缩空白，保持可读文本。
+        var text = new StringBuilder();
+        AppendVisibleText(document.Body ?? document.DocumentElement, text);
+        return Regex.Replace(text.ToString(), @"\s+", " ").Trim();
+    }
+
+    private static void AppendVisibleText(INode? node, StringBuilder builder)
+    {
+        if (node is null) return;
+        if (node.NodeType == NodeType.Text)
+        {
+            builder.Append(node.TextContent);
+            return;
+        }
+
+        var isBlock = node is IElement element && BlockElements.Contains(element.LocalName);
+        if (isBlock) builder.Append(' ');
+        foreach (var child in node.ChildNodes) AppendVisibleText(child, builder);
+        if (isBlock) builder.Append(' ');
     }
 
     private static string Error(string message) => JsonSerializer.Serialize(new { error = message });
