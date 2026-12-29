@@ -1,6 +1,8 @@
 using ComfyUiRocmLauncher.Core.QqBot.Comfy;
 using ComfyUiRocmLauncher.Core.QqBot.Config;
 using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using Polly;
+using Polly.Retry;
 
 namespace ComfyUiRocmLauncher.Core.QqBot.Pipeline;
 
@@ -51,21 +53,11 @@ public sealed class QqReplyChannel : IReplyChannel
 
         // seq 只取一次: 重试时必须是同一个 msg_seq, 否则同 msg_id 下会冒出第二条重复回复
         var seq = target.NextSeq();
-        for (var attempt = 0; ; attempt++)
+        await ExecuteWithRetryAsync(target, "文本回复", async token =>
         {
-            try
-            {
-                await _api.SendTextAsync(target.Kind, target.ConversationOpenId, target.MessageId, seq, text, ct)
-                    .ConfigureAwait(false);
-                return;
-            }
-            catch (Exception ex) when (attempt == 0 && !ct.IsCancellationRequested && IsTransient(ex))
-            {
-                // 多群并发时最容易撞代理 502 / 平台频控, 一次短退避重试就能救回大部分
-                BotLog.Warn("reply", $"文本回复失败, 800ms 后重试一次: 会话={target.ConversationOpenId} {Brief(ex)}");
-                await Task.Delay(800, ct).ConfigureAwait(false);
-            }
-        }
+            await _api.SendTextAsync(target.Kind, target.ConversationOpenId, target.MessageId, seq, text, token)
+                .ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
     }
 
     public async Task SendImageAsync(MessageTarget target, ComfyImage image, CancellationToken ct)
@@ -78,33 +70,54 @@ public sealed class QqReplyChannel : IReplyChannel
         }
 
         var seq = target.NextSeq();
-        for (var attempt = 0; ; attempt++)
+        await ExecuteWithRetryAsync(target, "图片回复", async token =>
         {
+            var fileInfo = await _api.UploadImageAsync(target.Kind, target.ConversationOpenId, image.FilePath, token)
+                .ConfigureAwait(false);
+
             try
             {
-                var fileInfo = await _api.UploadImageAsync(target.Kind, target.ConversationOpenId, image.FilePath, ct)
+                await _api.SendImageAsync(target.Kind, target.ConversationOpenId, target.MessageId, seq, fileInfo, token)
                     .ConfigureAwait(false);
-
-                try
-                {
-                    await _api.SendImageAsync(target.Kind, target.ConversationOpenId, target.MessageId, seq, fileInfo, ct)
-                        .ConfigureAwait(false);
-                }
-                catch (QqApiException ex) when (ex.IsMediaAuditRejected)
-                {
-                    BotLog.Warn("reply", $"图片被内容审核拦下({ex.Code} {ex.ApiMessage}), 原图留在 {image.FilePath}");
-                    throw new MediaRejectedException(image.FilePath, ex);
-                }
-
-                BotLog.Info("reply", $"图片已发送({KindLabel(target.Kind)}) 会话={target.ConversationOpenId}");
-                return;
             }
-            catch (Exception ex) when (attempt == 0 && !ct.IsCancellationRequested && IsTransient(ex))
+            catch (QqApiException ex) when (ex.IsMediaAuditRejected)
             {
-                BotLog.Warn("reply", $"图片回复失败, 800ms 后重试一次: 会话={target.ConversationOpenId} {Brief(ex)}");
-                await Task.Delay(800, ct).ConfigureAwait(false);
+                BotLog.Warn("reply", $"图片被内容审核拦下({ex.Code} {ex.ApiMessage}), 原图留在 {image.FilePath}");
+                throw new MediaRejectedException(image.FilePath, ex);
             }
-        }
+
+            BotLog.Info("reply", $"图片已发送({KindLabel(target.Kind)}) 会话={target.ConversationOpenId}");
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>多群并发时最容易撞代理 502 / 平台频控，一次 800ms 退避通常就能救回。</summary>
+    private static async Task ExecuteWithRetryAsync(
+        MessageTarget target,
+        string label,
+        Func<CancellationToken, ValueTask> action,
+        CancellationToken ct)
+    {
+        var pipeline = new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
+            {
+                MaxRetryAttempts = 1,
+                Delay = TimeSpan.FromMilliseconds(800),
+                BackoffType = DelayBackoffType.Constant,
+                UseJitter = false,
+                ShouldHandle = args => ValueTask.FromResult(
+                    args.Outcome.Exception is { } ex &&
+                    !args.Context.CancellationToken.IsCancellationRequested &&
+                    IsTransient(ex)),
+                OnRetry = args =>
+                {
+                    BotLog.Warn("reply",
+                        $"{label}失败, 800ms 后重试一次: 会话={target.ConversationOpenId} {Brief(args.Outcome.Exception!)}");
+                    return ValueTask.CompletedTask;
+                },
+            })
+            .Build();
+
+        await pipeline.ExecuteAsync(async token => await action(token).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
     /// <summary>只重试"再来一次可能就好"的错误。审核拒绝/去重/窗口过期重试只会更糟。</summary>

@@ -1,4 +1,9 @@
+using System.Globalization;
+using System.Text;
 using AiDiagnostics.Runtime;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -16,8 +21,9 @@ public sealed class LogService
     private readonly Queue<string> _buffer = new();
     private readonly object _bufferLock = new();
     private readonly object _fileLock = new();
+    private static readonly UTF8Encoding Utf8NoBom = new(false);
     private long _nextPosition;
-    private StreamWriter? _writer;
+    private Logger? _fileLogger;
     private string? _sessionFile;
 
     public LogService(string logDirectory, int capacity = DefaultCapacity)
@@ -86,16 +92,32 @@ public sealed class LogService
         string? warning = null;
         lock (_fileLock)
         {
-            // 关闭旧 writer 与打开新 writer 必须在同一个锁内，避免并发开启时覆盖未释放的句柄。
-            closeError = CloseWriter();
+            // 关闭旧 logger 与创建新 logger 必须在同一个锁内，避免并发开启时覆盖未释放的句柄。
+            closeError = CloseLogger();
             try
             {
                 Directory.CreateDirectory(LogDirectory);
-                _writer = new StreamWriter(new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+                _fileLogger = new LoggerConfiguration()
+                    .MinimumLevel.Verbose()
+                    .WriteTo.File(
+                        file,
+                        outputTemplate: "{Message:lj}{NewLine}",
+                        formatProvider: CultureInfo.InvariantCulture,
+                        fileSizeLimitBytes: null,
+                        buffered: false,
+                        shared: false,
+                        rollingInterval: RollingInterval.Infinite,
+                        rollOnFileSizeLimit: false,
+                        retainedFileCountLimit: null,
+                        encoding: Utf8NoBom)
+                    .CreateLogger();
                 _sessionFile = file;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                _fileLogger?.Dispose();
+                _fileLogger = null;
+                _sessionFile = null;
                 warning = $"[启动器] 警告：会话日志不可写，仅保留内存日志：{ex.Message}";
             }
         }
@@ -117,10 +139,10 @@ public sealed class LogService
         string? warning = null;
         lock (_fileLock)
         {
-            try { _writer?.WriteLine(line); }
+            try { _fileLogger?.Write(LogEventLevel.Information, "{Line}", line); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                CloseWriter();
+                CloseLogger();
                 warning = $"[启动器] 警告：会话日志写入失败，仅保留内存日志：{ex.Message}";
             }
         }
@@ -133,16 +155,16 @@ public sealed class LogService
     public void EndSession()
     {
         string? error;
-        lock (_fileLock) error = CloseWriter();
+        lock (_fileLock) error = CloseLogger();
         if (error is not null) Append($"[启动器] 警告：会话日志收尾失败：{error}");
     }
 
-    private string? CloseWriter()
+    private string? CloseLogger()
     {
-        var writer = _writer;
-        _writer = null;
+        var logger = _fileLogger;
+        _fileLogger = null;
         _sessionFile = null;
-        try { writer?.Dispose(); return null; }
+        try { logger?.Dispose(); return null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }
 

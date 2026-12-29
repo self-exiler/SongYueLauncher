@@ -1,3 +1,9 @@
+using System.Globalization;
+using System.Text;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
+
 namespace ComfyUiRocmLauncher.Core.QqBot;
 
 public enum BotLogLevel
@@ -24,22 +30,52 @@ public static class BotLog
     private static readonly object Gate = new();
     private static readonly Queue<BotLogEntry> Buffer = new();
     private static readonly object FileGate = new();
-    private static readonly System.Text.UTF8Encoding Utf8NoBom = new(false);
+    private static readonly UTF8Encoding Utf8NoBom = new(false);
     private static string? _logDirectory;
+    private static Logger? _fileLogger;
 
     /// <summary>直接指定日志目录（启动器传入自身 logs 目录，与 comfyui_*.log 并列）。</summary>
     public static void ConfigureDirectory(string logDirectory)
     {
-        try
+        lock (FileGate)
         {
-            Directory.CreateDirectory(logDirectory);
-            lock (FileGate) _logDirectory = logDirectory;
-        }
-        catch
-        {
-            lock (FileGate) _logDirectory = null;
+            // 同目录重新配置时旧 Sink 还占着 qqbot_*.log；必须先释放，再让 Serilog 重新打开。
+            var previous = _fileLogger;
+            _fileLogger = null;
+            _logDirectory = null;
+            try { previous?.Dispose(); }
+            catch { /* 旧日志句柄释放失败不影响新目录启用 */ }
+
+            try
+            {
+                Directory.CreateDirectory(logDirectory);
+                _fileLogger = CreateFileLogger(logDirectory);
+                _logDirectory = logDirectory;
+            }
+            catch
+            {
+                try { _fileLogger?.Dispose(); }
+                catch { }
+                _fileLogger = null;
+                _logDirectory = null;
+            }
         }
     }
+
+    private static Logger CreateFileLogger(string logDirectory) => new LoggerConfiguration()
+        .MinimumLevel.Verbose()
+        .WriteTo.File(
+            Path.Combine(logDirectory, "qqbot_.log"),
+            outputTemplate: "{Message:lj}{NewLine}",
+            formatProvider: CultureInfo.InvariantCulture,
+            fileSizeLimitBytes: null,
+            buffered: false,
+            shared: false,
+            rollingInterval: RollingInterval.Day,
+            rollOnFileSizeLimit: false,
+            retainedFileCountLimit: null,
+            encoding: Utf8NoBom)
+        .CreateLogger();
 
     /// <summary>兼容原入口：传入工作根目录，日志写到其 logs 子目录。</summary>
     public static void Configure(string root) => ConfigureDirectory(Path.Combine(root, "logs"));
@@ -87,21 +123,20 @@ public static class BotLog
         lock (FileGate) dir = _logDirectory;
         if (dir is not null)
         {
-            try
+            var label = level switch
             {
-                var label = level switch
-                {
-                    BotLogLevel.Debug => "DBG",
-                    BotLogLevel.Info => "INF",
-                    BotLogLevel.Warn => "WRN",
-                    _ => "ERR",
-                };
-                var path = Path.Combine(dir, $"qqbot_{DateTime.Now:yyyyMMdd}.log");
-                var line = $"{entry.Time:yyyy-MM-dd HH:mm:ss.fff} {label} [{tag}] {message}" +
-                           (ex is null ? "" : $" | {ex}");
-                lock (FileGate) File.AppendAllText(path, line + Environment.NewLine, Utf8NoBom);
+                BotLogLevel.Debug => "DBG",
+                BotLogLevel.Info => "INF",
+                BotLogLevel.Warn => "WRN",
+                _ => "ERR",
+            };
+            var line = $"{entry.Time:yyyy-MM-dd HH:mm:ss.fff} {label} [{tag}] {message}" +
+                       (ex is null ? "" : $" | {ex}");
+            lock (FileGate)
+            {
+                try { _fileLogger?.Write(LogEventLevel.Information, "{Line}", line); }
+                catch { /* 磁盘满或文件被占用不能影响服务 */ }
             }
-            catch { /* 磁盘满或文件被占用不能影响服务 */ }
         }
 
         if (Emitted is not { } handlers) return;
