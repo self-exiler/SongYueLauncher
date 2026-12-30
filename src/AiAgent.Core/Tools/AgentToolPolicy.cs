@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AiDiagnostics.Tools;
 using Microsoft.Extensions.AI;
 
@@ -29,7 +28,7 @@ public static class AgentToolPolicy
                 async (string url, CancellationToken ct) =>
                 {
                     using var fetch = new WebFetchTool(options.FetchTimeoutMs);
-                    return await fetch.ExecuteAsync(JsonSerializer.Serialize(new { url }), ct).ConfigureAwait(false);
+                    return await fetch.ExecuteAsync(url, ct).ConfigureAwait(false);
                 },
                 WebFetchName,
                 "抓取一个公开 http/https 页面并提取纯文本，用于查证官方文档或 Issue。禁止用于访问本机或内网地址。"),
@@ -42,7 +41,7 @@ public static class AgentToolPolicy
                 {
                     using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
                     var search = new WebSearchTool(http, options.SearchEndpoint, options.SearchApiKey, options.FetchTimeoutMs);
-                    return await search.ExecuteAsync(JsonSerializer.Serialize(new { query }), ct).ConfigureAwait(false);
+                    return await search.ExecuteAsync(query, ct).ConfigureAwait(false);
                 },
                 WebSearchName,
                 "搜索公开网页，返回前 5 条结果的标题、URL 与摘要。仅在确实拿不准某个报错时使用。"));

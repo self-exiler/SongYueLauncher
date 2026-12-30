@@ -8,18 +8,29 @@ namespace AiDiagnostics.Test;
 public class WebToolBoundaryTests
 {
     [Theory]
-    [InlineData("null")]
-    [InlineData("[]")]
-    [InlineData("42")]
-    public async Task Tools_UnexpectedArgumentsReturnErrorsWithoutRequests(string arguments)
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not-a-url")]
+    [InlineData("javascript:alert(1)")]
+    public async Task Fetch_EmptyOrInvalidUrlReturnsErrorWithoutRequest(string url)
+    {
+        using var handler = new StubHandler();
+        using var fetch = new WebFetchTool(1000, handler);
+
+        Assert.Contains("error", await fetch.ExecuteAsync(url, default));
+        Assert.Empty(handler.Urls);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Search_EmptyQueryReturnsErrorWithoutRequest(string query)
     {
         using var handler = new StubHandler();
         using var http = new HttpClient(handler);
-        using var fetch = new WebFetchTool(1000, handler);
         var search = new WebSearchTool(http, "https://search.example.com", "", 1000);
 
-        Assert.Contains("error", await fetch.ExecuteAsync(arguments, default));
-        Assert.Contains("error", await search.ExecuteAsync(arguments, default));
+        Assert.Contains("error", await search.ExecuteAsync(query, default));
         Assert.Empty(handler.Urls);
     }
 
@@ -35,7 +46,7 @@ public class WebToolBoundaryTests
         };
         using var fetch = new WebFetchTool(1000, handler);
 
-        var result = await fetch.ExecuteAsync("""{"url":"https://example.com"}""", default);
+        var result = await fetch.ExecuteAsync("https://example.com", default);
 
         Assert.Contains("error", result);
         Assert.Single(handler.Urls);
@@ -53,7 +64,7 @@ public class WebToolBoundaryTests
         };
         using var fetch = new WebFetchTool(1000, handler);
 
-        var result = await fetch.ExecuteAsync("""{"url":"https://example.com/start"}""", default);
+        var result = await fetch.ExecuteAsync("https://example.com/start", default);
 
         Assert.Contains("重定向次数", JsonDocument.Parse(result).RootElement.GetProperty("error").GetString());
         Assert.Equal(6, handler.Urls.Count);
@@ -72,7 +83,7 @@ public class WebToolBoundaryTests
         };
         using var fetch = new WebFetchTool(1000, handler);
 
-        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("""{"url":"https://example.com"}""", default));
+        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("https://example.com", default));
 
         Assert.Equal("中文😀", result.RootElement.GetProperty("text").GetString());
     }
@@ -94,7 +105,7 @@ public class WebToolBoundaryTests
         };
         using var fetch = new WebFetchTool(1000, handler);
 
-        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("""{"url":"https://example.com"}""", default));
+        using var result = JsonDocument.Parse(await fetch.ExecuteAsync("https://example.com", default));
 
         Assert.Equal("Title & More Body <tag> text", result.RootElement.GetProperty("text").GetString());
     }
@@ -109,7 +120,7 @@ public class WebToolBoundaryTests
         using var fetch = new WebFetchTool(1000, handler);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            fetch.ExecuteAsync("""{"url":"http://public.example.com"}""", default));
+            fetch.ExecuteAsync("http://public.example.com", default));
 
         Assert.Equal(0, connections);
         Assert.False(handler.AllowAutoRedirect);
@@ -130,7 +141,7 @@ public class WebToolBoundaryTests
             });
         using var fetch = new WebFetchTool(1000, handler);
 
-        var result = await fetch.ExecuteAsync("""{"url":"http://public.example.com"}""", default);
+        var result = await fetch.ExecuteAsync("http://public.example.com", default);
 
         Assert.Contains("public document", result);
         Assert.Equal(1, resolutions);
@@ -157,7 +168,7 @@ public class WebToolBoundaryTests
         using var fetch = new WebFetchTool(1000, handler);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            fetch.ExecuteAsync("""{"url":"http://first.example.com"}""", default));
+            fetch.ExecuteAsync("http://first.example.com", default));
 
         Assert.Equal(["first.example.com", "second.example.com"], resolutions);
         Assert.Equal(1, connections);
@@ -196,7 +207,7 @@ public class WebToolBoundaryTests
         using var http = new HttpClient(handler);
         var search = new WebSearchTool(http, "https://search.example.com/?q=old&key=x#fragment", "", 1000);
 
-        using var result = JsonDocument.Parse(await search.ExecuteAsync("""{"query":"a & b"}""", default));
+        using var result = JsonDocument.Parse(await search.ExecuteAsync("a & b", default));
 
         Assert.Equal("valid", result.RootElement.GetProperty("results")[0].GetProperty("title").GetString());
         var uri = new Uri(Assert.Single(handler.Urls));

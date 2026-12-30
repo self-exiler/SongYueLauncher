@@ -31,22 +31,9 @@ internal sealed class WebFetchTool : IDisposable
         _timeoutMs = Math.Max(1, timeoutMs);
     }
 
-    public async Task<string> ExecuteAsync(string argumentsJson, CancellationToken cancellationToken)
+    /// <param name="url">模型给出的目标地址；由 MAF/MEAI 从工具调用参数直接绑定，不再二次序列化。</param>
+    public async Task<string> ExecuteAsync(string url, CancellationToken cancellationToken)
     {
-        string url;
-        try
-        {
-            using var doc = JsonDocument.Parse(argumentsJson);
-            url = doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("url", out var v) && v.ValueKind == JsonValueKind.String
-                ? v.GetString() ?? string.Empty
-                : string.Empty;
-        }
-        catch (JsonException)
-        {
-            return Error("工具参数不是合法 JSON");
-        }
-
         if (!IsAllowedUrl(url, out var uri, out var reason)) return Error(reason);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

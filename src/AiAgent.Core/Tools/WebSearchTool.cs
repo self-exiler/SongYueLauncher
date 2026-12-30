@@ -25,22 +25,9 @@ internal sealed class WebSearchTool
         _timeoutMs = Math.Max(1, timeoutMs);
     }
 
-    public async Task<string> ExecuteAsync(string argumentsJson, CancellationToken cancellationToken)
+    /// <param name="query">模型给出的搜索关键词；由 MAF/MEAI 从工具调用参数直接绑定，不再二次序列化。</param>
+    public async Task<string> ExecuteAsync(string query, CancellationToken cancellationToken)
     {
-        string query;
-        try
-        {
-            using var doc = JsonDocument.Parse(argumentsJson);
-            query = doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("query", out var v) && v.ValueKind == JsonValueKind.String
-                ? v.GetString() ?? string.Empty
-                : string.Empty;
-        }
-        catch (JsonException)
-        {
-            return Error("工具参数不是合法 JSON");
-        }
-
         if (string.IsNullOrWhiteSpace(query)) return Error("缺少搜索关键词 query");
         if (query.Length > 2048) return Error("搜索关键词过长");
         if (!Uri.TryCreate(_endpoint, UriKind.Absolute, out var endpoint) ||

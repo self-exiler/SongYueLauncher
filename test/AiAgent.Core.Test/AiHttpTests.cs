@@ -95,7 +95,7 @@ public class AiHttpTests
         using var handler = new NeverCalledHandler(() => requests++);
         using var fetch = new WebFetchTool(1000, handler);
 
-        var result = await fetch.ExecuteAsync(JsonSerializer.Serialize(new { url }), default);
+        var result = await fetch.ExecuteAsync(url, default);
 
         Assert.Contains("error", result);
         Assert.Equal(0, requests);
