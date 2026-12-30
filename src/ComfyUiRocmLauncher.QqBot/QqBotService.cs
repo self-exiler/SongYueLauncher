@@ -169,14 +169,7 @@ public sealed class QqBotService : IAsyncDisposable
         try
         {
             var token = linked.Token;
-            using var comfyHttp = new HttpClient(new SocketsHttpHandler
-            {
-                UseProxy = false,
-                ConnectTimeout = TimeSpan.FromSeconds(10),
-            })
-            {
-                Timeout = Timeout.InfiniteTimeSpan,
-            };
+            using var comfyHttp = ComfyHttp.CreateLongLived();
 
             var replies = new List<string>();
             var comfy = new ComfyClient(comfyHttp, settings.Comfy, _dataRoot);

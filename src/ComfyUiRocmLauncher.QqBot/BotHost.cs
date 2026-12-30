@@ -116,15 +116,7 @@ public sealed class BotHost : IAsyncDisposable
             _apiHttp.DefaultRequestHeaders.UserAgent.ParseAdd("SongYueLauncher-QqBot/1.0");
 
             // ComfyUI 必须绕开系统代理，否则开启 HTTP 代理时会拿到 502。
-            _comfyHttp = new HttpClient(new SocketsHttpHandler
-            {
-                UseProxy = false,
-                ConnectTimeout = TimeSpan.FromSeconds(10),
-                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            })
-            {
-                Timeout = Timeout.InfiniteTimeSpan,
-            };
+            _comfyHttp = ComfyHttp.CreateLongLived();
 
             var tokens = new TokenProvider(_apiHttp, _settings.Qq);
             var chatApi = new ChatApi(_apiHttp, tokens, _settings);
@@ -208,10 +200,7 @@ public sealed class BotHost : IAsyncDisposable
         catch (Exception ex) { return (false, ex.Message); }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var comfyHttp = new HttpClient(new SocketsHttpHandler { UseProxy = false })
-        {
-            Timeout = TimeSpan.FromSeconds(8),
-        };
+        using var comfyHttp = ComfyHttp.CreateProbe();
         using var apiHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 
         try
