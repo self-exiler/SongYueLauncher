@@ -55,6 +55,8 @@ _ReSharper*/
 Generated\ Files/
 *_wpftmp.csproj
 
+# 本地助手/规划草稿目录（只忽略，不参与版本管理）
+.zcode/
 .workbuddy/
 .dumate/
 .qoder/
