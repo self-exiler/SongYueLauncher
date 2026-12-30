@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- 全解决方案共用的编译默认值。GUI / UiaTest 各自覆写 TargetFramework。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

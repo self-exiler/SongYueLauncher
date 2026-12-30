@@ -1,0 +1,36 @@
+<Project>
+
+  <!-- 中央包版本管理（CPM）：各 csproj 只写 PackageReference，版本统一在这里声明。 -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AiAgent.Core：Microsoft Agent Framework（MAF 1.29.0，net10.0 兼容；传递拉入 Microsoft.Extensions.AI 11.0.1 / OpenAI 2.15.0） -->
+    <PackageVersion Include="AngleSharp" Version="1.11.4" />
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
+
+    <!-- Core / QqBot -->
+    <PackageVersion Include="Polly" Version="8.9.1" />
+    <PackageVersion Include="Serilog" Version="4.4.2" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageVersion Include="System.Management" Version="9.0.0" />
+
+    <!-- GUI -->
+    <PackageVersion Include="H.NotifyIcon.WinUI" Version="2.4.1" />
+    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
+    <PackageVersion Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" Version="0.1.251217-build.2433" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+
+    <!-- 测试项目 -->
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+</Project>

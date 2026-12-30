@@ -1,18 +1,15 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RootNamespace>ComfyUiRocmLauncher.Core</RootNamespace>
     <AssemblyName>ComfyUiRocmLauncher.Core</AssemblyName>
   </PropertyGroup>
 
   <!-- WMI 读取显卡型号（FR-1.3）。Core 保持零 UI 依赖，不引用任何 WinUI / WindowsAppSDK 类型。 -->
   <ItemGroup>
-    <PackageReference Include="Serilog" Version="4.4.2" />
-    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
-    <PackageReference Include="System.Management" Version="9.0.0" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="System.Management" />
   </ItemGroup>
 
   <!-- QQ 机器人业务模块（独立项目，Core 只负责应用配置装配与启动器整合） -->

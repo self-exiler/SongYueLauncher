@@ -1,9 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RootNamespace>AiDiagnostics</RootNamespace>
     <AssemblyName>AiAgent.Core</AssemblyName>
     <IsPackable>true</IsPackable>
@@ -11,12 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Microsoft Agent Framework（MAF 1.29.0，net10.0 兼容；传递拉入 Microsoft.Extensions.AI 11.0.1 / OpenAI 2.15.0） -->
-    <PackageReference Include="AngleSharp" Version="1.11.4" />
-    <PackageReference Include="Microsoft.Agents.AI" Version="1.29.0" />
-    <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.29.0" />
-    <PackageReference Include="Microsoft.Extensions.AI" Version="11.0.1" />
-    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
+    <PackageReference Include="AngleSharp" />
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
   </ItemGroup>
 
   <!-- 单测访问内部解析辅助方法（SSE / /v1/models / 工具调用契约） -->

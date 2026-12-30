@@ -17,10 +17,8 @@
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
-    <ImplicitUsings>enable</ImplicitUsings>
     <!-- 保留中英文框架资源；应用文案的语言由 Localizer 单独决定。 -->
     <SatelliteResourceLanguages>zh-CN;en-US</SatelliteResourceLanguages>
-    <Nullable>enable</Nullable>
     <!-- 发行形态只有一种：免打包（unpackaged）自包含 + MSI。
          不带 MSIX 身份，WindowsAppSDK 运行时随程序输出，因此无需开启系统"开发人员模式"。 -->
     <WindowsPackageType>None</WindowsPackageType>
@@ -40,13 +38,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="H.NotifyIcon.WinUI" Version="2.4.1" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
+    <PackageReference Include="H.NotifyIcon.WinUI" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
     <!-- AI 分析对话框：Markdown 渲染回答（SRS FR-5.9） -->
-    <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" Version="0.1.251217-build.2433" />
+    <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" />
     <!-- DPAPI 凭据保护（DpapiProtector）：微软官方封装，替代自维护的 crypt32 P/Invoke -->
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
 
   <ItemGroup>

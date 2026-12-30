@@ -1,18 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RootNamespace>ComfyUiRocmLauncher.QqBot</RootNamespace>
     <AssemblyName>ComfyUiRocmLauncher.QqBot</AssemblyName>
     <Description>QQ 机器人业务模块：QQ 开放平台网关与消息 API、ComfyUI 客户端、指令流水线与 QqBotService 托管，零 UI 依赖。</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Polly" Version="8.9.1" />
-    <PackageReference Include="Serilog" Version="4.4.2" />
-    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageReference Include="Polly" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
 
   <ItemGroup>
