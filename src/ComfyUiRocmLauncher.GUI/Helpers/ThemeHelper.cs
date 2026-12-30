@@ -96,10 +96,6 @@ public static class ThemeHelper
     private static ElementTheme AppElementTheme() =>
         Application.Current.RequestedTheme == ApplicationTheme.Light ? ElementTheme.Light : ElementTheme.Dark;
 
-    /// <summary>让 ContentDialog（渲染在独立 Popup 树中）与宿主窗口当前主题保持一致。</summary>
-    public static void ApplyDialogTheme(ContentDialog dialog, XamlRoot? xamlRoot) =>
-        dialog.RequestedTheme = HostTheme(xamlRoot);
-
     /// <summary>登记窗口并立即应用当前主题；窗口关闭时自动移出列表并同步系统标题栏按钮配色。</summary>
     public static void RegisterWindow(Window window)
     {

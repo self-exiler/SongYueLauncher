@@ -34,7 +34,7 @@ public sealed class ComfyUiAiService : IDisposable
     public async Task<IReadOnlyList<AiModelOption>> ListModelsAsync(CancellationToken cancellationToken = default)
     {
         var models = await _service.ListModelsAsync(cancellationToken).ConfigureAwait(false);
-        return models.Select(m => new AiModelOption(m.QualifiedId, m.DisplayName)).ToList();
+        return models.Select(m => new AiModelOption(m.ModelId, m.DisplayName)).ToList();
     }
 
     /// <summary>把错误日志交给 ComfyUI 诊断 agent 分析；正文增量与状态提示分开回调。</summary>

@@ -77,9 +77,6 @@ public static class BotLog
             encoding: Utf8NoBom)
         .CreateLogger();
 
-    /// <summary>兼容原入口：传入工作根目录，日志写到其 logs 子目录。</summary>
-    public static void Configure(string root) => ConfigureDirectory(Path.Combine(root, "logs"));
-
     public static string? LogDirectory
     {
         get { lock (FileGate) return _logDirectory; }
