@@ -24,23 +24,14 @@ public sealed partial class QqBotPage : Page
 {
     private const int MaxLogRows = 500;
 
-    private sealed class WorkflowRow
-    {
-        public string Command = string.Empty;
-        public string DisplayName = string.Empty;
-        public string TemplatePath = string.Empty;
-        public int EstimatedSeconds = 90;
-        public int TimeoutSeconds = 420;
-        public bool Enabled = true;
-        public IReadOnlyList<WorkflowPatch> Patches = [];
-        public string Notice = string.Empty;
+    private readonly List<WorkflowDefinition> _workflows = new();
+    /// <summary>卡片上的绿色提示（探测结果/失败原因），仅界面态，不写入配置文件。</summary>
+    private readonly Dictionary<WorkflowDefinition, string> _workflowNotices = new(ReferenceEqualityComparer.Instance);
 
-        public string PatchSummary => Patches.Count == 0
-            ? Localizer.T("（无注入点）")
-            : string.Join("   ", Patches.Select(p => $"{p.Path} ← {p.From ?? Localizer.T("固定值")}"));
-    }
+    private static string PatchSummaryOf(WorkflowDefinition def) => def.Patches.Count == 0
+        ? Localizer.T("（无注入点）")
+        : string.Join("   ", def.Patches.Select(p => $"{p.Path} ← {p.From ?? Localizer.T("固定值")}"));
 
-    private readonly List<WorkflowRow> _workflows = new();
     private readonly ObservableCollection<string> _logItems = new();
     private readonly HashSet<BotLogEntry> _renderedLogEntries = new(ReferenceEqualityComparer.Instance);
     private DispatcherQueueTimer? _statusTimer;
@@ -460,22 +451,12 @@ public sealed partial class QqBotPage : Page
     private void LoadWorkflowsFromDisk()
     {
         _workflows.Clear();
+        _workflowNotices.Clear();
         try
         {
             var registry = WorkflowRegistry.Load(Services.QqBot.DataRoot, allowMissing: true);
             foreach (var def in registry.All.OrderBy(d => d.Command, StringComparer.OrdinalIgnoreCase))
-            {
-                _workflows.Add(new WorkflowRow
-                {
-                    Command = def.Command,
-                    DisplayName = def.DisplayName,
-                    TemplatePath = def.TemplatePath,
-                    EstimatedSeconds = def.EstimatedSeconds,
-                    TimeoutSeconds = def.TimeoutSeconds,
-                    Enabled = def.Enabled,
-                    Patches = def.Patches,
-                });
-            }
+                _workflows.Add(def);
         }
         catch (Exception ex)
         {
@@ -582,7 +563,7 @@ public sealed partial class QqBotPage : Page
         ImportTemplateFile(path, replace: null);
     }
 
-    private void ImportTemplateFile(string sourcePath, WorkflowRow? replace)
+    private void ImportTemplateFile(string sourcePath, WorkflowDefinition? replace)
     {
         try
         {
@@ -615,7 +596,7 @@ public sealed partial class QqBotPage : Page
             var note = string.Join(" · ", detection.Describe());
             if (replace is null)
             {
-                _workflows.Add(new WorkflowRow
+                var added = new WorkflowDefinition
                 {
                     Command = command,
                     DisplayName = command.ToUpperInvariant(),
@@ -624,14 +605,15 @@ public sealed partial class QqBotPage : Page
                     EstimatedSeconds = 90,
                     TimeoutSeconds = 420,
                     Enabled = true,
-                    Notice = note,
-                });
+                };
+                _workflows.Add(added);
+                _workflowNotices[added] = note;
             }
             else
             {
                 replace.TemplatePath = absolute;
                 replace.Patches = patches;
-                replace.Notice = note;
+                _workflowNotices[replace] = note;
             }
 
             RebuildWorkflowCards();
@@ -664,7 +646,7 @@ public sealed partial class QqBotPage : Page
         foreach (var row in _workflows) WorkflowListHost.Children.Add(BuildWorkflowCard(row));
     }
 
-    private Border BuildWorkflowCard(WorkflowRow row)
+    private Border BuildWorkflowCard(WorkflowDefinition row)
     {
         var enable = new CheckBox
         {
@@ -723,18 +705,18 @@ public sealed partial class QqBotPage : Page
         var actions = new ActionWrapPanel { Children = { templateButton, detectButton, removeButton } };
         var patchText = new TextBlock
         {
-            Text = row.PatchSummary,
+            Text = PatchSummaryOf(row),
             Style = (Style)Application.Current.Resources["SecondaryTextStyle"],
             TextWrapping = TextWrapping.Wrap,
         };
         ToolTipService.SetToolTip(patchText, row.TemplatePath);
         var stack = new StackPanel { Spacing = 10, Children = { fields, actions, patchText } };
 
-        if (!string.IsNullOrEmpty(row.Notice))
+        if (_workflowNotices.TryGetValue(row, out var notice) && !string.IsNullOrEmpty(notice))
         {
             stack.Children.Add(new TextBlock
             {
-                Text = row.Notice,
+                Text = notice,
                 Foreground = ThemeHelper.Brush("SystemFillColorSuccessBrush", ActualTheme),
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
@@ -751,7 +733,7 @@ public sealed partial class QqBotPage : Page
 
     private async void ChangeTemplate_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not WorkflowRow row) return;
+        if ((sender as FrameworkElement)?.Tag is not WorkflowDefinition row) return;
         var path = await UiHelpers.PickFileAsync(".json");
         if (path is null || !IsLoaded) return;
         ImportTemplateFile(path, replace: row);
@@ -759,7 +741,7 @@ public sealed partial class QqBotPage : Page
 
     private void DetectRow_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not WorkflowRow row) return;
+        if ((sender as FrameworkElement)?.Tag is not WorkflowDefinition row) return;
         try
         {
             var detection = WorkflowInspector.Detect(File.ReadAllText(row.TemplatePath));
@@ -768,22 +750,23 @@ public sealed partial class QqBotPage : Page
             if (detection.SeedPath is not null) patches.Add(new WorkflowPatch { Path = detection.SeedPath, From = "seed" });
             if (detection.BatchPath is not null) patches.Add(new WorkflowPatch { Path = detection.BatchPath, Value = JsonValue.Create(1) });
             row.Patches = patches;
-            row.Notice = string.Join(" · ", detection.Describe());
+            _workflowNotices[row] = string.Join(" · ", detection.Describe());
             RebuildWorkflowCards();
         }
         catch (Exception ex)
         {
-            row.Notice = "探测失败：" + ex.Message;
+            _workflowNotices[row] = "探测失败：" + ex.Message;
             RebuildWorkflowCards();
         }
     }
 
     private async void RemoveRow_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not WorkflowRow row) return;
+        if ((sender as FrameworkElement)?.Tag is not WorkflowDefinition row) return;
         if (!await UiHelpers.ConfirmAsync(XamlRoot, "删除指令",
             $"确定移除指令「{row.Command}」？模板 JSON 文件会保留在磁盘目录中，不会被删除。", "删除")) return;
         _workflows.Remove(row);
+        _workflowNotices.Remove(row);
         RebuildWorkflowCards();
         if (SaveWorkflowsToDisk(announce: false, out var error)) SetNotice($"已删除指令「{row.Command}」");
         else SetNotice("删除后保存失败：" + error);
@@ -806,7 +789,7 @@ public sealed partial class QqBotPage : Page
         return candidate;
     }
 
-    private (string Relative, string Absolute) EnsureTemplateInDataRoot(string sourcePath, string baseName, WorkflowRow? exclude)
+    private (string Relative, string Absolute) EnsureTemplateInDataRoot(string sourcePath, string baseName, WorkflowDefinition? exclude)
     {
         var dir = Path.Combine(Services.QqBot.DataRoot, "workflows");
         Directory.CreateDirectory(dir);

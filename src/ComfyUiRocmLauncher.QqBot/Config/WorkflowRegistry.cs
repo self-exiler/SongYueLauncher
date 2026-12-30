@@ -17,25 +17,25 @@ public sealed class WorkflowPatch
 
 public sealed class WorkflowDefinition
 {
-    public string Command { get; init; } = "";
-    public string DisplayName { get; init; } = "";
+    public string Command { get; set; } = "";
+    public string DisplayName { get; set; } = "";
 
     /// <summary>相对项目根的路径, 用于回写配置。</summary>
-    public string TemplateRelative { get; init; } = "";
+    public string TemplateRelative { get; set; } = "";
 
     /// <summary>绝对路径, 用于读文件。</summary>
-    public string TemplatePath { get; init; } = "";
+    public string TemplatePath { get; set; } = "";
 
-    public int EstimatedSeconds { get; init; } = 90;
-    public int TimeoutSeconds { get; init; } = 420;
+    public int EstimatedSeconds { get; set; } = 90;
+    public int TimeoutSeconds { get; set; } = 420;
 
     /// <summary>禁用后不再响应指令, 但仍保留在配置里。</summary>
-    public bool Enabled { get; init; } = true;
+    public bool Enabled { get; set; } = true;
 
-    public IReadOnlyList<WorkflowPatch> Patches { get; init; } = [];
+    public IReadOnlyList<WorkflowPatch> Patches { get; set; } = [];
 
     /// <summary>模板原文, 每次任务克隆一份再打补丁, 避免并发共享可变状态。</summary>
-    public string TemplateJson { get; init; } = "";
+    public string TemplateJson { get; set; } = "";
 }
 
 public sealed class WorkflowInputs
@@ -54,7 +54,45 @@ public sealed class WorkflowInputs
 /// </summary>
 public sealed class WorkflowRegistry
 {
+    private static readonly JsonSerializerOptions RegistryJsonOptions = new()
+    {
+        // 配置文件用 camelCase（estimatedSeconds/template 等），POCO 用 PascalCase
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
     private readonly Dictionary<string, WorkflowDefinition> _commands;
+
+    /// <summary>config/workflows.json 的强类型反序列化目标；未识别字段自然忽略。</summary>
+    private sealed class WorkflowRegistryDocument
+    {
+        public WorkflowDefaults? Defaults { get; set; }
+        public Dictionary<string, JsonElement>? Commands { get; set; }
+    }
+
+    private sealed class WorkflowDefaults
+    {
+        public int? EstimatedSeconds { get; set; }
+        public int? TimeoutSeconds { get; set; }
+    }
+
+    private sealed class WorkflowEntry
+    {
+        public string? Template { get; set; }
+        public string? DisplayName { get; set; }
+        public int? EstimatedSeconds { get; set; }
+        public int? TimeoutSeconds { get; set; }
+        public bool? Enabled { get; set; }
+        public List<JsonElement>? Patches { get; set; }
+    }
+
+    private sealed class WorkflowPatchEntry
+    {
+        public string? Path { get; set; }
+        public string? From { get; set; }
+        public JsonNode? Value { get; set; }
+    }
 
     private WorkflowRegistry(Dictionary<string, WorkflowDefinition> commands) => _commands = commands;
 
@@ -102,25 +140,32 @@ public sealed class WorkflowRegistry
             throw new FileNotFoundException($"找不到工作流注册表: {path}");
         }
 
-        var doc = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
+        using var parsed = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
         {
             CommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
-        }) as JsonObject ?? throw new InvalidOperationException($"{path} 根节点不是 JSON 对象");
+        });
+        if (parsed.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException($"{path} 根节点不是 JSON 对象");
 
-        var defaults = doc["defaults"] as JsonObject;
-        var defaultEstimate = defaults?["estimatedSeconds"]?.GetValue<int>() ?? 90;
-        var defaultTimeout = defaults?["timeoutSeconds"]?.GetValue<int>() ?? 420;
+        var doc = parsed.RootElement.Deserialize<WorkflowRegistryDocument>(RegistryJsonOptions)
+            ?? throw new InvalidOperationException($"{path} 根节点不是 JSON 对象");
+
+        var defaultEstimate = doc.Defaults?.EstimatedSeconds ?? 90;
+        var defaultTimeout = doc.Defaults?.TimeoutSeconds ?? 420;
 
         var commands = new Dictionary<string, WorkflowDefinition>(StringComparer.OrdinalIgnoreCase);
-        var entries = doc["commands"] as JsonObject
+        var entries = doc.Commands
             ?? throw new InvalidOperationException($"{path} 缺少 commands 节点");
 
         foreach (var (name, node) in entries)
         {
-            if (node is not JsonObject cfg) continue;
+            // 非对象条目（注释字符串、null 等）直接跳过
+            if (node.ValueKind != JsonValueKind.Object) continue;
+            var cfg = node.Deserialize<WorkflowEntry>(RegistryJsonOptions);
+            if (cfg is null) continue;
 
-            var templateRel = cfg["template"]?.GetValue<string>()
+            var templateRel = cfg.Template
                 ?? throw new InvalidOperationException($"指令 '{name}' 缺少 template");
             var templatePath = ResolveTemplatePath(root, templateRel);
 
@@ -128,18 +173,19 @@ public sealed class WorkflowRegistry
                 throw new FileNotFoundException($"指令 '{name}' 的模板不存在: {templatePath}");
 
             var patches = new List<WorkflowPatch>();
-            if (cfg["patches"] is JsonArray arr)
+            if (cfg.Patches is not null)
             {
-                foreach (var p in arr)
+                foreach (var p in cfg.Patches)
                 {
-                    if (p is not JsonObject po) continue;
-                    var patchPath = po["path"]?.GetValue<string>()
+                    if (p.ValueKind != JsonValueKind.Object) continue;
+                    var po = p.Deserialize<WorkflowPatchEntry>(RegistryJsonOptions);
+                    var patchPath = po?.Path
                         ?? throw new InvalidOperationException($"指令 '{name}' 有 patch 缺少 path");
                     patches.Add(new WorkflowPatch
                     {
                         Path = patchPath,
-                        From = po["from"]?.GetValue<string>(),
-                        Value = po["value"]?.DeepClone(),
+                        From = po!.From,
+                        Value = po.Value?.DeepClone(),
                     });
                 }
             }
@@ -147,12 +193,12 @@ public sealed class WorkflowRegistry
             var definition = new WorkflowDefinition
             {
                 Command = name,
-                DisplayName = cfg["displayName"]?.GetValue<string>() ?? name,
+                DisplayName = cfg.DisplayName ?? name,
                 TemplateRelative = templateRel,
                 TemplatePath = templatePath,
-                EstimatedSeconds = cfg["estimatedSeconds"]?.GetValue<int>() ?? defaultEstimate,
-                TimeoutSeconds = cfg["timeoutSeconds"]?.GetValue<int>() ?? defaultTimeout,
-                Enabled = cfg["enabled"]?.GetValue<bool>() ?? true,
+                EstimatedSeconds = cfg.EstimatedSeconds ?? defaultEstimate,
+                TimeoutSeconds = cfg.TimeoutSeconds ?? defaultTimeout,
+                Enabled = cfg.Enabled ?? true,
                 Patches = patches,
                 TemplateJson = File.ReadAllText(templatePath),
             };
