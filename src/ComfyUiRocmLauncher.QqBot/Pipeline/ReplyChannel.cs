@@ -1,10 +1,10 @@
-using ComfyUiRocmLauncher.Core.QqBot.Comfy;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot.Comfy;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Qq;
 using Polly;
 using Polly.Retry;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Pipeline;
+namespace ComfyUiRocmLauncher.QqBot.Pipeline;
 
 public interface IReplyChannel
 {

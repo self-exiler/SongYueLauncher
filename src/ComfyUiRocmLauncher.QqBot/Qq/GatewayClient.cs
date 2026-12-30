@@ -4,9 +4,9 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Config;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Qq;
+namespace ComfyUiRocmLauncher.QqBot.Qq;
 
 /// <summary>
 /// QQ 开放平台 WebSocket 网关客户端。

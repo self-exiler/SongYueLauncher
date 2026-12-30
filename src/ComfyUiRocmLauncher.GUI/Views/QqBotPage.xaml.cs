@@ -8,8 +8,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
-using ComfyUiRocmLauncher.Core.QqBot;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot;
+using ComfyUiRocmLauncher.QqBot.Config;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Controls;
 using ComfyUiRocmLauncher.GUI.Helpers;
@@ -18,7 +18,7 @@ using ComfyUiRocmLauncher.GUI.Services;
 namespace ComfyUiRocmLauncher.GUI.Views;
 
 /// <summary>
-/// QQ 机器人原生管理页：替代原项目的 Avalonia 面板，核心逻辑全部走 Core.QqBot。
+/// QQ 机器人原生管理页：替代原项目的 Avalonia 面板，核心逻辑全部走 QqBot 模块。
 /// </summary>
 public sealed partial class QqBotPage : Page
 {

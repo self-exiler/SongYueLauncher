@@ -3,11 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyUiRocmLauncher.Core.Models;
-using ComfyUiRocmLauncher.Core.QqBot;
-using ComfyUiRocmLauncher.Core.QqBot.Comfy;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Pipeline;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot;
+using ComfyUiRocmLauncher.QqBot.Comfy;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Pipeline;
+using ComfyUiRocmLauncher.QqBot.Qq;
 using ComfyUiRocmLauncher.Core.Services;
 
 namespace ComfyUiRocmLauncher.Core.Test;

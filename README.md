@@ -44,14 +44,15 @@
 
 - C# / .NET 10 LTS + WinUI 3（Windows App SDK）
 - 解决方案：
-  - `src/ComfyUiRocmLauncher.Core` —— 服务层类库（零 UI 依赖，可单测；含 `QqBot/` 子命名空间承载 QQ 网关、ComfyUI 客户端、流水线与 `QqBotService` 托管）
+  - `src/ComfyUiRocmLauncher.Core` —— 服务层类库（零 UI 依赖，可单测；负责应用配置、环境与启动流程等）
+  - `src/ComfyUiRocmLauncher.QqBot` —— QQ 机器人业务类库（独立项目，零 UI 依赖；承载 QQ 网关、ComfyUI 客户端、指令流水线与 `QqBotService` 托管）
   - `src/ComfyUiRocmLauncher.GUI` —— WinUI 3 主程序（页面导航、WinRT 互操作）
   - `src/AiAgent.Core` —— 基于 Microsoft Agent Framework 的通用 AI Agent 底座（零 UI 依赖，可独立复用）
   - `src/AiLogDiagnostics` —— AI 日志诊断功能模块（内嵌诊断系统提示词与日志扫描归并，依赖 `AiAgent.Core`）
   - `src/AiPromptComposer` —— AI 提示词编写功能模块（内嵌元系统提示词、外部 Skill 清单导入、文字/图像反推双模式，依赖 `AiAgent.Core`）
   - `test/ComfyUiRocmLauncher.Core.Test`、`test/AiAgent.Core.Test`、`test/AiLogDiagnostics.Test`、`test/AiPromptComposer.Test` —— xUnit 测试
   - `test/ComfyUiRocmLauncher.UiaTest` —— 设置页黑盒 UI Automation 测试（独立控制台程序，不引用 GUI/Core，CI 的 `dotnet test` 不会执行）
-- 依赖方向：`GUI → Core → {AiLogDiagnostics, AiPromptComposer} → AiAgent.Core`（测试各自只引用被测库）
+- 依赖方向：`GUI → Core → QqBot`，`GUI → Core → {AiLogDiagnostics, AiPromptComposer} → AiAgent.Core`（测试各自只引用被测库）
 - 参数清单、GPU 模板、专用轮子清单、显卡架构映射均以 Core 内嵌 JSON 资源维护，便于随上游变更更新。
 
 ## 运行环境

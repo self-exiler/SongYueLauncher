@@ -4,7 +4,7 @@ using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 
-namespace ComfyUiRocmLauncher.Core.QqBot;
+namespace ComfyUiRocmLauncher.QqBot;
 
 public enum BotLogLevel
 {

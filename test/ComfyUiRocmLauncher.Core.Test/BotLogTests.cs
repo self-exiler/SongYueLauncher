@@ -1,4 +1,4 @@
-using ComfyUiRocmLauncher.Core.QqBot;
+using ComfyUiRocmLauncher.QqBot;
 using System.Text;
 
 namespace ComfyUiRocmLauncher.Core.Test;

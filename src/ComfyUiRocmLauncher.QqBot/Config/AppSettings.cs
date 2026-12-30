@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot.Qq;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Config;
+namespace ComfyUiRocmLauncher.QqBot.Config;
 
 /// <summary>机器人运行时配置（由启动器 AppConfig.QqBot 在内存中装配，密钥仅以明文短暂存在内存）。</summary>
 public sealed class BotSettings

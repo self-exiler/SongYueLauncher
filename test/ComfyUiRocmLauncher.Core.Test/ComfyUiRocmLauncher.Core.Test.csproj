@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ComfyUiRocmLauncher.Core\ComfyUiRocmLauncher.Core.csproj" />
+    <ProjectReference Include="..\..\src\ComfyUiRocmLauncher.QqBot\ComfyUiRocmLauncher.QqBot.csproj" />
   </ItemGroup>
 
   <!-- 运行时拼接样例与 tools/check-i18n.py 共用同一份，避免 Python 门禁与 C# 单测各维护一套 -->

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
-using ComfyUiRocmLauncher.Core.QqBot;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot;
+using ComfyUiRocmLauncher.QqBot.Config;
 
 namespace ComfyUiRocmLauncher.Core.Models;
 

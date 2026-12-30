@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Config;
+namespace ComfyUiRocmLauncher.QqBot.Config;
 
 public sealed class WorkflowPatch
 {

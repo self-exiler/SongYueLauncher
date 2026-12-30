@@ -1,7 +1,7 @@
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Qq;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Pipeline;
+namespace ComfyUiRocmLauncher.QqBot.Pipeline;
 
 /// <summary>
 /// 一次会话内可回复的目标。msg_seq 必须单调递增, 所以计数器挂在目标上。

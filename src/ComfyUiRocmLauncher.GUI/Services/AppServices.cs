@@ -1,8 +1,8 @@
 using Microsoft.UI.Dispatching;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.Core.Models;
-using ComfyUiRocmLauncher.Core.QqBot;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot;
+using ComfyUiRocmLauncher.QqBot.Config;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
 

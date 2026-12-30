@@ -48,7 +48,7 @@ EXCLUDED_SUFFIXES = (
 
 # QQ 机器人领域目录里的中文是发给 QQ 用户的消息正文与领域日志（如「帮助」指令名），不是启动器 UI 文案
 EXCLUDED_DIR_PARTS = (
-    os.path.join("Core", "QqBot"),
+    "ComfyUiRocmLauncher.QqBot",
 )
 
 # 数据驱动资源：分组名、参数说明、轮子显示名都是上屏 UI 文案

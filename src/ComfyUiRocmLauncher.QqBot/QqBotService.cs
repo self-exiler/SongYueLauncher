@@ -1,8 +1,8 @@
-using ComfyUiRocmLauncher.Core.QqBot.Comfy;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Pipeline;
+using ComfyUiRocmLauncher.QqBot.Comfy;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Pipeline;
 
-namespace ComfyUiRocmLauncher.Core.QqBot;
+namespace ComfyUiRocmLauncher.QqBot;
 
 /// <summary>
 /// 启动器内的 QQ 机器人托管服务：串行化启停/重启、8 秒网关拉起节流（避开 /gateway 频率限制）、

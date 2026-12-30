@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Navigation;
 using Microsoft.UI.Windowing;
 using ComfyUiRocmLauncher.Core.Localization;
 using ComfyUiRocmLauncher.Core.Models;
-using ComfyUiRocmLauncher.Core.QqBot;
+using ComfyUiRocmLauncher.QqBot;
 using ComfyUiRocmLauncher.Core.Services;
 using ComfyUiRocmLauncher.GUI.Helpers;
 using ComfyUiRocmLauncher.GUI.Views;

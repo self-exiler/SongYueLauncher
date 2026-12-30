@@ -3,9 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Config;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Qq;
+namespace ComfyUiRocmLauncher.QqBot.Qq;
 
 /// <summary>
 /// AppAccessToken 的获取与续期。

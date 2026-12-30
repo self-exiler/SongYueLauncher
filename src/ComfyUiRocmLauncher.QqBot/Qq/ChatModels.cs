@@ -1,4 +1,4 @@
-namespace ComfyUiRocmLauncher.Core.QqBot.Qq;
+namespace ComfyUiRocmLauncher.QqBot.Qq;
 
 /// <summary>消息发生在哪种会话里。群聊和单聊的接口路径、被动回复窗口都不一样。</summary>
 public enum ChatKind

@@ -1,9 +1,9 @@
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Config;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Comfy;
+namespace ComfyUiRocmLauncher.QqBot.Comfy;
 
 public sealed record ComfyImage(string FilePath, string FileName, long Bytes);
 

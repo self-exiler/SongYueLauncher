@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Qq;
+namespace ComfyUiRocmLauncher.QqBot.Qq;
 
 /// <summary>
 /// 开放平台返回的业务错误。HTTP 4xx/5xx 时把响应体里的 code / message / trace_id 提出来,

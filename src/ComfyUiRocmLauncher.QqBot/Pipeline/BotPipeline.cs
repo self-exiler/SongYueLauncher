@@ -1,8 +1,8 @@
-using ComfyUiRocmLauncher.Core.QqBot.Comfy;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot.Comfy;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Qq;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Pipeline;
+namespace ComfyUiRocmLauncher.QqBot.Pipeline;
 
 /// <summary>
 /// 编排层: 群消息 -> 解析 -> 时间预算守卫 -> 入队 -> 回执 -> 生成 -> 回图。

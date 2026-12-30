@@ -1,9 +1,9 @@
-using ComfyUiRocmLauncher.Core.QqBot.Comfy;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
-using ComfyUiRocmLauncher.Core.QqBot.Pipeline;
-using ComfyUiRocmLauncher.Core.QqBot.Qq;
+using ComfyUiRocmLauncher.QqBot.Comfy;
+using ComfyUiRocmLauncher.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Pipeline;
+using ComfyUiRocmLauncher.QqBot.Qq;
 
-namespace ComfyUiRocmLauncher.Core.QqBot;
+namespace ComfyUiRocmLauncher.QqBot;
 
 public enum BotState
 {

@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Config;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Pipeline;
+namespace ComfyUiRocmLauncher.QqBot.Pipeline;
 
 public sealed record ParsedCommand
 {

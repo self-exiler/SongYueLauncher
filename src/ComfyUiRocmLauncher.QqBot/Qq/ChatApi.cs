@@ -1,9 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
-using ComfyUiRocmLauncher.Core.QqBot.Config;
+using ComfyUiRocmLauncher.QqBot.Config;
 
-namespace ComfyUiRocmLauncher.Core.QqBot.Qq;
+namespace ComfyUiRocmLauncher.QqBot.Qq;
 
 /// <summary>
 /// 会话侧的 REST 调用: 发文本、上传富媒体、发富媒体。群聊与单聊共用这套逻辑,
