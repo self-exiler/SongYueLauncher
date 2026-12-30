@@ -91,33 +91,55 @@ public sealed class QqReplyChannel : IReplyChannel
     }
 
     /// <summary>多群并发时最容易撞代理 502 / 平台频控，一次 800ms 退避通常就能救回。</summary>
+    /// <remarks>
+    /// 策略本身与具体会话无关，所以只构建一次并静态复用（Polly pipeline 线程安全）；
+    /// 每次发送只在 <see cref="ResilienceContext"/> 上带重试日志要用的会话与动作名。
+    /// </remarks>
+    private static readonly ResiliencePropertyKey<string> RetryLabelKey = new("reply-label");
+    private static readonly ResiliencePropertyKey<string> RetryConversationKey = new("reply-conversation");
+
+    private static readonly ResiliencePipeline RetryPipeline = new ResiliencePipelineBuilder()
+        .AddRetry(new RetryStrategyOptions
+        {
+            MaxRetryAttempts = 1,
+            Delay = TimeSpan.FromMilliseconds(800),
+            BackoffType = DelayBackoffType.Constant,
+            UseJitter = false,
+            ShouldHandle = args => ValueTask.FromResult(
+                args.Outcome.Exception is { } ex &&
+                !args.Context.CancellationToken.IsCancellationRequested &&
+                IsTransient(ex)),
+            OnRetry = args =>
+            {
+                var label = args.Context.Properties.GetValue(RetryLabelKey, "回复");
+                var conversation = args.Context.Properties.GetValue(RetryConversationKey, string.Empty);
+                BotLog.Warn("reply",
+                    $"{label}失败, 800ms 后重试一次: 会话={conversation} {Brief(args.Outcome.Exception!)}");
+                return ValueTask.CompletedTask;
+            },
+        })
+        .Build();
+
     private static async Task ExecuteWithRetryAsync(
         MessageTarget target,
         string label,
         Func<CancellationToken, ValueTask> action,
         CancellationToken ct)
     {
-        var pipeline = new ResiliencePipelineBuilder()
-            .AddRetry(new RetryStrategyOptions
-            {
-                MaxRetryAttempts = 1,
-                Delay = TimeSpan.FromMilliseconds(800),
-                BackoffType = DelayBackoffType.Constant,
-                UseJitter = false,
-                ShouldHandle = args => ValueTask.FromResult(
-                    args.Outcome.Exception is { } ex &&
-                    !args.Context.CancellationToken.IsCancellationRequested &&
-                    IsTransient(ex)),
-                OnRetry = args =>
-                {
-                    BotLog.Warn("reply",
-                        $"{label}失败, 800ms 后重试一次: 会话={target.ConversationOpenId} {Brief(args.Outcome.Exception!)}");
-                    return ValueTask.CompletedTask;
-                },
-            })
-            .Build();
-
-        await pipeline.ExecuteAsync(async token => await action(token).ConfigureAwait(false), ct).ConfigureAwait(false);
+        // 带 context 的重载从 ResilienceContext 取取消令牌，所以 context 必须先带上 ct。
+        var context = ResilienceContextPool.Shared.Get(ct);
+        context.Properties.Set(RetryLabelKey, label);
+        context.Properties.Set(RetryConversationKey, target.ConversationOpenId);
+        try
+        {
+            await RetryPipeline.ExecuteAsync<CancellationToken>(
+                async (ResilienceContext ctx, CancellationToken token) => await action(token).ConfigureAwait(false),
+                context, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResilienceContextPool.Shared.Return(context);
+        }
     }
 
     /// <summary>只重试"再来一次可能就好"的错误。审核拒绝/去重/窗口过期重试只会更糟。</summary>
