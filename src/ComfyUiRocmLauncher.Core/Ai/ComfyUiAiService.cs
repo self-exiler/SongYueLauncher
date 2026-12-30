@@ -39,7 +39,7 @@ public sealed class ComfyUiAiService : IDisposable
 
     /// <summary>把错误日志交给 ComfyUI 诊断 agent 分析；正文增量与状态提示分开回调。</summary>
     public async Task<AiAnswerResult> AskAsync(
-        ErrorLogExtraction extraction,
+        DiagnosisScanResult extraction,
         string modelId,
         string? comfyUiDir,
         string? pythonExe,
@@ -48,7 +48,7 @@ public sealed class ComfyUiAiService : IDisposable
         CancellationToken cancellationToken = default)
     {
         var answer = await _service.AskAsync(
-            ComfyUiDiagnosis.ToDiagnosis(extraction), modelId, comfyUiDir, pythonExe,
+            extraction, modelId, comfyUiDir, pythonExe,
             onDelta, onStatus, cancellationToken).ConfigureAwait(false);
         return new AiAnswerResult(answer.Success, answer.Text);
     }
@@ -57,8 +57,8 @@ public sealed class ComfyUiAiService : IDisposable
     /// 从日志环形缓冲抓取错误材料并按三类归并分组（SRS v2.0 FR-5.7/5.11）。
     /// 扫描与归并在 <c>AiLogDiagnostics</c> 中完成，业务关键词/噪声词/预算由 <see cref="DiagnosisProfile"/> 注入。
     /// </summary>
-    public static ErrorLogExtraction ExtractErrors(IEnumerable<string> lines, int maxBytes = 12_000) =>
-        ComfyUiDiagnosis.FromDiagnosis(DiagnosisService.Scan(lines, maxBytes));
+    public static DiagnosisScanResult ExtractErrors(IEnumerable<string> lines, int maxBytes = 12_000) =>
+        DiagnosisService.Scan(lines, maxBytes);
 
     public void Dispose() => _service.Dispose();
 }

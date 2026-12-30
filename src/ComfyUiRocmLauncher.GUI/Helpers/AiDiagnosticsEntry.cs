@@ -1,3 +1,4 @@
+using AiLogDiagnostics;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.GUI.Views;
 using Microsoft.UI.Xaml;
@@ -48,6 +49,6 @@ public static class AiDiagnosticsEntry
         _window.Activate();
     }
 
-    private static ErrorLogExtraction CaptureErrors() =>
+    private static DiagnosisScanResult CaptureErrors() =>
         ComfyUiAiService.ExtractErrors(App.Services.Log.Snapshot());
 }

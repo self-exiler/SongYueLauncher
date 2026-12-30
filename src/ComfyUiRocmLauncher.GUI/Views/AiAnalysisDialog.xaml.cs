@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AiLogDiagnostics;
 using ComfyUiRocmLauncher.Core.Ai;
 using ComfyUiRocmLauncher.GUI.Helpers;
 using Microsoft.UI.Dispatching;
@@ -30,10 +31,10 @@ public sealed partial class AiAnalysisDialog : UserControl
     private bool _deltaQueued;
     private string _lastAnswer = string.Empty;
     private readonly System.Text.StringBuilder _answerChunks = new();
-    private ErrorLogExtraction _extraction = new([], 0, false);
+    private DiagnosisScanResult _extraction = new([], 0, false);
 
     /// <summary>分组卡与「发送」复选框的对应关系（勾选集即发送给模型的材料集）。</summary>
-    private readonly List<(ErrorGroupView Group, CheckBox Send)> _groupChecks = [];
+    private readonly List<(DiagnosisGroup Group, CheckBox Send)> _groupChecks = [];
 
     public AiAnalysisDialog()
     {
@@ -58,7 +59,7 @@ public sealed partial class AiAnalysisDialog : UserControl
     }
 
     /// <summary>抓取到的错误材料以分组卡片形式填入左栏（FR-5.11）；每卡带「发送」勾选，默认解释器/error 勾选、warning 不勾。</summary>
-    public void SeedErrorPreview(ErrorLogExtraction extraction)
+    public void SeedErrorPreview(DiagnosisScanResult extraction)
     {
         _extraction = extraction;
         _groupChecks.Clear();
@@ -171,7 +172,7 @@ public sealed partial class AiAnalysisDialog : UserControl
         }
     }
 
-    private async Task RunAnalysisAsync(ErrorLogExtraction extraction, string modelId, CancellationTokenSource cts)
+    private async Task RunAnalysisAsync(DiagnosisScanResult extraction, string modelId, CancellationTokenSource cts)
     {
         var cancellationToken = cts.Token;
         try
@@ -396,18 +397,18 @@ public sealed partial class AiAnalysisDialog : UserControl
     // ---------- 分组卡片（FR-5.11） ----------
 
     /// <summary>分组可展开查看原文；发送勾选独立于展开状态，始终可操作。</summary>
-    private (Grid Card, CheckBox Send) BuildGroupCard(ErrorGroupView group)
+    private (Grid Card, CheckBox Send) BuildGroupCard(DiagnosisGroup group)
     {
         var (label, brushKey) = group.Kind switch
         {
-            ErrorGroupKind.PythonInterpreter => ("解释器", "SystemFillColorCriticalBrush"),
-            ErrorGroupKind.Error => ("ERROR", "SystemFillColorCriticalBrush"),
+            DiagnosisGroupKind.PythonInterpreter => ("解释器", "SystemFillColorCriticalBrush"),
+            DiagnosisGroupKind.Error => ("ERROR", "SystemFillColorCriticalBrush"),
             _ => ("WARN", "SystemFillColorCautionBrush"),
         };
 
         var send = new CheckBox
         {
-            IsChecked = group.Kind != ErrorGroupKind.Warning,
+            IsChecked = group.Kind != DiagnosisGroupKind.Warning,
             MinWidth = 0, VerticalAlignment = VerticalAlignment.Top,
         };
         // 复选框只有 ToolTip 时读屏读不到用途与对象，补自动化名称

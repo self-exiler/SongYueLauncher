@@ -1,10 +1,11 @@
+using AiLogDiagnostics;
 using ComfyUiRocmLauncher.Core.Ai;
 
 namespace ComfyUiRocmLauncher.Core.Test;
 
 /// <summary>
 /// 错误日志抓取、三类归并与提问组装（SRS v2.0 FR-5.7/5.11）。全部经 <see cref="ComfyUiAiService"/> 门面断言——
-/// 界面层看到的就是这些契约，Core.Test 不需要（也不应该）引用 AiDiagnostics。
+/// 界面层看到的就是这些契约。
 /// </summary>
 public class ComfyUiAiServiceTests
 {
@@ -27,8 +28,8 @@ public class ComfyUiAiServiceTests
         Assert.False(result.Truncated);
         Assert.Equal(2, result.Groups.Count);
         // 分组顺序 = 扫描器优先序：解释器 → error → warning
-        Assert.Equal(ErrorGroupKind.PythonInterpreter, result.Groups[0].Kind);
-        Assert.Equal(ErrorGroupKind.Error, result.Groups[1].Kind);
+        Assert.Equal(DiagnosisGroupKind.PythonInterpreter, result.Groups[0].Kind);
+        Assert.Equal(DiagnosisGroupKind.Error, result.Groups[1].Kind);
         Assert.Contains("RuntimeError: HIP out of memory", result.Groups[0].RepresentativeText);
         Assert.DoesNotContain("normal output continues", result.Groups[0].RepresentativeText);
         // ANSI 码必须被剥离
@@ -49,8 +50,8 @@ public class ComfyUiAiServiceTests
 
         Assert.Equal(2, result.Groups.Count);
         // 分组顺序 = 扫描器优先序：error 在 warning 前
-        Assert.Equal(ErrorGroupKind.Error, result.Groups[0].Kind);
-        Assert.Equal(ErrorGroupKind.Warning, result.Groups[1].Kind);
+        Assert.Equal(DiagnosisGroupKind.Error, result.Groups[0].Kind);
+        Assert.Equal(DiagnosisGroupKind.Warning, result.Groups[1].Kind);
         Assert.Equal(1, result.WarningLineCount);
         Assert.Equal(1, result.ErrorLineCount);
     }
@@ -115,7 +116,7 @@ public class ComfyUiAiServiceTests
             "RuntimeError: HIP out of memory",
         });
 
-        var prompt = ComfyUiDiagnosis.BuildPrompt(extraction, @"C:\pack", @"C:\pack\.venv\Scripts\python.exe");
+        var prompt = DiagnosisProfile.BuildPrompt(extraction, @"C:\pack", @"C:\pack\.venv\Scripts\python.exe");
 
         Assert.Contains("ROCm", prompt);
         Assert.Contains(@"C:\pack", prompt);
