@@ -34,7 +34,6 @@ SAMPLES = os.path.join(ROOT, "tools", "i18n-runtime-samples.json")
 
 # 这三个文件的中文是 LLM 提示词 / 导出到 .ps1 的脚本内容，不会上屏，翻译无意义
 EXCLUDED_SUFFIXES = (
-    os.path.join("Core", "Ai", "ComfyUiDiagnosis.cs"),
     os.path.join("Services", "Ps1ScriptBuilder.cs"),
     os.path.join("AiDiagnostics", "AiRequest.cs"),
     # 拆分后的 LLM 功能性提示词与技能文本拼接（不改变模型行为，不参与 UI 翻译）

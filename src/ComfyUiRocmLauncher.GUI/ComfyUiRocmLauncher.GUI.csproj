@@ -48,8 +48,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 依赖方向固定为 GUI → Core → AiDiagnostics（SRS §3.3）：界面层只认 Core 的类型，
-         AI 能力一律经 Core.Ai.ComfyUiAiService 门面，因此这里不声明对 AiDiagnostics 的引用。 -->
+    <!-- 依赖方向见 SRS §3.3：AI 服务经 Core.Ai.ComfyUiAiService 门面编排，
+         AI 诊断/提示词页面可直接使用 AiLogDiagnostics / AiPromptComposer 的结果类型（经 Core 传递引用）。 -->
     <ProjectReference Include="..\ComfyUiRocmLauncher.Core\ComfyUiRocmLauncher.Core.csproj" />
   </ItemGroup>
 
