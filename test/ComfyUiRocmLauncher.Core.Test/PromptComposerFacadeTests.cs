@@ -58,22 +58,20 @@ public class PromptComposerFacadeTests
     """;
 
     [Fact]
-    public async Task ComposeAsync_ViewRoundTrip_KeepsGroupsAndAddendum()
+    public async Task ComposeAsync_ViewRoundTrip_KeepsSkillBody()
     {
         var dir = Path.Combine(Path.GetTempPath(), "prompt-facade-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(dir, "generate"));
+        Directory.CreateDirectory(Path.Combine(dir, "generate", "my-sdxl"));
         Directory.CreateDirectory(Path.Combine(dir, "image_reverse"));
         try
         {
-            File.WriteAllText(Path.Combine(dir, "generate", "my-sdxl.json"), """
-            {
-              "id": "my-sdxl", "name": "自定义写实",
-              "groups": [
-                {"id":"subject","labelZh":"主体","labelEn":"Subject"},
-                {"id":"negative","labelZh":"负面词","labelEn":"Negative"}
-              ],
-              "systemPromptAddendum": "自定义技能提示词主体"
-            }
+            File.WriteAllText(Path.Combine(dir, "generate", "my-sdxl", "SKILL.md"), """
+            ---
+            id: my-sdxl
+            name: my-sdxl
+            description: 自定义写实
+            ---
+            自定义技能提示词主体
             """);
             Directory.CreateDirectory(Path.Combine(dir, "image_reverse", "look"));
             File.WriteAllText(Path.Combine(dir, "image_reverse", "look", "SKILL.md"), "---\nname: look\n---\n识图规则。");
@@ -85,17 +83,16 @@ public class PromptComposerFacadeTests
 
             var loaded = facade.ReloadSkills();
             var gen = Assert.Single(loaded.Skills, s => s.Id == "my-sdxl");
-            Assert.NotNull(gen.Groups);
-            Assert.Equal(2, gen.Groups!.Count);
+            // Markdown 技能不声明分组，分组由模型按内容自行划分
+            Assert.True(gen.Groups is null or { Count: 0 });
 
             var result = await facade.ComposeAsync(new PromptComposeRequest(
                 gen, null, "红衣女孩", "demo-model", null, string.Empty, Array.Empty<string>()));
 
             Assert.True(result.Success, result.Error);
             Assert.NotNull(result.Draft);
-            Assert.Equal("subject", result.Draft!.Groups[0].Id);
             Assert.Contains("自定义技能提示词主体", client.Instructions[0]);
-            Assert.Contains("subject（主体 / Subject）", client.UserTexts[0]);
+            Assert.Contains("红衣女孩", client.UserTexts[0]);
         }
         finally
         {
