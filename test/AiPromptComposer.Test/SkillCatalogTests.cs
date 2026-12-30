@@ -147,27 +147,32 @@ public class SkillCatalogTests
     }
 
     [Fact]
-    public void Load_JsonSkillInLane_UsesLaneKindAndGroups()
+    public void Load_ParsesYamlFrontMatterFeatures_QuotesBlockScalarAndNestedIgnored()
     {
         var root = CreateRoot();
         try
         {
-            File.WriteAllText(Path.Combine(root, "generate", "custom.json"), """
-            {
-              "id": "my-anime", "name": "我的画风",
-              "groups": [{"id":"style","labelZh":"风格","labelEn":"Style"}],
-              "systemPromptAddendum": "自定义提示词"
-            }
+            WriteSkill(root, "generate", "yaml", """
+            ---
+            id: "quoted-id"
+            description: >
+              第一行描述
+              第二行描述
+            enabled: False
+            metadata:
+              author: someone
+              tags: [a, b]
+            ---
+            正文。
             """);
             WriteSkill(root, "image_reverse", "look", "---\nname: look\n---\n识图。");
 
             var result = SkillCatalog.Load(root);
 
             Assert.Null(result.Warning);
-            var skill = Assert.Single(result.Skills, s => s.Id == "my-anime");
-            Assert.Equal(PromptSkillKind.Generation, skill.Kind);
-            Assert.Single(skill.Groups);
-            Assert.Equal("style", skill.Groups[0].Id);
+            var skill = Assert.Single(result.Skills, s => s.Id == "quoted-id");
+            Assert.Equal("第一行描述 第二行描述", skill.Description);
+            Assert.False(skill.Enabled);
         }
         finally
         {
@@ -175,23 +180,49 @@ public class SkillCatalogTests
         }
     }
 
-    [Theory]
-    [InlineData("{\"id\":\"bad\",\"tools\":[\"exec\"]}", "不允许声明工具")]
-    [InlineData("{\"id\":\"../escape\"}", "id 非法")]
-    public void Load_InvalidJsonSkill_SkippedWithWarning(string content, string expectedReason)
+    [Fact]
+    public void Load_InvalidYamlFrontMatter_SkippedWithWarning()
     {
         var root = CreateRoot();
         try
         {
+            WriteSkill(root, "generate", "broken", "---\nname: [未闭合\n---\n正文。");
             WriteSkill(root, "image_reverse", "look", "---\nname: look\n---\n识图。");
-            File.WriteAllText(Path.Combine(root, "generate", "bad.json"), content);
 
             var result = SkillCatalog.Load(root);
 
             Assert.NotNull(result.Warning);
-            Assert.Contains(expectedReason, result.Warning);
+            Assert.Contains("broken", result.Warning);
+            Assert.Contains("YAML", result.Warning);
             Assert.Single(result.Skills);
             Assert.Equal("look", result.Skills[0].Id);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Load_JsonFileInLane_IsNoLongerSupported()
+    {
+        var root = CreateRoot();
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "generate", "custom.json"), """
+            {
+              "id": "my-anime", "name": "我的画风",
+              "systemPromptAddendum": "自定义提示词"
+            }
+            """);
+            WriteSkill(root, "image_reverse", "look", "---\nname: look\n---\n识图。");
+
+            var result = SkillCatalog.Load(root);
+
+            // 旧的单文件 JSON 技能兼容分支已删除：lane 内 JSON 不再被识别，generate 视为无可用技能
+            Assert.DoesNotContain(result.Skills, s => s.Id == "my-anime");
+            Assert.Single(result.Skills);
+            Assert.Contains("generate 下没有可用技能", result.Warning);
         }
         finally
         {

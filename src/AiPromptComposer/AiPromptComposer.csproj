@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AiAgent.Core\AiAgent.Core.csproj" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <ItemGroup>
