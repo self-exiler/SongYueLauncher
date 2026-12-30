@@ -63,7 +63,6 @@ Generated\ Files/
 # MSI 打包中间产物与输出（installer/build.ps1 生成）
 installer/publish/
 installer/output/
-installer/harvest.wxs
 # 环境检测器的构建产物（net48，build.ps1 每次重新构建）
 installer/prereq-check/bin/
 installer/prereq-check/obj/

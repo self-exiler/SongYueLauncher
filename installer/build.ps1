@@ -1,4 +1,4 @@
-﻿<#
+<#
     松月启动器唯一构建入口：本地与 GitHub Actions 云端共用本脚本。
 
     .\installer\build.ps1 -Version 1.2.1
@@ -25,9 +25,8 @@
          （运行时目录却真实存在）—— 只信注册表会把已装用户误判为缺失并拦下。
       因此改用 installer\prereq-check（net48，Windows 自带，不依赖 .NET 10）。
 
-    说明：WiX v4/v5 没有内置目录收割（Files 元素是 v5 才有的），Heat 又要额外装扩展，
-    所以这里自己扫描发布目录生成 harvest.wxs。组件 GUID 由相对路径派生，
-    同一份代码重复打包得到稳定 GUID，升级安装才会正确替换旧文件。
+    说明：应用文件由 WiX v5 内置的 Files 元素收割（Product.wxs 的 ApplicationFiles），
+    本脚本只校验发布目录非空并通过 -d PublishDir 传入路径，不再生成 harvest.wxs。
 #>
 [CmdletBinding()]
 param(
@@ -45,7 +44,6 @@ $project = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\ComfyUiRocmLauncher.
 $icon = Join-Path $repoRoot 'src\ComfyUiRocmLauncher.GUI\Assets\AppIcon.ico'
 $publishDir = Join-Path $installerDir 'publish'
 $outputDir = Join-Path $installerDir 'output'
-$harvestWxs = Join-Path $installerDir 'harvest.wxs'
 $prereqProject = Join-Path $installerDir 'prereq-check\PrereqCheck.csproj'
 $prereqExe = Join-Path $installerDir 'prereq-check\bin\Release\net48\PrereqCheck.exe'
 
@@ -217,82 +215,19 @@ Write-Output "== 使用 WiX：$wix（$wixVersion）=="
 
 if (-not (Test-Path $icon)) { throw "应用图标不存在：$icon（MSI 图标 / 快捷方式图标都依赖它）" }
 
-# ---------- 4. 收割发布目录 → harvest.wxs ----------
-$md5 = [System.Security.Cryptography.MD5]::Create()
-
-function Get-Hex([string]$seed) {
-    (($md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($seed)) | ForEach-Object { $_.ToString('X2') }) -join '').Substring(0, 24)
-}
-
-function Get-StableGuid([string]$seed) {
-    $bytes = $md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("SongYueLauncher|$seed"))
-    ([guid][byte[]]$bytes).ToString().ToUpper()
-}
-
-$files = @(Get-ChildItem -Path $publishDir -File -Recurse | Sort-Object FullName)
-if ($files.Count -eq 0) { throw "发布目录为空：$publishDir" }
-
-# 相对目录 → 该目录下的文件；发布根目录映射到 INSTALLFOLDER
-$byDir = [ordered]@{}
-foreach ($f in $files) {
-    $rel = $f.FullName.Substring($publishDir.Length).TrimStart('\', '/')
-    $dirRel = Split-Path -Parent $rel
-    if (-not $dirRel) { $dirRel = '.' }
-    if (-not $byDir.Contains($dirRel)) { $byDir[$dirRel] = New-Object System.Collections.Generic.List[string] }
-    $byDir[$dirRel].Add($rel)
-}
-
-# 只装子目录、本身没有文件的中间层（如 publish\Assets）也必须拿到 ID，
-# 否则其子目录的 DirectoryRef 会指向空值，故补齐每条路径的全部祖先目录
-$allDirs = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
-foreach ($dirRel in $byDir.Keys) {
-    $cur = $dirRel
-    while ($cur -and $cur -ne '.') {
-        [void]$allDirs.Add($cur)
-        $cur = Split-Path -Parent $cur
-    }
-}
-
-$dirIds = @{}
-$dirIds['.'] = 'INSTALLFOLDER'
-foreach ($dirRel in $allDirs) { $dirIds[$dirRel] = 'dir' + (Get-Hex $dirRel) }
-
-$sb = New-Object System.Text.StringBuilder
-[void]$sb.AppendLine('<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">')
-[void]$sb.AppendLine('  <!-- 由 installer/build.ps1 自动生成，请勿手改 -->')
-[void]$sb.AppendLine('  <Fragment>')
-
-# 目录声明按层级深度排序，保证父目录先于子目录出现
-foreach ($dirRel in ($allDirs | Sort-Object { ($_ -split '[\\/]').Count })) {
-    $parent = Split-Path -Parent $dirRel
-    if (-not $parent) { $parent = '.' }
-    [void]$sb.AppendLine("    <DirectoryRef Id=`"$($dirIds[$parent])`">")
-    [void]$sb.AppendLine("      <Directory Id=`"$($dirIds[$dirRel])`" Name=`"$(Split-Path -Leaf $dirRel)`" />")
-    [void]$sb.AppendLine('    </DirectoryRef>')
-}
-
-[void]$sb.AppendLine('    <ComponentGroup Id="ApplicationFiles">')
-foreach ($dirRel in $byDir.Keys) {
-    [void]$sb.AppendLine("      <Component Id=`"cmp$(Get-Hex $dirRel)`" Guid=`"$(Get-StableGuid $dirRel)`" Directory=`"$($dirIds[$dirRel])`">")
-    foreach ($rel in $byDir[$dirRel]) {
-        [void]$sb.AppendLine("        <File Id=`"f$(Get-Hex $rel)`" Source=`"$(Join-Path $publishDir $rel)`" />")
-    }
-    [void]$sb.AppendLine('      </Component>')
-}
-[void]$sb.AppendLine('    </ComponentGroup>')
-[void]$sb.AppendLine('  </Fragment>')
-[void]$sb.AppendLine('</Wix>')
-
-[System.IO.File]::WriteAllText($harvestWxs, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
-Write-Output "== 收割完成：$($files.Count) 个文件，$($byDir.Count) 个目录 =="
+# ---------- 4. 校验发布目录（文件收割交给 WiX v5 的 Files 元素） ----------
+$publishFiles = @(Get-ChildItem -Path $publishDir -File -Recurse)
+if ($publishFiles.Count -eq 0) { throw "发布目录为空：$publishDir" }
+Write-Output "== 发布目录就绪：$($publishFiles.Count) 个文件 =="
 
 # ---------- 5. 生成 MSI ----------
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 if (Test-Path $msiPath) { Remove-Item $msiPath -Force }
 
-& $wix build (Join-Path $installerDir 'Product.wxs') $harvestWxs `
+& $wix build (Join-Path $installerDir 'Product.wxs') `
     -arch x64 `
     -o $msiPath `
+    -d PublishDir=$publishDir `
     -d ProductVersion=$msiVersion `
     -d Manufacturer=$manufacturer `
     -d UpgradeCode=$upgradeCode `

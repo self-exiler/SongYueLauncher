@@ -1,11 +1,11 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!--
-    松月启动器 MSI 打包源（WiX v4）。
-    应用文件清单不在这里手写：WiX v4 无内置目录收割（Files 元素是 v5 才有的），
-    由 installer/build.ps1 扫描发布目录生成 harvest.wxs 一起编译。
+    松月启动器 MSI 打包源（WiX v5）。
+    应用文件清单由 WiX v5 内置的 Files 元素按通配符收割（见下方 ApplicationFiles），
+    不再由 build.ps1 手写生成 harvest.wxs。
 
     变量由 build.ps1 通过 wix build -d 注入：
-      PublishDir      发布产物目录（自包含，含 Windows App SDK 运行时）
+      PublishDir      发布产物目录（框架依赖，含 Windows App SDK 运行时）
       ProductVersion  Windows Installer 版本号，只允许数字段（0.1.0）
       Manufacturer    发布者
       UpgradeCode     固定 GUID，升级识别用，切勿改动
@@ -44,6 +44,11 @@
     </StandardDirectory>
 
     <StandardDirectory Id="DesktopFolder" />
+
+    <!-- 应用文件：WiX v5 Files 元素递归收割发布目录，子目录按相对结构自动建目录并生成组件 -->
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)\**" Directory="INSTALLFOLDER" />
+    </ComponentGroup>
 
     <ComponentGroup Id="ApplicationShortcuts" Directory="AppMenuFolder">
       <Component Guid="*">
