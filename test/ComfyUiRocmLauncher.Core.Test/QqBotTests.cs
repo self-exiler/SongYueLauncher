@@ -263,15 +263,15 @@ public class QqBotTests : IDisposable
     }
 
     [Fact]
-    public async Task BotHost配置缺失时进入Failed且Stop幂等()
+    public async Task 机器人配置缺失时进入Failed且Stop幂等()
     {
-        await using var host = new BotHost(_root, new BotSettings(), MakeRegistry(), Path.Combine(_root, "logs"));
-        await host.StartAsync();
-        Assert.Equal(BotState.Failed, host.State);
-        Assert.False(string.IsNullOrWhiteSpace(host.LastError));
-        await host.StopAsync();
-        Assert.Equal(BotState.Stopped, host.State);
-        await host.StopAsync();
+        await using var service = new QqBotService(_root, Path.Combine(_root, "logs"));
+        await service.StartAsync(new BotSettings(), MakeRegistry());
+        Assert.Equal(BotState.Failed, service.State);
+        Assert.False(string.IsNullOrWhiteSpace(service.LastError));
+        await service.StopAsync();
+        Assert.Equal(BotState.Stopped, service.State);
+        await service.StopAsync();
     }
 
     [Fact]
