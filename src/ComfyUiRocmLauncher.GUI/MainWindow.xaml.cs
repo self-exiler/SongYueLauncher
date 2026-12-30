@@ -148,6 +148,13 @@ public sealed partial class MainWindow : Window
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        // 最小化即收起：最小化时窗口位置/尺寸变化会触发 Changed，此时不记录窗口状态
+        if (!_closed && AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+        {
+            if (!DispatcherQueue.TryEnqueue(HideToTray)) HideToTray();
+            return;
+        }
+
         if (!args.DidPositionChange && !args.DidSizeChange) return;
         CaptureWindowState();
         App.Services.Save();
@@ -316,9 +323,8 @@ public sealed partial class MainWindow : Window
     private void InitTray()
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-        _tray = new TrayIcon(WinRT.Interop.WindowNative.GetWindowHandle(this), iconPath,
+        _tray = new TrayIcon(iconPath,
             Localizer.T("松月启动器"), App.Services.Log.Append);
-        _tray.MinimizeRequested += HideToTray;
         _tray.ShowRequested += RestoreFromTray;
         _tray.OutputRequested += OnTrayOutputRequested;
         _tray.ExitRequested += OnTrayExitRequested;
@@ -329,7 +335,7 @@ public sealed partial class MainWindow : Window
     /// <summary>最小化即收起：窗口与任务栏按钮一起隐藏，托盘图标始终保留。</summary>
     private void HideToTray()
     {
-        // 投递的收起消息可能对上已经还原的窗口，状态不是最小化就不处理
+        // 入队期间窗口可能已被恢复，状态不是最小化就不处理
         if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized }) return;
 
         AppWindow.Hide();
