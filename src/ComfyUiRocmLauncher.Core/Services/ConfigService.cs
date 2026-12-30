@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ComfyUiRocmLauncher.Core.Models;
+using ComfyUiRocmLauncher.Shared;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -87,17 +88,7 @@ public sealed class ConfigService
             throw new IOException("原配置读取或备份失败，已阻止覆盖保存。请检查 config.json 的权限或占用后重新启动。");
         Directory.CreateDirectory(RootDirectory);
         var json = JsonSerializer.Serialize(config, JsonOptions);
-        var temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, json);
-            File.Move(temp, ConfigPath, overwrite: true);
-        }
-        finally
-        {
-            try { File.Delete(temp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        AtomicFile.WriteAllText(ConfigPath, json);
     }
 
     /// <summary>用户在设置页清除配置后调用：阻止本次会话退出或防抖保存把内存中的旧配置重新写回 config.json。</summary>

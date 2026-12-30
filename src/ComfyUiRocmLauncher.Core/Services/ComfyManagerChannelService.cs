@@ -1,5 +1,6 @@
 using System.Text;
 using ComfyUiRocmLauncher.Core.Models;
+using ComfyUiRocmLauncher.Shared;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -234,7 +235,6 @@ public static class ComfyManagerChannelService
         List<string> warnings)
     {
         var name = Path.GetFileName(path);
-        var temp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
             var exists = File.Exists(path);
@@ -245,19 +245,13 @@ public static class ComfyManagerChannelService
 
             if (!exists) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             BackupOnce(path);
-            File.WriteAllText(temp, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(temp, path, overwrite: true);
+            // AtomicFile 只清理本次专属临时文件，不覆盖或删除 Manager/用户已有的 .tmp。
+            AtomicFile.WriteAllText(path, updated);
             changed.Add(path);
         }
         catch (Exception ex) when (IsFileSystemFailure(ex))
         {
             warnings.Add($"改写 {name} 失败：{ex.Message}");
-        }
-        finally
-        {
-            // 只清理本次专属临时文件，不覆盖或删除 Manager/用户已有的 .tmp。
-            try { File.Delete(temp); }
-            catch (Exception cleanupEx) when (IsFileSystemFailure(cleanupEx)) { }
         }
     }
 

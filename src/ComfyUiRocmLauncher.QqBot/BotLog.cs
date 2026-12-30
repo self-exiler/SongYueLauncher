@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text;
+using ComfyUiRocmLauncher.Shared;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -21,16 +20,15 @@ public sealed record BotLogEntry(DateTimeOffset Time, BotLogLevel Level, string 
 
 /// <summary>
 /// QQ 机器人运行日志：内存环形缓冲 + 按天落盘（qqbot_yyyyMMdd.log）+ 实时事件。
+/// 环形缓冲与文件 Sink 分别复用 <see cref="LogBuffer{T}"/> 与 <see cref="LogFileSink"/>；
 /// 不依赖控制台句柄，供 WinUI 页面直接订阅；事件订阅者抛异常不会反噬机器人工作线程。
 /// </summary>
 public static class BotLog
 {
     private const int BufferSize = 500;
 
-    private static readonly object Gate = new();
-    private static readonly Queue<BotLogEntry> Buffer = new();
+    private static readonly LogBuffer<BotLogEntry> Buffer = new(BufferSize);
     private static readonly object FileGate = new();
-    private static readonly UTF8Encoding Utf8NoBom = new(false);
     private static string? _logDirectory;
     private static Logger? _fileLogger;
 
@@ -49,7 +47,7 @@ public static class BotLog
             try
             {
                 Directory.CreateDirectory(logDirectory);
-                _fileLogger = CreateFileLogger(logDirectory);
+                _fileLogger = LogFileSink.Create(Path.Combine(logDirectory, "qqbot_.log"), RollingInterval.Day);
                 _logDirectory = logDirectory;
             }
             catch
@@ -61,21 +59,6 @@ public static class BotLog
             }
         }
     }
-
-    private static Logger CreateFileLogger(string logDirectory) => new LoggerConfiguration()
-        .MinimumLevel.Verbose()
-        .WriteTo.File(
-            Path.Combine(logDirectory, "qqbot_.log"),
-            outputTemplate: "{Message:lj}{NewLine}",
-            formatProvider: CultureInfo.InvariantCulture,
-            fileSizeLimitBytes: null,
-            buffered: false,
-            shared: false,
-            rollingInterval: RollingInterval.Day,
-            rollOnFileSizeLimit: false,
-            retainedFileCountLimit: null,
-            encoding: Utf8NoBom)
-        .CreateLogger();
 
     public static string? LogDirectory
     {
@@ -90,15 +73,9 @@ public static class BotLog
     /// <summary>回调在写日志的线程触发，UI 侧需自行切回 DispatcherQueue。</summary>
     public static event Action<BotLogEntry>? Emitted;
 
-    public static IReadOnlyList<BotLogEntry> Recent()
-    {
-        lock (Gate) return Buffer.ToArray();
-    }
+    public static IReadOnlyList<BotLogEntry> Recent() => Buffer.Snapshot();
 
-    public static void Clear()
-    {
-        lock (Gate) Buffer.Clear();
-    }
+    public static void Clear() => Buffer.Clear();
 
     public static void Debug(string tag, string message) => Write(BotLogLevel.Debug, tag, message, null);
     public static void Info(string tag, string message) => Write(BotLogLevel.Info, tag, message, null);
@@ -110,11 +87,8 @@ public static class BotLog
         if (level < MinLevel) return;
 
         var entry = new BotLogEntry(DateTimeOffset.Now, level, tag, message, ex?.ToString());
-        lock (Gate)
-        {
-            Buffer.Enqueue(entry);
-            while (Buffer.Count > BufferSize) Buffer.Dequeue();
-        }
+        // 入缓冲；事件由这里自己逐个订阅者派发并兜底异常，不走 LogBuffer.Appended。
+        Buffer.Add(entry);
 
         string? dir;
         lock (FileGate) dir = _logDirectory;

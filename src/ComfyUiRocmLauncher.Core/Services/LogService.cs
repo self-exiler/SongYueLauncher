@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Text;
 using AiDiagnostics.Runtime;
+using ComfyUiRocmLauncher.Shared;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -9,20 +9,14 @@ namespace ComfyUiRocmLauncher.Core.Services;
 
 /// <summary>
 /// 日志服务（SRS FR-5）：内存环形缓冲 5000 行 + 会话落盘 + 磁盘保护（30 份 / 200 MB）。
+/// 环形缓冲与文件 Sink 分别复用 <see cref="LogBuffer{T}"/> 与 <see cref="LogFileSink"/>。
 /// </summary>
-/// <remarks>
-/// 缓冲用 <see cref="Queue{T}"/> + 单一锁，不用 <c>ConcurrentQueue</c>：ComfyUI 每秒可产出上百行，
-/// 每行读一次 <c>ConcurrentQueue.Count</c>（需遍历并锁住全部段）是纯浪费，而这里本来就有锁可用。
-/// </remarks>
 public sealed class LogService
 {
     public const int DefaultCapacity = 5000;
 
-    private readonly Queue<string> _buffer = new();
-    private readonly object _bufferLock = new();
+    private readonly LogBuffer<string> _buffer;
     private readonly object _fileLock = new();
-    private static readonly UTF8Encoding Utf8NoBom = new(false);
-    private long _nextPosition;
     private Logger? _fileLogger;
     private string? _sessionFile;
 
@@ -31,6 +25,9 @@ public sealed class LogService
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         LogDirectory = logDirectory;
         Capacity = capacity;
+        _buffer = new LogBuffer<string>(capacity);
+        _buffer.Appended += line => LineAppended?.Invoke(line);
+        _buffer.Cleared += () => Cleared?.Invoke();
     }
 
     public string LogDirectory { get; }
@@ -43,10 +40,7 @@ public sealed class LogService
     /// <summary>缓冲被清空：订阅方需重放快照，否则下次打开会渲染陈旧缓存。</summary>
     public event Action? Cleared;
 
-    public IReadOnlyList<string> Snapshot()
-    {
-        lock (_bufferLock) { return _buffer.ToArray(); }
-    }
+    public IReadOnlyList<string> Snapshot() => _buffer.Snapshot();
 
     /// <summary>
     /// 按缓冲顺序读取最近 <paramref name="historyLimit"/> 行中的一批。首次读取传 0，之后传返回的 NextPosition。
@@ -55,34 +49,15 @@ public sealed class LogService
     public (long NextPosition, string[] Lines, bool Reset, bool HasMore) ReadTail(
         long position, int historyLimit, int batchSize)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(historyLimit);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        lock (_bufferLock)
-        {
-            var bufferStart = _nextPosition - _buffer.Count;
-            var historyStart = _nextPosition - Math.Min(_buffer.Count, historyLimit);
-            var reset = position < historyStart || position > _nextPosition;
-            if (reset) position = historyStart;
-
-            var count = (int)Math.Min(_nextPosition - position, batchSize);
-            var lines = count == 0 ? [] : _buffer.Skip((int)(position - bufferStart)).Take(count).ToArray();
-            var next = position + count;
-            return (next, lines, reset, next < _nextPosition);
-        }
+        var (next, lines, reset, hasMore) = _buffer.ReadTail(position, historyLimit, batchSize);
+        return (next, lines, reset, hasMore);
     }
 
     /// <summary>整段缓冲的去色纯文本（复制到剪贴板 / 落盘用）。</summary>
-    public string SnapshotPlainText()
-    {
-        string[] lines;
-        lock (_bufferLock) { lines = _buffer.ToArray(); }
-        return string.Join(Environment.NewLine, lines.Select(AnsiStripper.Strip));
-    }
+    public string SnapshotPlainText() =>
+        string.Join(Environment.NewLine, _buffer.Snapshot().Select(AnsiStripper.Strip));
 
-    public int Count
-    {
-        get { lock (_bufferLock) { return _buffer.Count; } }
-    }
+    public int Count => _buffer.Count;
 
     /// <summary>开启唯一会话文件；磁盘不可写时报告警告并退回内存缓冲，返回 null。</summary>
     public string? StartSession()
@@ -97,20 +72,7 @@ public sealed class LogService
             try
             {
                 Directory.CreateDirectory(LogDirectory);
-                _fileLogger = new LoggerConfiguration()
-                    .MinimumLevel.Verbose()
-                    .WriteTo.File(
-                        file,
-                        outputTemplate: "{Message:lj}{NewLine}",
-                        formatProvider: CultureInfo.InvariantCulture,
-                        fileSizeLimitBytes: null,
-                        buffered: false,
-                        shared: false,
-                        rollingInterval: RollingInterval.Infinite,
-                        rollOnFileSizeLimit: false,
-                        retainedFileCountLimit: null,
-                        encoding: Utf8NoBom)
-                    .CreateLogger();
+                _fileLogger = LogFileSink.Create(file, RollingInterval.Infinite);
                 _sessionFile = file;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -129,13 +91,6 @@ public sealed class LogService
 
     public void Append(string line)
     {
-        lock (_bufferLock)
-        {
-            _buffer.Enqueue(line);
-            while (_buffer.Count > Capacity) _buffer.Dequeue();
-            _nextPosition++;
-        }
-
         string? warning = null;
         lock (_fileLock)
         {
@@ -147,8 +102,8 @@ public sealed class LogService
             }
         }
 
-        // 事件在锁外触发：订阅方可能回读 Snapshot()，持锁回调会自锁
-        LineAppended?.Invoke(line);
+        // 入缓冲（内部在锁外触发 LineAppended）；文件写失败的警告在事件之后递归补记，与旧顺序一致。
+        _buffer.Add(line);
         if (warning is not null) Append(warning);
     }
 
@@ -168,17 +123,7 @@ public sealed class LogService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }
 
-    public void Clear()
-    {
-        lock (_bufferLock)
-        {
-            _buffer.Clear();
-            // 留一个位置空档，即使清空后从未再写入，也能让读者察觉 Reset。
-            _nextPosition++;
-        }
-        // 与 LineAppended 同理：事件在锁外触发
-        Cleared?.Invoke();
-    }
+    public void Clear() => _buffer.Clear();
 
     /// <summary>磁盘保护（FR-5.4）：仅保留最近 retainCount 份；总大小超限时从最旧开始删除。</summary>
     public int ApplyRetention(int retainCount, int retainTotalMB)

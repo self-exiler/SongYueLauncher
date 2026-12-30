@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ComfyUiRocmLauncher.Shared;
 
 namespace ComfyUiRocmLauncher.QqBot.Config;
 
@@ -239,17 +240,7 @@ public sealed class WorkflowRegistry
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var json = doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, json);
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            try { if (File.Exists(temp)) File.Delete(temp); }
-            catch (IOException) { }
-        }
+        AtomicFile.WriteAllText(path, json);
     }
 
     public static bool IsReservedCommand(string command) =>

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AiDiagnostics.Runtime;
 using ComfyUiRocmLauncher.Core.Models;
+using ComfyUiRocmLauncher.Shared;
 
 namespace ComfyUiRocmLauncher.Core.Services;
 
@@ -263,22 +264,15 @@ public static class WheelService
         }
 
         // 验证门通过、环境即将被改动，此刻的快照才是「最后一次完好状态」
-        var snapshotTemp = snapshot + $".{Guid.NewGuid():N}.tmp";
         try
         {
             runner.Token.ThrowIfCancellationRequested();
-            File.WriteAllLines(snapshotTemp, before.Select(kv => $"{kv.Key}=={kv.Value}"));
-            File.Move(snapshotTemp, snapshot, overwrite: true);
+            AtomicFile.WriteAllLines(snapshot, before.Select(kv => $"{kv.Key}=={kv.Value}"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             onOutput?.Invoke($"[错误] 快照写入失败，旧环境未改动：{ex.Message}");
             return false;
-        }
-        finally
-        {
-            try { File.Delete(snapshotTemp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
         // ③ 卸载旧包

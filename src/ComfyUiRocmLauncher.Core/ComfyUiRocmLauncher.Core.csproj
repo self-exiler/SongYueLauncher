@@ -15,6 +15,7 @@
   <!-- QQ 机器人业务模块（独立项目，Core 只负责应用配置装配与启动器整合） -->
   <ItemGroup>
     <ProjectReference Include="..\ComfyUiRocmLauncher.QqBot\ComfyUiRocmLauncher.QqBot.csproj" />
+    <ProjectReference Include="..\ComfyUiRocmLauncher.Shared\ComfyUiRocmLauncher.Shared.csproj" />
   </ItemGroup>
 
   <!-- AI 功能模块（内部依赖 AiAgent.Core 底座） -->
