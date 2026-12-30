@@ -15,7 +15,10 @@ public class MetaPromptsTests
         var read = MetaPrompts.ReadSystemPrompt;
 
         Assert.Contains("输出必须是纯 JSON 对象", contract);
+        Assert.Contains("自然语言", contract);
         Assert.Contains("提示词结构化合成器", generation);
+        Assert.Contains("自然语言", generation);
+        Assert.DoesNotContain("避免长句和解释性文字", generation);
         Assert.Contains("图像反推助手", read);
         Assert.EndsWith(contract, generation);
         Assert.EndsWith(contract, read);

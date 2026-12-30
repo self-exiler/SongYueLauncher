@@ -17,7 +17,7 @@ public sealed class PromptComposerPipeline
 {
     private const int MaxTotalPairs = 60;
     private const int MaxPairsPerGroup = 20;
-    private const int MaxPairChars = 200;
+    private const int MaxPairChars = 2_000;
     private const int MaxAnnotationChars = 2_000;
     private const int MaxRetryFeedChars = 1_500;
     private const int MaxDynamicGroups = 16;
@@ -177,7 +177,7 @@ public sealed class PromptComposerPipeline
         PromptComposeOptions options, string? visualSummary, IReadOnlySet<string> excluded)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("请按所选生图 Skill 的分组定义，把以下碎片化输入合成为中英文成对关键词。");
+        sb.AppendLine("请按所选生图 Skill 的分组定义与输出形态，把以下碎片化输入合成为中英文成对内容（按技能要求输出 tag/短语，或自然语言句子/整段描述）。");
         if (options.GenerationSkill.Groups.Count > 0)
         {
             sb.AppendLine("分组定义（groups[].id 必须使用下列 id）：");
@@ -186,7 +186,7 @@ public sealed class PromptComposerPipeline
         }
         else
         {
-            sb.AppendLine("该技能未预定义分组：请按内容自行划分 2~6 个分组，每组提供 id（小写英文，如 subject、character、style、quality、negative）、labelZh、labelEn；负面词固定放在 id 为 negative 的分组。");
+            sb.AppendLine("该技能未预定义分组：请按内容自行划分 2~6 个分组，每组提供 id（小写英文，如 subject、character、style、quality、negative、natural_language）、labelZh、labelEn；负面词固定放在 id 为 negative 的分组；自然语言句/段单独成组，并按技能要求排放在合适位置（如 Anima 的 NL 补充放最后）。");
         }
         sb.AppendLine();
 
@@ -317,7 +317,7 @@ public sealed class PromptComposerPipeline
             var (spec, pairs) = groupsById[gid];
             if (pairs.Count > 0) resultGroups.Add(new PromptGroup(spec.Id, spec.LabelZh, spec.LabelEn, pairs));
         }
-        if (resultGroups.Count == 0) return "groups 中没有可用的中英文成对词条";
+        if (resultGroups.Count == 0) return "groups 中没有可用的中英文成对内容";
 
         var annotation = Truncate(ReadString(root, "annotation") ?? string.Empty, MaxAnnotationChars);
         draft = new PromptDraft(skill.Id, null, resultGroups, annotation, modelId);

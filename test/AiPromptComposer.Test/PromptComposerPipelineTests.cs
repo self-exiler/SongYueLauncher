@@ -188,6 +188,49 @@ public class PromptComposerPipelineTests
     }
 
     [Fact]
+    public async Task ComposeAsync_AllowsLongNaturalLanguageSentenceEntryAfterTags()
+    {
+        var sentence = "one playfully lifting the other's skirt with a mischievous smirk while the other looks shy and embarrassed, "
+            + "their long hair flowing across the shrine steps as cherry petals drift between them, with soft morning mist behind the torii gate "
+            + "and a distant crowd watching from the stone path below";
+        var client = new ScriptedChatClient((_, _) => $$"""
+        {
+          "groups": [
+            {"id":"tags","labelZh":"标签","labelEn":"Tags","pairs":[
+              {"id":"p-01","en":"2girls","zh":"两个女孩","source":"text"},
+              {"id":"p-02","en":"shrine","zh":"神社","source":"text"}]},
+            {"id":"natural_language","labelZh":"自然语言补充","labelEn":"Natural Language","pairs":[
+              {"id":"p-03","en":"{{sentence}}","zh":"其中一人带着顽皮笑意掀起另一人的裙摆，另一人害羞窘迫；长发垂过神社石阶，樱花瓣在两人之间飘落，鸟居后是清晨薄雾，远处石径上有人群旁观","source":"inferred"}]}
+          ],
+          "annotation": "复杂互动使用末尾自然语言句表达。"
+        }
+        """);
+        var pipeline = CreatePipeline(client);
+        var skill = new PromptSkill
+        {
+            Id = "anima-prompt-mixed",
+            Name = "anima-prompt-mixed",
+            SystemPromptAddendum = "tag + 自然语言混合",
+            Groups = [],
+        };
+        var result = await pipeline.ComposeAsync(new PromptComposeOptions
+        {
+            GenerationSkill = skill,
+            InputText = "两个女孩在神社，一人掀另一人的裙摆",
+            ModelId = "gpt-4o-mini",
+        });
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(2, result.Draft!.Groups.Count);
+        var nl = Assert.Single(result.Draft.Groups[1].Pairs);
+        Assert.Equal(sentence, nl.En);
+        Assert.Contains("掀起另一人的裙摆", nl.Zh);
+        var rendered = result.Draft.RenderEnglishPrompt();
+        Assert.EndsWith(sentence, rendered);
+        Assert.Contains("自然语言", client.Calls[0][0].Text);
+    }
+
+    [Fact]
     public void PromptDraft_WithoutPairs_RemovesChineseAndEnglishTogether()
     {
         var draft = new PromptDraft("sdxl-photoreal", null,

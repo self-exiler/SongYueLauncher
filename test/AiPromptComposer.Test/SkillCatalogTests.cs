@@ -55,6 +55,7 @@ public class SkillCatalogTests
             Assert.Equal("2.0.0", gen.Version);
             Assert.Contains("这是生图技能正文规则。", gen.SystemPromptAddendum);
             Assert.Contains("en/zh 成对词条", gen.SystemPromptAddendum);
+            Assert.Contains("自然语言句子", gen.SystemPromptAddendum);
             Assert.Empty(gen.Groups);
             Assert.Empty(gen.RequiredCapabilities);
 
